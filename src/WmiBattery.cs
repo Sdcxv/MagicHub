@@ -177,12 +177,14 @@ namespace HwCharge
 
         public static ChargeLimit GetLimit()
         {
-            if (_protocolMode != 2)
+            int proto;
+            lock (_wmiLock) { proto = _protocolMode; }
+            if (proto != 2)
             {
                 byte[] reply = InvokeOemWmi(new byte[] { SubsystemPower, CmdGetSmartMode });
                 if (reply != null && reply.Length >= 5 && reply[0] == 0)
                 {
-                    _protocolMode = 1;
+                    lock (_wmiLock) { _protocolMode = 1; }
                     return new ChargeLimit
                     {
                         Status = reply[0],
@@ -205,19 +207,11 @@ namespace HwCharge
             if (legacyReply[0] != 0)
                 throw new InvalidOperationException(string.Format("BIOS 返回错误码 0x{0:X2}。", legacyReply[0]));
 
-            _protocolMode = 2;
+            lock (_wmiLock) { _protocolMode = 2; }
 
-            byte start = 0;
-            byte end = 0;
-            for (int i = legacyReply.Length - 1; i >= 2; i--)
-            {
-                if (legacyReply[i] != 0)
-                {
-                    end = legacyReply[i];
-                    start = legacyReply[i - 1];
-                    break;
-                }
-            }
+            // DSDT GBTT (03 11) 固定布局: [0]=STAT, [1]=STCP(起充), [2]=SPCP(停充)
+            byte start = legacyReply[1];
+            byte end = legacyReply[2];
 
             // (0, 0) 代表关闭限充（满充至 100%）
             if (start == 0 && end == 0)
@@ -236,29 +230,32 @@ namespace HwCharge
         }
 
         /// <summary>
-        /// 解除限充保护（充满到 100%）：对 Legacy BIOS 自动处理 battery_reset quirk，
-        /// 先发 (0,0) 清零旧阈值再发 (0,100)，确保 96% 电量也能补满至 100%。
+        /// 解除限充保护（充满到 100%）：BIOS 2.12 SBTT 要求 PCPV > TCPV，直接发 (0, 100)；
+        /// 若旧机型拒绝 (0, 100)，再回退 (0,0)->60ms->(0,100) 或 (95,100)。
         /// </summary>
         public static ChargeLimit DisableLimit()
         {
-            if (_protocolMode == 0)
+            int proto;
+            lock (_wmiLock) { proto = _protocolMode; }
+            if (proto == 0)
             {
                 try { GetLimit(); } catch { }
+                lock (_wmiLock) { proto = _protocolMode; }
             }
 
-            if (_protocolMode == 1)
+            if (proto == 1)
             {
                 return SetLimit(95, 100);
             }
 
-            // Legacy battery_reset quirk: clear -> wait 60ms -> set (0, 100)
-            SafeInvoke(SubsystemPower, CmdSetLegacyThresh, 0, 0);
-            Thread.Sleep(60);
             byte[] reply = InvokeOemWmi(new byte[] { SubsystemPower, CmdSetLegacyThresh, 0, 100 });
             if (reply == null || reply.Length < 1 || reply[0] != 0)
             {
-                // 回退标准 95..100
-                return SetLimit(95, 100);
+                SafeInvoke(SubsystemPower, CmdSetLegacyThresh, 0, 0);
+                Thread.Sleep(60);
+                reply = InvokeOemWmi(new byte[] { SubsystemPower, CmdSetLegacyThresh, 0, 100 });
+                if (reply == null || reply.Length < 1 || reply[0] != 0)
+                    return SetLimit(95, 100);
             }
             return GetLimit();
         }
@@ -274,12 +271,15 @@ namespace HwCharge
             if (!ValidateThresholds(lower, upper, out validationError))
                 throw new ArgumentOutOfRangeException("upper", validationError);
 
-            if (_protocolMode == 0)
+            int proto;
+            lock (_wmiLock) { proto = _protocolMode; }
+            if (proto == 0)
             {
                 try { GetLimit(); } catch { }
+                lock (_wmiLock) { proto = _protocolMode; }
             }
 
-            if (_protocolMode == 1)
+            if (proto == 1)
             {
                 byte[] setReply = InvokeOemWmi(new byte[]
                 {

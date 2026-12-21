@@ -40,7 +40,7 @@ namespace HwCharge
 
         public static Bitmap RenderCpuBadgeBitmap(int cpuPercent, bool darkTaskbar, bool hasError, bool keepAwake, int size)
         {
-            int pct = Math.Max(0, Math.Min(99, cpuPercent));
+            int pct = Math.Max(0, Math.Min(100, cpuPercent));
             Bitmap bmp = new Bitmap(size, size);
             using (Graphics g = Graphics.FromImage(bmp))
             {
@@ -75,10 +75,13 @@ namespace HwCharge
                 {
                     g.FillRectangle(tb, padX, barY, barW, barH);
                 }
-                int fillW = Math.Max(2, (int)Math.Round(barW * (pct / 100.0)));
-                using (SolidBrush fb = new SolidBrush(barColor))
+                int fillW = (pct <= 0) ? 0 : Math.Max(1, (int)Math.Round(barW * (pct / 100.0)));
+                if (fillW > 0)
                 {
-                    g.FillRectangle(fb, padX, barY, Math.Min(barW, fillW), barH);
+                    using (SolidBrush fb = new SolidBrush(barColor))
+                    {
+                        g.FillRectangle(fb, padX, barY, Math.Min(barW, fillW), barH);
+                    }
                 }
 
                 // 防休眠角标（开启时右上角 2px 强调色微点）
@@ -95,9 +98,9 @@ namespace HwCharge
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 string txt = pct.ToString();
                 float fontPx;
-                if (size <= 16)      fontPx = (txt.Length == 1) ? 11.5f : 10.5f;
-                else if (size <= 20) fontPx = (txt.Length == 1) ? 13.5f : 12.2f;
-                else                 fontPx = (txt.Length == 1) ? 15.5f : 14.0f;
+                if (size <= 16)      fontPx = (txt.Length == 1) ? 11.5f : ((txt.Length == 2) ? 10.5f : 8.5f);
+                else if (size <= 20) fontPx = (txt.Length == 1) ? 13.5f : ((txt.Length == 2) ? 12.2f : 9.8f);
+                else                 fontPx = (txt.Length == 1) ? 15.5f : ((txt.Length == 2) ? 14.0f : 11.2f);
 
                 using (Font font = new Font("Segoe UI", fontPx, FontStyle.Bold, GraphicsUnit.Pixel))
                 using (SolidBrush sb = new SolidBrush(textColor))

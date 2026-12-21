@@ -122,12 +122,20 @@ namespace HwCharge
         private static INSControl CreateAndInit()
         {
             INSControl ctrl = (INSControl)(new NSControlClass());
-            if (ctrl.Initialize("A-Volute.Nahimic") != 0)
+            try
+            {
+                if (ctrl.Initialize("A-Volute.Nahimic") != 0)
+                {
+                    Marshal.ReleaseComObject(ctrl);
+                    return null;
+                }
+                return ctrl;
+            }
+            catch
             {
                 Marshal.ReleaseComObject(ctrl);
-                return null;
+                throw;
             }
-            return ctrl;
         }
 
         public static NahimicAudioMode ReadCurrentMode()
@@ -173,7 +181,7 @@ namespace HwCharge
                         }
                     }
                 }
-                return NahimicAudioMode.Smart;
+                return NahimicAudioMode.Unavailable;
             }
             catch
             {
@@ -210,7 +218,7 @@ namespace HwCharge
                     if (store.OpenSetting(SettingRenderState, out settingObj) == 0 && settingObj != null)
                     {
                         INSSetting setting = (INSSetting)settingObj;
-                        if (setting.SetBoolSetting(wantRenderOn) != 0 && mode == NahimicAudioMode.PureOff)
+                        if (setting.SetBoolSetting(wantRenderOn) != 0)
                             return false;
                     }
                 }

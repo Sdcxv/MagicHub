@@ -90,6 +90,7 @@ namespace HwCharge
     {
         public bool HasInternalPanel;
         public bool HasExternalMonitor;
+        public bool IsCloned;
         public string InternalDeviceName;
         public string ActiveTargetDevice;
         public int CurrentHz;
@@ -206,6 +207,7 @@ namespace HwCharge
         /// </summary>
         public static void EnsureMeetingEnergySaverPolicy(bool enable)
         {
+            if (!enable) return;
             uint curThresh = ReadPowerValue(false, ref SubEnergySaver, ref GuidEsThreshold, 20u);
             uint curBright = ReadPowerValue(false, ref SubEnergySaver, ref GuidEsBrightness, 100u);
             // 若之前曾被错设成 >50%（如 100%），强制恢复为正常 20%
@@ -222,17 +224,10 @@ namespace HwCharge
         }
 
         /// <summary>
-        /// 从 BIOS (GTUB 04 0E) + 内核电源策略真实回读当前性能档位。
+        /// 从内核电源策略 + BIOS (GTUB 04 0E) 真实回读当前性能档位（防止 GTUB 写入失败时覆盖实际限频态）。
         /// </summary>
         public static PerfTier ReadCurrentPerfTier(bool onAc)
         {
-            if (onAc)
-            {
-                bool? turbo = GetBiosTurboMode();
-                if (turbo.HasValue && turbo.Value)
-                    return PerfTier.FullBoost;
-            }
-
             uint boost = ReadPowerValue(onAc, ref SubProcessor, ref GuidBoostMode, 2u);
             uint fmax  = ReadPowerValue(onAc, ref SubProcessor, ref GuidProcFreqMax, 0u);
             if (boost == 0 || (fmax > 0 && fmax <= 2600))
@@ -241,26 +236,23 @@ namespace HwCharge
                 return PerfTier.BalancedOffice;
             if (onAc)
             {
-                // 若无管理员权限读不到 GTUB，则以 Windows Boost 策略回退判断
                 if (boost == 3 || boost == 4) return PerfTier.BalancedOffice;
                 bool? turbo = GetBiosTurboMode();
-                if (turbo.HasValue && !turbo.Value) return PerfTier.BalancedOffice;
+                if (turbo.HasValue) return turbo.Value ? PerfTier.FullBoost : PerfTier.BalancedOffice;
             }
             return PerfTier.FullBoost;
         }
 
-        /// <summary>
-        /// 应用 BIOS 原生功耗墙 (STUB 04 0F: 35W ↔ 50W STAPM) + 内核睿频策略（零 Overlay 冲突）。
-        /// </summary>
-        public static void ApplyPerfTier(PerfTier tier, bool onAc)
+        public static bool ApplyPerfTier(PerfTier tier, bool onAc)
         {
+            bool biosOk = true;
             if (onAc)
             {
-                SetBiosTurboMode(tier == PerfTier.FullBoost);
+                biosOk = SetBiosTurboMode(tier == PerfTier.FullBoost);
             }
 
             Guid scheme;
-            if (!TryGetActiveScheme(out scheme)) return;
+            if (!TryGetActiveScheme(out scheme)) return false;
 
             uint boost, fmax, cool;
             switch (tier)
@@ -276,19 +268,21 @@ namespace HwCharge
                     break;
             }
 
+            uint r1, r2, r3, r4;
             if (onAc)
             {
-                PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidBoostMode, boost);
-                PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidProcFreqMax, fmax);
-                PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidSysCoolPol, cool);
+                r1 = PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidBoostMode, boost);
+                r2 = PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidProcFreqMax, fmax);
+                r3 = PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidSysCoolPol, cool);
             }
             else
             {
-                PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidBoostMode, boost);
-                PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidProcFreqMax, fmax);
-                PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidSysCoolPol, cool);
+                r1 = PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidBoostMode, boost);
+                r2 = PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidProcFreqMax, fmax);
+                r3 = PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidSysCoolPol, cool);
             }
-            PowerSetActiveScheme(IntPtr.Zero, ref scheme);
+            r4 = PowerSetActiveScheme(IntPtr.Zero, ref scheme);
+            return (r1 == 0 && r2 == 0 && r3 == 0 && r4 == 0) && (!onAc || tier != PerfTier.FullBoost || biosOk);
         }
 
         // ==================== 2. 荣耀 BIOS 2.12 ACPI-WMI 原生硬件接口 ====================
@@ -351,7 +345,7 @@ namespace HwCharge
                 if (r != null && r.Length >= 3 && r[0] == 0)
                 {
                     int val = (r[1] == 1) ? -r[2] : r[2];
-                    if (val > 0 && val < 120) return val;
+                    if (val > -40 && val < 120 && val != 0) return val;
                 }
             }
             catch { }
@@ -398,39 +392,39 @@ namespace HwCharge
             acInputWatts = 0;
             try
             {
-                // 1. 读 GPCI(02 05 00)：DSDT 定义为 (ACCH:ACCL) × PD_mV / 1e6
+                // 1. 读 GPCI(02 05 00)：DSDT 定义为 (ACCH:ACCL) × PD_mV / 1e6 (1 字节整数 W，仅 >=12.8V 有效)
                 byte[] r = WmiBatteryClient.InvokeRaw(0x02, 0x05, 0x00);
                 if (r != null && r.Length >= 2 && r[0] == 0 && r[1] > 0 && r[1] < 240)
                 {
                     acInputWatts = r[1];
                 }
 
-                // 2. 读 USB-C PD 协商电压 (GCVA 0x00/01, 50mV 步进) 与最大电流 (GCVA 0x10/11, 10mA 步进)
-                int port = _cachedPdPort;
-                int mv = 0;
-                if (port == 0 || port == 1)
+                // 2. 同时对比 USB-C Port 1 与 Port 2（防止双口并插锁死低功率扩展坞端口）
+                int mv0 = ReadGcvaWord(0x00);
+                int ma0 = (mv0 >= 3000) ? ReadGcvaWord(0x10) : 0;
+                long p0 = (long)mv0 * Math.Max(0, ma0);
+
+                int mv1 = ReadGcvaWord(0x01);
+                int ma1 = (mv1 >= 3000) ? ReadGcvaWord(0x11) : 0;
+                long p1 = (long)mv1 * Math.Max(0, ma1);
+
+                int bestPort = -1, bestMv = 0, bestMa = 0;
+                if (p1 > p0 || (p1 == p0 && mv1 > mv0))
                 {
-                    mv = ReadGcvaWord((byte)port);
-                    if (mv < 3000) port = -1;
+                    if (mv1 >= 3000) { bestPort = 1; bestMv = mv1; bestMa = ma1; }
                 }
-                if (port < 0)
+                else
                 {
-                    int mv0 = ReadGcvaWord(0x00);
-                    if (mv0 >= 3000) { port = 0; mv = mv0; }
-                    else
-                    {
-                        int mv1 = ReadGcvaWord(0x01);
-                        if (mv1 >= 3000) { port = 1; mv = mv1; }
-                    }
-                    _cachedPdPort = port;
+                    if (mv0 >= 3000) { bestPort = 0; bestMv = mv0; bestMa = ma0; }
                 }
-                if (mv >= 3000 && port >= 0)
+
+                if (bestPort >= 0)
                 {
-                    pdPort = port + 1;
-                    pdVolts = Math.Round(mv / 1000.0, 1);
-                    int ma = ReadGcvaWord((byte)(0x10 + port));
-                    if (ma >= 500 && ma <= 10000)
-                        pdAmps = Math.Round(ma / 1000.0, 2);
+                    _cachedPdPort = bestPort;
+                    pdPort = bestPort + 1;
+                    pdVolts = bestMv / 1000.0;
+                    if (bestMa >= 500 && bestMa <= 10000)
+                        pdAmps = bestMa / 1000.0;
                 }
             }
             catch { }
@@ -635,6 +629,31 @@ namespace HwCharge
                             else
                             {
                                 info.HasExternalMonitor = true;
+                                if (!string.IsNullOrEmpty(gdiName) && !string.IsNullOrEmpty(info.InternalDeviceName) &&
+                                    string.Equals(gdiName, info.InternalDeviceName, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    info.IsCloned = true;
+                                }
+                            }
+                        }
+                        if (info.HasInternalPanel && info.HasExternalMonitor && !info.IsCloned)
+                        {
+                            for (int i = 0; i < pathCount; i++)
+                            {
+                                uint tech = paths[i].targetInfo.outputTechnology;
+                                bool isExt = !(tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL || tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED);
+                                if (!isExt) continue;
+                                DISPLAYCONFIG_SOURCE_DEVICE_NAME srcName = new DISPLAYCONFIG_SOURCE_DEVICE_NAME();
+                                srcName.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+                                srcName.size = (uint)Marshal.SizeOf(typeof(DISPLAYCONFIG_SOURCE_DEVICE_NAME));
+                                srcName.adapterId = paths[i].sourceInfo.adapterId;
+                                srcName.id = paths[i].sourceInfo.id;
+                                if (DisplayConfigGetDeviceInfo(ref srcName) == 0 &&
+                                    string.Equals(srcName.viewGdiDeviceName, info.InternalDeviceName, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    info.IsCloned = true;
+                                    break;
+                                }
                             }
                         }
                     }
@@ -664,7 +683,8 @@ namespace HwCharge
                             dm.dmPelsHeight == cur.dmPelsHeight &&
                             dm.dmBitsPerPel == cur.dmBitsPerPel &&
                             dm.dmDisplayOrientation == cur.dmDisplayOrientation &&
-                            dm.dmDisplayFrequency >= 48)
+                            dm.dmDisplayFlags == cur.dmDisplayFlags &&
+                            dm.dmDisplayFrequency >= 40)
                         {
                             info.SupportedRates.Add(dm.dmDisplayFrequency);
                             if (dm.dmDisplayFrequency < info.MinHz) info.MinHz = dm.dmDisplayFrequency;
@@ -681,6 +701,10 @@ namespace HwCharge
         /// <summary>
         /// 精确安全切刷新率：校验离散支持表，不传 CDS_UPDATEREGISTRY 避免永久污染外接屏配置。
         /// </summary>
+        private const int DM_BITSPERPEL       = 0x00040000;
+        private const int DM_PELSWIDTH        = 0x00080000;
+        private const int DM_PELSHEIGHT       = 0x00100000;
+
         public static bool SetDisplayRefreshRate(string deviceName, int targetHz, HashSet<int> supportedRates)
         {
             if (supportedRates == null || !supportedRates.Contains(targetHz)) return false;
@@ -692,7 +716,7 @@ namespace HwCharge
                 if (cur.dmDisplayFrequency == targetHz) return true;
 
                 cur.dmDisplayFrequency = targetHz;
-                cur.dmFields = DM_DISPLAYFREQUENCY;
+                cur.dmFields = DM_DISPLAYFREQUENCY | DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL;
                 // flags = 0 (临时生效，绝不污染持久注册表)
                 return ChangeDisplaySettingsEx(deviceName, ref cur, IntPtr.Zero, 0, IntPtr.Zero) == 0;
             }
@@ -854,13 +878,14 @@ namespace HwCharge
         private const uint ES_SYSTEM_REQUIRED  = 0x00000001;
         private const uint ES_DISPLAY_REQUIRED = 0x00000002;
 
-        public static void SetKeepAwake(bool enable)
+        public static bool SetKeepAwake(bool enable)
         {
             try
             {
-                SetThreadExecutionState(enable ? (ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED) : ES_CONTINUOUS);
+                uint prev = SetThreadExecutionState(enable ? (ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED) : ES_CONTINUOUS);
+                return prev != 0;
             }
-            catch { }
+            catch { return false; }
         }
 
         public static void LaunchNahimic()
@@ -906,43 +931,67 @@ namespace HwCharge
         private static extern int PdhGetFormattedCounterArrayW(IntPtr hCounter, uint dwFormat, ref uint lpdwBufferSize, out uint lpdwItemCount, IntPtr ItemBuffer);
 
         private const uint PDH_FMT_DOUBLE = 0x00000200;
+        private const int PDH_MORE_DATA = unchecked((int)0x800007D2);
         private static readonly object _gpuLock = new object();
         private static IntPtr _pdhGpuQuery = IntPtr.Zero;
         private static IntPtr _pdhGpu3d = IntPtr.Zero;
         private static IntPtr _pdhGpuDed = IntPtr.Zero;
         private static IntPtr _pdhGpuShr = IntPtr.Zero;
-        private static bool _pdhGpuFailed = false;
+        private static DateTime _pdhGpuRetryAfterUtc = DateTime.MinValue;
         private static bool _pdhGpuPrimed = false;
+        private static string _primaryGpuLuidToken = null;
 
-        private static double SumPdhCounterArray(IntPtr counter)
+        private static int ReadPdhCounterItems(IntPtr counter, out string[] names, out double[] values)
         {
+            names = null;
+            values = null;
             if (counter == IntPtr.Zero) return 0;
+
             uint bufSize = 0, count = 0;
-            PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, ref bufSize, out count, IntPtr.Zero);
-            if (bufSize == 0 || bufSize > 4 * 1024 * 1024) return 0;
-            IntPtr buf = Marshal.AllocHGlobal((int)bufSize);
-            try
+            int status = PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, ref bufSize, out count, IntPtr.Zero);
+            for (int attempt = 0; attempt < 2 && bufSize > 0 && bufSize <= 4 * 1024 * 1024; attempt++)
             {
-                if (PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, ref bufSize, out count, buf) != 0) return 0;
-                int ptrSize = IntPtr.Size;
-                int itemSize = (ptrSize == 8) ? 24 : 16; // szName + CStatus(4) + [pad(4)] + double(8)
-                int statusOff = ptrSize;
-                int valOff = (ptrSize == 8) ? 16 : 8;
-                double sum = 0;
-                for (uint i = 0; i < count; i++)
+                IntPtr buf = Marshal.AllocHGlobal((int)bufSize);
+                try
                 {
-                    IntPtr p = new IntPtr(buf.ToInt64() + i * (long)itemSize);
-                    uint status = (uint)Marshal.ReadInt32(p, statusOff);
-                    if (status == 0 || status == 1)
+                    status = PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, ref bufSize, out count, buf);
+                    if (status == PDH_MORE_DATA) continue;
+                    if (status != 0 || count == 0) return 0;
+
+                    int ptrSize = IntPtr.Size;
+                    int itemSize = (ptrSize == 8) ? 24 : 16;
+                    int statusOff = ptrSize;
+                    int valOff = (ptrSize == 8) ? 16 : 8;
+
+                    names = new string[count];
+                    values = new double[count];
+                    int valid = 0;
+                    for (uint i = 0; i < count; i++)
                     {
+                        IntPtr p = new IntPtr(buf.ToInt64() + i * (long)itemSize);
+                        uint cStatus = (uint)Marshal.ReadInt32(p, statusOff);
+                        if (cStatus != 0 && cStatus != 1) continue;
                         double v = BitConverter.Int64BitsToDouble(Marshal.ReadInt64(p, valOff));
-                        if (!double.IsNaN(v) && !double.IsInfinity(v) && v > 0) sum += v;
+                        if (double.IsNaN(v) || double.IsInfinity(v) || v < 0) continue;
+                        IntPtr namePtr = Marshal.ReadIntPtr(p, 0);
+                        names[valid] = (namePtr != IntPtr.Zero) ? Marshal.PtrToStringUni(namePtr) : "";
+                        values[valid] = v;
+                        valid++;
                     }
+                    return valid;
                 }
-                return sum;
+                catch { return 0; }
+                finally { Marshal.FreeHGlobal(buf); }
             }
-            catch { return 0; }
-            finally { Marshal.FreeHGlobal(buf); }
+            return 0;
+        }
+
+        private static void CloseGpuPdhLocked(bool backoff)
+        {
+            if (_pdhGpuQuery != IntPtr.Zero) { try { PdhCloseQuery(_pdhGpuQuery); } catch { } _pdhGpuQuery = IntPtr.Zero; }
+            _pdhGpu3d = IntPtr.Zero; _pdhGpuDed = IntPtr.Zero; _pdhGpuShr = IntPtr.Zero;
+            _pdhGpuPrimed = false;
+            if (backoff) _pdhGpuRetryAfterUtc = DateTime.UtcNow.AddSeconds(20);
         }
 
         public static void ReadGpuMetricsFast(out int load3dPct, out int dedMemMb, out int sharedMemMb)
@@ -950,39 +999,86 @@ namespace HwCharge
             load3dPct = 0;
             dedMemMb = 0;
             sharedMemMb = 0;
-            if (_pdhGpuFailed) return;
 
             lock (_gpuLock)
             {
+                if (DateTime.UtcNow < _pdhGpuRetryAfterUtc) return;
                 try
                 {
                     if (_pdhGpuQuery == IntPtr.Zero)
                     {
                         if (PdhOpenQuery(null, IntPtr.Zero, out _pdhGpuQuery) != 0 || _pdhGpuQuery == IntPtr.Zero)
                         {
-                            _pdhGpuFailed = true;
+                            CloseGpuPdhLocked(true);
                             return;
                         }
-                        PdhAddEnglishCounter(_pdhGpuQuery, @"\GPU Engine(*engtype_3D*)\Utilization Percentage", IntPtr.Zero, out _pdhGpu3d);
-                        PdhAddEnglishCounter(_pdhGpuQuery, @"\GPU Adapter Memory(*)\Dedicated Usage", IntPtr.Zero, out _pdhGpuDed);
-                        PdhAddEnglishCounter(_pdhGpuQuery, @"\GPU Adapter Memory(*)\Shared Usage", IntPtr.Zero, out _pdhGpuShr);
-                        PdhCollectQueryData(_pdhGpuQuery);
+                        int s1 = PdhAddEnglishCounter(_pdhGpuQuery, @"\GPU Engine(*engtype_3D*)\Utilization Percentage", IntPtr.Zero, out _pdhGpu3d);
+                        int s2 = PdhAddEnglishCounter(_pdhGpuQuery, @"\GPU Adapter Memory(*)\Dedicated Usage", IntPtr.Zero, out _pdhGpuDed);
+                        int s3 = PdhAddEnglishCounter(_pdhGpuQuery, @"\GPU Adapter Memory(*)\Shared Usage", IntPtr.Zero, out _pdhGpuShr);
+                        if (s1 != 0 && s2 != 0 && s3 != 0) { CloseGpuPdhLocked(true); return; }
+                        if (PdhCollectQueryData(_pdhGpuQuery) != 0) { CloseGpuPdhLocked(true); return; }
                         _pdhGpuPrimed = true;
-                        // 显存为瞬时值，首轮即可返回
-                        dedMemMb = (int)Math.Round(SumPdhCounterArray(_pdhGpuDed) / 1048576.0);
-                        sharedMemMb = (int)Math.Round(SumPdhCounterArray(_pdhGpuShr) / 1048576.0);
+                        // 显存为瞬时值，首轮即可识别主硬件 GPU LUID 并返回
+                        string[] dn; double[] dv;
+                        int dc = ReadPdhCounterItems(_pdhGpuDed, out dn, out dv);
+                        double maxDed = -1;
+                        for (int i = 0; i < dc; i++)
+                        {
+                            if (dv[i] > maxDed) { maxDed = dv[i]; _primaryGpuLuidToken = dn[i]; }
+                        }
+                        if (maxDed > 0) dedMemMb = (int)Math.Round(maxDed / 1048576.0);
+                        string[] sn; double[] sv;
+                        int sc = ReadPdhCounterItems(_pdhGpuShr, out sn, out sv);
+                        for (int i = 0; i < sc; i++)
+                        {
+                            if (string.IsNullOrEmpty(_primaryGpuLuidToken) || string.Equals(sn[i], _primaryGpuLuidToken, StringComparison.OrdinalIgnoreCase))
+                            { sharedMemMb = (int)Math.Round(sv[i] / 1048576.0); break; }
+                        }
                         return;
                     }
 
-                    if (PdhCollectQueryData(_pdhGpuQuery) == 0 && _pdhGpuPrimed)
+                    if (PdhCollectQueryData(_pdhGpuQuery) != 0 || !_pdhGpuPrimed)
                     {
-                        double pct = SumPdhCounterArray(_pdhGpu3d);
-                        load3dPct = Math.Max(0, Math.Min(100, (int)Math.Round(pct)));
-                        dedMemMb = (int)Math.Round(SumPdhCounterArray(_pdhGpuDed) / 1048576.0);
-                        sharedMemMb = (int)Math.Round(SumPdhCounterArray(_pdhGpuShr) / 1048576.0);
+                        CloseGpuPdhLocked(true);
+                        return;
                     }
+
+                    // 1. 仅取专用显存最大的硬件 GPU LUID（过滤 Microsoft Basic Render Driver / 虚拟适配器）
+                    string[] dedNames; double[] dedVals;
+                    int dedCnt = ReadPdhCounterItems(_pdhGpuDed, out dedNames, out dedVals);
+                    double bestDed = -1;
+                    string bestLuid = _primaryGpuLuidToken;
+                    for (int i = 0; i < dedCnt; i++)
+                    {
+                        if (dedVals[i] > bestDed) { bestDed = dedVals[i]; bestLuid = dedNames[i]; }
+                    }
+                    if (!string.IsNullOrEmpty(bestLuid)) _primaryGpuLuidToken = bestLuid;
+                    if (bestDed >= 0) dedMemMb = (int)Math.Round(bestDed / 1048576.0);
+
+                    // 2. 匹配同一 LUID 的共享显存
+                    string[] shrNames; double[] shrVals;
+                    int shrCnt = ReadPdhCounterItems(_pdhGpuShr, out shrNames, out shrVals);
+                    for (int i = 0; i < shrCnt; i++)
+                    {
+                        if (string.IsNullOrEmpty(_primaryGpuLuidToken) || string.Equals(shrNames[i], _primaryGpuLuidToken, StringComparison.OrdinalIgnoreCase))
+                        { sharedMemMb = (int)Math.Round(shrVals[i] / 1048576.0); break; }
+                    }
+
+                    // 3. 仅汇总同一 LUID 的 3D 引擎占用（上限夹紧至 100%）
+                    string[] eNames; double[] eVals;
+                    int eCnt = ReadPdhCounterItems(_pdhGpu3d, out eNames, out eVals);
+                    double sum3d = 0;
+                    for (int i = 0; i < eCnt; i++)
+                    {
+                        if (string.IsNullOrEmpty(_primaryGpuLuidToken) ||
+                            (eNames[i] != null && eNames[i].IndexOf(_primaryGpuLuidToken, StringComparison.OrdinalIgnoreCase) >= 0))
+                        {
+                            sum3d += eVals[i];
+                        }
+                    }
+                    load3dPct = Math.Max(0, Math.Min(100, (int)Math.Round(sum3d)));
                 }
-                catch { _pdhGpuFailed = true; }
+                catch { CloseGpuPdhLocked(true); }
             }
         }
 
@@ -998,10 +1094,15 @@ namespace HwCharge
         private static PerformanceCounter _diskTimeCounter;
         private static PerformanceCounter _diskReadCounter;
         private static PerformanceCounter _diskWriteCounter;
-        private static bool _raplUnavailable = false;
-        private static bool _acpiTempUnavailable = false;
-        private static bool _diskUnavailable = false;
+        private static DateTime _raplRetryAfterUtc = DateTime.MinValue;
+        private static DateTime _acpiTempRetryAfterUtc = DateTime.MinValue;
+        private static DateTime _diskRetryAfterUtc = DateTime.MinValue;
+        private static string _sysDiskInstance = null;
+        private static readonly object _rateLock = new object();
+        private static bool? _rateLastOnAc = null;
         private static readonly Queue<double> _rateWindow = new Queue<double>();
+        private static bool? _lastTelemetryOnAc = null;
+        private static int _lastGoodAcpiTempC = -1;
 
         // 物理网卡流量差分状态
         private static readonly object _netLock = new object();
@@ -1065,53 +1166,50 @@ namespace HwCharge
                 }
                 catch
                 {
+                    try { if (_cpuLoadCounter != null) _cpuLoadCounter.Dispose(); } catch { }
+                    _cpuLoadCounter = null;
                     try
                     {
-                        if (_cpuLoadCounter == null)
-                        {
-                            _cpuLoadCounter = new PerformanceCounter("Processor", "% Processor Time", "_Total", true);
-                            _cpuLoadCounter.NextValue();
-                            return 0;
-                        }
-                        float load = _cpuLoadCounter.NextValue();
-                        return Math.Max(0, Math.Min(100, (int)Math.Round(load)));
+                        _cpuLoadCounter = new PerformanceCounter("Processor", "% Processor Time", "_Total", true);
+                        _cpuLoadCounter.NextValue();
                     }
-                    catch { return 0; }
+                    catch { _cpuLoadCounter = null; }
+                    return 0;
                 }
             }
         }
 
-        /// <summary>
-        /// 0.03ms 纯内核快读 AMD 5800H RAPL 实时 CPU 封装功耗（W，免管理员、零 WMI、毫瓦精度）。
-        /// </summary>
         public static double ReadCpuPackageWattsFast()
         {
-            if (_raplUnavailable) return 0;
             lock (_cpuCounterLock)
             {
+                if (DateTime.UtcNow < _raplRetryAfterUtc) return 0;
                 try
                 {
                     if (_raplPkgCounter == null)
                     {
                         _raplPkgCounter = new PerformanceCounter("Energy Meter", "Power", "RAPL_Package0_PKG", true);
                         _raplPkgCounter.NextValue();
+                        return 0; // 首拍仅初始化，避免微秒级双采得到垃圾值
                     }
                     float mw = _raplPkgCounter.NextValue();
-                    if (mw > 100f && mw < 150000f) return Math.Round(mw / 1000.0, 2);
+                    if (mw > 100f && mw < 200000f) return Math.Round(mw / 1000.0, 2);
                 }
-                catch { _raplUnavailable = true; }
+                catch
+                {
+                    try { if (_raplPkgCounter != null) _raplPkgCounter.Dispose(); } catch { }
+                    _raplPkgCounter = null;
+                    _raplRetryAfterUtc = DateTime.UtcNow.AddSeconds(20);
+                }
                 return 0;
             }
         }
 
-        /// <summary>
-        /// 0.03ms 纯内核快读 ACPI 热区温度（°C，免管理员、零 WMI，作 EC 温感无权回退及后台采样源）。
-        /// </summary>
         public static int ReadAcpiTempFast()
         {
-            if (_acpiTempUnavailable) return -1;
             lock (_cpuCounterLock)
             {
+                if (DateTime.UtcNow < _acpiTempRetryAfterUtc) return -1;
                 try
                 {
                     if (_acpiTempCounter == null)
@@ -1120,16 +1218,20 @@ namespace HwCharge
                     }
                     float kelvin = _acpiTempCounter.NextValue();
                     int c = (int)Math.Round(kelvin - 273.15);
-                    if (c > 15 && c < 115) return c;
+                    // DSDT TZ01._TMP 互斥锁超时时会返回假兜底 0x0B74 (20.2°C)
+                    if (c == 20 && _lastGoodAcpiTempC >= 30) return _lastGoodAcpiTempC;
+                    if (c > 10 && c < 115) { _lastGoodAcpiTempC = c; return c; }
                 }
-                catch { _acpiTempUnavailable = true; }
+                catch
+                {
+                    try { if (_acpiTempCounter != null) _acpiTempCounter.Dispose(); } catch { }
+                    _acpiTempCounter = null;
+                    _acpiTempRetryAfterUtc = DateTime.UtcNow.AddSeconds(20);
+                }
                 return -1;
             }
         }
 
-        /// <summary>
-        /// 0.03ms 快读当前离电整机放电功率或充电功率（带符号 W：>0 充电，<0 放电，0 直供）。
-        /// </summary>
         public static double ReadBatteryRateWattsFast(out bool onAc)
         {
             onAc = true;
@@ -1137,7 +1239,7 @@ namespace HwCharge
             if (CallNtPowerInformation(SystemBatteryStateLevel, IntPtr.Zero, 0, out sbs, (uint)Marshal.SizeOf(typeof(SYSTEM_BATTERY_STATE))) == 0)
             {
                 onAc = sbs.AcOnLine;
-                if (Math.Abs(sbs.Rate) > 150 && Math.Abs(sbs.Rate) < 150000)
+                if (Math.Abs(sbs.Rate) > 150 && Math.Abs(sbs.Rate) < 200000)
                     return Math.Round(sbs.Rate / 1000.0, 2);
             }
             return 0;
@@ -1159,6 +1261,7 @@ namespace HwCharge
                 try
                 {
                     System.Net.NetworkInformation.NetworkInterface best = null;
+                    bool bestHasGw = false;
                     var nics = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces();
                     foreach (var nic in nics)
                     {
@@ -1175,15 +1278,21 @@ namespace HwCharge
                         if (lower.Contains("virtual") || lower.Contains("vethernet") || lower.Contains("wsl") ||
                             lower.Contains("hyper-v") || lower.Contains("vmware") || lower.Contains("vbox") ||
                             lower.Contains("clash") || lower.Contains("tailscale") || lower.Contains("wintun") ||
-                            lower.Contains("wireguard") || lower.Contains("tap-") || lower.Contains("bluetooth"))
+                            lower.Contains("wireguard") || lower.Contains("tap-") || lower.Contains("bluetooth") ||
+                            lower.Contains("zerotier") || lower.Contains("hamachi") || lower.Contains("radmin") ||
+                            lower.Contains("openvpn") || lower.Contains("loopback") || lower.Contains("npcap") ||
+                            lower.Contains("rndis"))
                             continue;
 
-                        // 优先有线，其次无线
-                        if (best == null ||
-                            (best.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211 &&
+                        bool hasGw = false;
+                        try { hasGw = nic.GetIPProperties().GatewayAddresses.Count > 0; } catch { }
+
+                        if (best == null || (hasGw && !bestHasGw) ||
+                            (hasGw == bestHasGw && best.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211 &&
                              t != System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211))
                         {
                             best = nic;
+                            bestHasGw = hasGw;
                         }
                     }
 
@@ -1197,7 +1306,7 @@ namespace HwCharge
                     kind = (best.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211) ? "Wi-Fi" : "以太网";
                     linkMbps = (best.Speed > 0 && best.Speed < 100000000000L) ? (int)Math.Round(best.Speed / 1000000.0) : 0;
 
-                    var stats = best.GetIPv4Statistics();
+                    var stats = best.GetIPStatistics();
                     long rx = stats.BytesReceived;
                     long tx = stats.BytesSent;
                     DateTime now = DateTime.UtcNow;
@@ -1207,8 +1316,10 @@ namespace HwCharge
                         double sec = (now - _lastNetSampleUtc).TotalSeconds;
                         if (sec >= 0.25 && sec <= 15.0)
                         {
-                            if (rx >= _lastNetRx) downKBs = Math.Round((rx - _lastNetRx) / 1024.0 / sec, 1);
-                            if (tx >= _lastNetTx) upKBs   = Math.Round((tx - _lastNetTx) / 1024.0 / sec, 1);
+                            long dRx = rx - _lastNetRx;
+                            long dTx = tx - _lastNetTx;
+                            if (dRx >= 0) downKBs = Math.Round(dRx / 1024.0 / sec, 1);
+                            if (dTx >= 0) upKBs   = Math.Round(dTx / 1024.0 / sec, 1);
                         }
                     }
 
@@ -1221,28 +1332,64 @@ namespace HwCharge
             }
         }
 
+        private static string ResolveSystemDiskInstance()
+        {
+            if (_sysDiskInstance != null) return _sysDiskInstance;
+            try
+            {
+                PerformanceCounterCategory cat = new PerformanceCounterCategory("PhysicalDisk");
+                foreach (string inst in cat.GetInstanceNames())
+                {
+                    if (inst != null && inst.IndexOf("C:", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        _sysDiskInstance = inst;
+                        return inst;
+                    }
+                }
+            }
+            catch { }
+            _sysDiskInstance = "_Total";
+            return _sysDiskInstance;
+        }
+
+        private static bool EnsureDiskCountersLocked()
+        {
+            if (_diskTimeCounter != null) return false;
+            string inst = ResolveSystemDiskInstance();
+            _diskTimeCounter  = new PerformanceCounter("PhysicalDisk", "% Disk Time", inst, true);
+            _diskReadCounter  = new PerformanceCounter("PhysicalDisk", "Disk Read Bytes/sec", inst, true);
+            _diskWriteCounter = new PerformanceCounter("PhysicalDisk", "Disk Write Bytes/sec", inst, true);
+            _diskTimeCounter.NextValue();
+            _diskReadCounter.NextValue();
+            _diskWriteCounter.NextValue();
+            return true; // 首拍仅 priming
+        }
+
+        private static void DisposeDiskCountersLocked()
+        {
+            try { if (_diskTimeCounter != null) _diskTimeCounter.Dispose(); } catch { }
+            try { if (_diskReadCounter != null) _diskReadCounter.Dispose(); } catch { }
+            try { if (_diskWriteCounter != null) _diskWriteCounter.Dispose(); } catch { }
+            _diskTimeCounter = null; _diskReadCounter = null; _diskWriteCounter = null;
+            _diskRetryAfterUtc = DateTime.UtcNow.AddSeconds(20);
+        }
+
         private static void ReadDiskStats(ref HardwareTelemetry t)
         {
-            if (!_diskUnavailable)
+            lock (_cpuCounterLock)
             {
-                lock (_cpuCounterLock)
+                if (DateTime.UtcNow >= _diskRetryAfterUtc)
                 {
                     try
                     {
-                        if (_diskTimeCounter == null)
+                        if (!EnsureDiskCountersLocked())
                         {
-                            _diskTimeCounter  = new PerformanceCounter("PhysicalDisk", "% Disk Time", "_Total", true);
-                            _diskReadCounter  = new PerformanceCounter("PhysicalDisk", "Disk Read Bytes/sec", "_Total", true);
-                            _diskWriteCounter = new PerformanceCounter("PhysicalDisk", "Disk Write Bytes/sec", "_Total", true);
-                            _diskTimeCounter.NextValue();
-                            _diskReadCounter.NextValue();
-                            _diskWriteCounter.NextValue();
+                            t.DiskActivePct = Math.Max(0, Math.Min(100, (int)Math.Round(_diskTimeCounter.NextValue())));
+                            t.DiskReadMBs   = Math.Round(Math.Max(0, _diskReadCounter.NextValue()) / (1024.0 * 1024.0), 1);
+                            t.DiskWriteMBs  = Math.Round(Math.Max(0, _diskWriteCounter.NextValue()) / (1024.0 * 1024.0), 1);
                         }
-                        t.DiskActivePct = Math.Max(0, Math.Min(100, (int)Math.Round(_diskTimeCounter.NextValue())));
-                        t.DiskReadMBs   = Math.Round(_diskReadCounter.NextValue() / (1024.0 * 1024.0), 1);
-                        t.DiskWriteMBs  = Math.Round(_diskWriteCounter.NextValue() / (1024.0 * 1024.0), 1);
                     }
-                    catch { _diskUnavailable = true; }
+                    catch { DisposeDiskCountersLocked(); }
                 }
             }
 
@@ -1266,31 +1413,19 @@ namespace HwCharge
             t.DiskCUsedPct = _cachedDiskUsedPct;
         }
 
-        /// <summary>
-        /// 0.03ms 快读磁盘总读写吞吐 (MB/s)，供后台波形环缓冲同步记录。
-        /// </summary>
         public static double ReadDiskThroughputFast()
         {
-            if (_diskUnavailable) return 0;
             lock (_cpuCounterLock)
             {
+                if (DateTime.UtcNow < _diskRetryAfterUtc) return 0;
                 try
                 {
-                    if (_diskTimeCounter == null)
-                    {
-                        _diskTimeCounter  = new PerformanceCounter("PhysicalDisk", "% Disk Time", "_Total", true);
-                        _diskReadCounter  = new PerformanceCounter("PhysicalDisk", "Disk Read Bytes/sec", "_Total", true);
-                        _diskWriteCounter = new PerformanceCounter("PhysicalDisk", "Disk Write Bytes/sec", "_Total", true);
-                        _diskTimeCounter.NextValue();
-                        _diskReadCounter.NextValue();
-                        _diskWriteCounter.NextValue();
-                        return 0;
-                    }
-                    double r = _diskReadCounter.NextValue() / (1024.0 * 1024.0);
-                    double w = _diskWriteCounter.NextValue() / (1024.0 * 1024.0);
-                    return Math.Round(Math.Max(0, r + w), 1);
+                    if (EnsureDiskCountersLocked()) return 0;
+                    double r = Math.Max(0, _diskReadCounter.NextValue()) / (1024.0 * 1024.0);
+                    double w = Math.Max(0, _diskWriteCounter.NextValue()) / (1024.0 * 1024.0);
+                    return Math.Round(r + w, 1);
                 }
-                catch { _diskUnavailable = true; return 0; }
+                catch { DisposeDiskCountersLocked(); return 0; }
             }
         }
 
@@ -1313,54 +1448,77 @@ namespace HwCharge
                 if (sbs.MaxCapacity > 0)
                     t.BatteryPercent = Math.Max(0, Math.Min(100, (int)Math.Round(sbs.RemainingCapacity * 100.0 / sbs.MaxCapacity)));
 
-                double w = (Math.Abs(sbs.Rate) < 200000) ? (sbs.Rate / 1000.0) : 0.0;
+                double w = (Math.Abs(sbs.Rate) > 150 && Math.Abs(sbs.Rate) < 200000) ? (sbs.Rate / 1000.0) : 0.0;
                 t.PowerWatts = w;
 
-                if (Math.Abs(w) >= 0.8)
+                double avgW = 0;
+                lock (_rateLock)
                 {
-                    _rateWindow.Enqueue(w);
-                    while (_rateWindow.Count > 4) _rateWindow.Dequeue();
-                }
-                else
-                {
-                    _rateWindow.Clear();
-                }
-
-                if (_rateWindow.Count > 0)
-                {
-                    double avgW = 0;
-                    foreach (double v in _rateWindow) avgW += v;
-                    avgW /= _rateWindow.Count;
-
-                    if (avgW < -1.0 && t.RemainingMwh > 0)
+                    if (_rateLastOnAc.HasValue && _rateLastOnAc.Value != t.OnAc)
                     {
-                        double hrs = (t.RemainingMwh / 1000.0) / Math.Abs(avgW);
-                        if (hrs > 0.05 && hrs < 30)
-                        {
-                            int h = (int)hrs;
-                            int m = (int)Math.Round((hrs - h) * 60);
-                            if (m == 60) { h++; m = 0; }
-                            t.EtaText = (h > 0) ? string.Format("{0}h{1:D2}m", h, m) : string.Format("{0}m", Math.Max(1, m));
-                        }
+                        _rateWindow.Clear();
                     }
-                    else if (avgW > 1.0 && t.FullCapMwh > 0 && currentEcUpper > 0)
+                    _rateLastOnAc = t.OnAc;
+
+                    if (Math.Abs(w) >= 0.8)
                     {
-                        double targetMwh = t.FullCapMwh * (currentEcUpper / 100.0);
-                        double needWh = (targetMwh - t.RemainingMwh) / 1000.0;
-                        if (needWh > 0.3)
+                        if (_rateWindow.Count > 0)
                         {
-                            double hrs = needWh / avgW;
-                            if (hrs < 12)
-                            {
-                                int totalMins = Math.Max(1, (int)Math.Round(hrs * 60));
-                                t.EtaText = totalMins >= 60
-                                    ? string.Format("→{0}% {1}h{2:D2}m", currentEcUpper, totalMins / 60, totalMins % 60)
-                                    : string.Format("→{0}% {1}m", currentEcUpper, totalMins);
-                            }
+                            double first = _rateWindow.Peek();
+                            if ((first > 0 && w < 0) || (first < 0 && w > 0)) _rateWindow.Clear();
+                        }
+                        _rateWindow.Enqueue(w);
+                        while (_rateWindow.Count > 4) _rateWindow.Dequeue();
+                    }
+                    else
+                    {
+                        _rateWindow.Clear();
+                    }
+
+                    if (_rateWindow.Count > 0)
+                    {
+                        foreach (double v in _rateWindow) avgW += v;
+                        avgW /= _rateWindow.Count;
+                    }
+                }
+
+                if (!t.OnAc && avgW < -1.0 && t.RemainingMwh > 0)
+                {
+                    double hrs = (t.RemainingMwh / 1000.0) / Math.Abs(avgW);
+                    if (hrs > 0.05 && hrs < 30)
+                    {
+                        int h = (int)hrs;
+                        int m = (int)Math.Round((hrs - h) * 60);
+                        if (m == 60) { h++; m = 0; }
+                        t.EtaText = (h > 0) ? string.Format("{0} 小时 {1:D2} 分", h, m) : string.Format("{0} 分钟", Math.Max(1, m));
+                    }
+                }
+                else if (t.OnAc && avgW > 1.0 && t.FullCapMwh > 0 && currentEcUpper > 0)
+                {
+                    double targetMwh = t.FullCapMwh * (currentEcUpper / 100.0);
+                    double needWh = (targetMwh - t.RemainingMwh) / 1000.0;
+                    if (needWh > 0.3)
+                    {
+                        double hrs = needWh / avgW;
+                        if (hrs < 12)
+                        {
+                            int totalMins = Math.Max(1, (int)Math.Round(hrs * 60));
+                            t.EtaText = totalMins >= 60
+                                ? string.Format("{0} 小时 {1:D2} 分", totalMins / 60, totalMins % 60)
+                                : string.Format("{0} 分钟", totalMins);
                         }
                     }
                 }
             }
+
+            // 拔插电状态变化时立即作废旧的 6s EC 电气缓存，杜绝跨状态误覆写
+            if (_lastTelemetryOnAc.HasValue && _lastTelemetryOnAc.Value != t.OnAc)
+            {
+                _auxBatVolts = 0;
+                _auxBatMa = 0;
+                _lastAuxEcUtc = DateTime.MinValue;
+            }
+            _lastTelemetryOnAc = t.OnAc;
 
             // 2. 实时 RAPL CPU 封装功耗 + ACPI 热区 + BIOS 2.12 EC 全传感器（次级温区每 6s 低频刷新，兼顾全接口与极低开销）
             t.CpuPackageWatts = ReadCpuPackageWattsFast();
@@ -1418,7 +1576,7 @@ namespace HwCharge
                 t.FlowKind    = PowerFlowKind.DcDischarging;
             }
 
-            // 3. BIOS STAPM 功率墙估算（对照 DSDT 2.12 官方 UMAF==1 功耗表）
+            // 3. BIOS STAPM 功率墙估算（严格对照官方 DSDT 2.12 _Q64 UMAF==1 功耗表）
             t.BiosTurboActive = cachedTurbo;
             if (t.OnAc)
             {
@@ -1426,9 +1584,15 @@ namespace HwCharge
             }
             else
             {
-                if (t.BatteryPercent <= 20 || (t.BatteryTempC > 0 && t.BatteryTempC < 10)) t.StapmLimitW = 15;
-                else if (t.BatteryPercent <= 60) t.StapmLimitW = 30;
-                else t.StapmLimitW = 35;
+                bool isCold = (t.BatteryTempC > -40 && t.BatteryTempC < 10);
+                if (isCold)
+                    t.StapmLimitW = (t.BatteryPercent <= 60) ? 15 : 25;
+                else if (t.BatteryPercent <= 20)
+                    t.StapmLimitW = 25;
+                else if (t.BatteryPercent <= 60)
+                    t.StapmLimitW = 30;
+                else
+                    t.StapmLimitW = 35;
             }
 
             // 4. 内存实时占用 (GlobalMemoryStatusEx)
@@ -1537,9 +1701,7 @@ namespace HwCharge
                 if (_diskWriteCounter != null) { _diskWriteCounter.Dispose(); _diskWriteCounter = null; }
                 lock (_gpuLock)
                 {
-                    if (_pdhGpuQuery != IntPtr.Zero) { PdhCloseQuery(_pdhGpuQuery); _pdhGpuQuery = IntPtr.Zero; }
-                    _pdhGpu3d = IntPtr.Zero; _pdhGpuDed = IntPtr.Zero; _pdhGpuShr = IntPtr.Zero;
-                    _pdhGpuPrimed = false;
+                    CloseGpuPdhLocked(false);
                 }
             }
             catch { }

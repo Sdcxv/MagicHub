@@ -4,6 +4,28 @@
 
 ## [Unreleased] - 2026-12-21
 
+### v0.10.0 — 独立产品与硬件双审全量整改
+- **底层硬件与内核准确性（硬件审查整改）**：
+  - `WmiBattery`：`_protocolMode` 加锁防竞态；`GetLimit()` 改为按 DSDT `GBTT (03 11)` 固定偏移读取 `[1]/[2]`，不再反向扫描 256 字节缓冲；`DisableLimit()` 改为先发 `(0, 100)`，仅在失败时回退 `(0, 0) → 60ms → (0, 100)` 或 `(95, 100)`。
+  - `HardwareControls`：
+    - 修正 `_Q64` 离电 STAPM 功耗表（`>=10°C`: `25/30/35W`，`<10°C`: `15/25W`），放宽 `GetEcTempC` 允许负温并过滤 `TZ01` 伪 `20°C` 回退。
+    - `ReadGpuMetricsFast` 仅聚合主硬件适配器 LUID（按最大专用显存筛选），检查 `PdhAddEnglishCounter` 返回值，处理 `PDH_MORE_DATA` 重试，永久黑名单改为 20 秒退避重连。
+    - 修复 RAPL 与磁盘采样微秒级双次 `NextValue()` 初始化及 `ReadCpuLoadFast` 回退；`PhysicalDisk` 改为解析系统盘 `C:` 对应物理盘实例。
+    - `ReadAcAdapterPower` 对比双 USB-C 端口，按原始 `mV × mA` 计算 `PdContractWatts`；`OnAc` 切换时立即清空 6 秒 EC V×I 缓存与 `_rateWindow` 并加锁防混算，统一 `150mW` 死区与 `200W` 上限。
+    - `ReadCurrentPerfTier` 优先遵循 Windows 频控/睿频状态；`EnsureMeetingEnergySaverPolicy(bool)` 正确响应开关。
+    - `ReadPhysicalNetworkFast` 改用 `GetIPStatistics()`（IPv4+IPv6），优先默认网关网卡并扩展虚拟网卡过滤列表（`zerotier/hamachi/radmin/openvpn/loopback/npcap/rndis`）。
+    - `QueryDisplayTopology` 增加复制模式 (`IsCloned`) 检测，`SetDisplayRefreshRate` 补全 `dmFields`（分辨率/位深/刷新率）并过滤隔行模式。
+    - `SetKeepAwake(bool)` 返回实际执行结果。
+  - `NahimicController`：`Initialize` 抛异常时释放 COM 对象；未知 GUID 返回 `Unavailable`；全部模式均检查 `SetBoolSetting(wantRenderOn)` 返回值。
+  - `TrayIconRenderer`：支持 `0–100%`（三位紧凑字号），`0%` 进度条不再硬画 2px。
+  - `TrayHost`：采样加锁并时间对齐 5 通道环形缓冲（缺测写 `NaN`）；面板打开时关闭 `EcoQoS`、取消激进 `EmptyWorkingSet`；切内屏刷新率拦截外接/复制屏；全部控制项失败时回滚并弹出可关闭通知条；`S0ix` 审计补充 `_acChangedDuringSleep` 与防重入；右键菜单支持 `↑/↓/Enter/Space` 键盘操作及 `Down/Up` 配对点击，补齐性能/充电/麦克风/亮屏/音效/背光/刷新率直切。
+- **交互、视觉与信息一致性（产品审查整改）**：
+  - 修复状态矛盾：新增 `ChargeSyncMismatch` / `ChargePending` / `Custom` 高亮角标，独立可关闭 `AlertBar`，绝不再覆盖 `充电范围` 行。
+  - 统一 `MonitorView` 与 `SettingsView` 固定等高（`544dip` 内高 / `582dip` 外框），隐藏滚动条，彻底消除切换跳动与「核显」卡片底部裁切。
+  - 监控页 3 分类（`处理器与散热` / `供电与电池` / `存储与网络`）零字段重复，全部 60 秒趋势线标明纵轴量程。
+  - 主面板底部 4 列快捷磁贴统一 `Height=64` 与基线，音效磁贴升级为 `智能音效` + 4 条水平指示格；统一语义配色（蓝=激活控制、绿=充电、琥珀=高性能/告警、中性=直供/离电、红=静音/≤20%/错误），补齐悬停/按压/焦点框/中文 ToolTip。
+  - 托盘悬停提示明确区分 `CPU` 封装功耗（AC）与 `整机` 功耗（DC），`应用` 自定义按钮仅在有改动或非自定义档位时高亮；`ChkAutoStart` 改为通知提示不再劫持规则文案。
+
 ### v0.9-rc1 — 逻辑重分组、充电协议完整呈现与去缩写规范中文
 - **处理器四要素同框**：主面板顶部独立「处理器」卡片，将 `负载 (%)`、`频率 (GHz)`、`温度 (°C)`、`功耗 (W)` 与单线负载走势放在一起，不再与核显或混合双轴波形混排。
 - **完整保留并标注充电协议**：基于官方 BIOS 2.12 `DSDT` 补读 `GCVA (02 09 10/11)` USB-C PD 协商最大电流（10mA 步进），精确计算并清晰呈现 `USB-C 1/2 · 电压 / 电流 (W)` 协议上限与适配器输入上限（与实时 CPU 封装功耗、电池充放电功率严格区分）。

@@ -50,6 +50,11 @@ namespace HwCharge
 
         private readonly StackPanel _panel;
         private readonly Border _outerBorder;
+        private readonly List<Border> _rowBorders = new List<Border>();
+        private readonly List<FluentMenuItem> _rowItems = new List<FluentMenuItem>();
+        private int _selectedIndex = -1;
+        private int _pressedIndex = -1;
+        private readonly Brush _hoverBrush;
 
         public FluentContextMenuWindow(IList<FluentMenuItem> items)
         {
@@ -85,6 +90,7 @@ namespace HwCharge
             SolidColorBrush dangerBrush = new SolidColorBrush(dark ? Color.FromRgb(248, 113, 113) : Color.FromRgb(220, 38, 38));
 
             // 外框 8px，内边距 4px => 行圆角 4px（严格同心）
+            _hoverBrush = hoverBrush;
             _panel = new StackPanel { Margin = new Thickness(4) };
             FontFamily iconFont = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
 
@@ -152,11 +158,18 @@ namespace HwCharge
                     g.Children.Add(chk);
                 }
 
+                int rowIdx = _rowBorders.Count;
+                _rowBorders.Add(row);
+                _rowItems.Add(captured);
+
                 row.Child = g;
-                row.MouseEnter += delegate { row.Background = hoverBrush; };
-                row.MouseLeave += delegate { row.Background = Brushes.Transparent; };
+                row.MouseEnter += delegate { SetSelectedRow(rowIdx); };
+                row.MouseLeave += delegate { if (_selectedIndex == rowIdx) SetSelectedRow(-1); if (_pressedIndex == rowIdx) _pressedIndex = -1; };
+                row.MouseLeftButtonDown += delegate { _pressedIndex = rowIdx; };
                 row.MouseLeftButtonUp += delegate
                 {
+                    if (_pressedIndex != rowIdx) return;
+                    _pressedIndex = -1;
                     Close();
                     if (captured.OnClick != null) captured.OnClick();
                 };
@@ -191,7 +204,29 @@ namespace HwCharge
             };
 
             Deactivated += delegate { try { Close(); } catch { } };
-            KeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) Close(); };
+            KeyDown += delegate(object s, KeyEventArgs e)
+            {
+                if (e.Key == Key.Escape) Close();
+                else if (e.Key == Key.Down && _rowBorders.Count > 0)
+                    SetSelectedRow((_selectedIndex + 1) % _rowBorders.Count);
+                else if (e.Key == Key.Up && _rowBorders.Count > 0)
+                    SetSelectedRow((_selectedIndex <= 0) ? (_rowBorders.Count - 1) : (_selectedIndex - 1));
+                else if ((e.Key == Key.Enter || e.Key == Key.Space) && _selectedIndex >= 0 && _selectedIndex < _rowItems.Count)
+                {
+                    FluentMenuItem it = _rowItems[_selectedIndex];
+                    Close();
+                    if (it.OnClick != null) it.OnClick();
+                }
+            };
+        }
+
+        private void SetSelectedRow(int idx)
+        {
+            if (_selectedIndex >= 0 && _selectedIndex < _rowBorders.Count)
+                _rowBorders[_selectedIndex].Background = Brushes.Transparent;
+            _selectedIndex = idx;
+            if (_selectedIndex >= 0 && _selectedIndex < _rowBorders.Count)
+                _rowBorders[_selectedIndex].Background = _hoverBrush;
         }
 
         private static double GetScreenDpiScale(System.Drawing.Point pt)
