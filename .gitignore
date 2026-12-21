@@ -1,0 +1,11 @@
+.vs/
+bin/
+obj/
+*.exe
+*.pdb
+*.user
+*.suo
+Thumbs.db
+desktop.ini
+
+adaptive/
