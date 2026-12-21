@@ -55,6 +55,10 @@ namespace HwCharge
         public double CpuFreqGhz;      // 真实主频
         public int CpuPerfPct;
         public int CpuLoadPct;         // 实时 CPU 占用率 %
+        public int GpuLoadPct;         // 实时核显 3D 占用率 % (PDH 内核直读)
+        public int GpuDedMemMb;        // 核显专用显存 MB
+        public int GpuSharedMemMb;     // 核显共享内存 MB
+        public int BoardTempC;         // 0x06 TP0A 主板关键控温区
         public double RamUsedGb;
         public double RamTotalGb;
         public int RamLoadPct;
@@ -288,7 +292,7 @@ namespace HwCharge
 
         private static int _cachedPdPort = -1; // 0=Port1, 1=Port2
         private static DateTime _lastAuxEcUtc = DateTime.MinValue;
-        private static int _auxGpuT = -1, _auxSocT = -1, _auxChgT = -1, _auxMemT = -1, _auxPalmT = -1;
+        private static int _auxGpuT = -1, _auxSocT = -1, _auxBoardT = -1, _auxChgT = -1, _auxMemT = -1, _auxPalmT = -1;
         private static double _auxBatVolts = 0;
         private static int _auxBatMa = 0;
 
@@ -874,6 +878,103 @@ namespace HwCharge
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
 
+        // PDH 零开销通配符查询 AMD Vega 核显 3D 占用率与显存（免管理员、零 WMI、单句柄复用）
+        [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+        private static extern int PdhOpenQuery(string szDataSource, IntPtr dwUserData, out IntPtr phQuery);
+
+        [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+        private static extern int PdhAddEnglishCounter(IntPtr hQuery, string szFullCounterPath, IntPtr dwUserData, out IntPtr phCounter);
+
+        [DllImport("pdh.dll")]
+        private static extern int PdhCollectQueryData(IntPtr hQuery);
+
+        [DllImport("pdh.dll")]
+        private static extern int PdhCloseQuery(IntPtr hQuery);
+
+        [DllImport("pdh.dll", CharSet = CharSet.Unicode)]
+        private static extern int PdhGetFormattedCounterArrayW(IntPtr hCounter, uint dwFormat, ref uint lpdwBufferSize, out uint lpdwItemCount, IntPtr ItemBuffer);
+
+        private const uint PDH_FMT_DOUBLE = 0x00000200;
+        private static readonly object _gpuLock = new object();
+        private static IntPtr _pdhGpuQuery = IntPtr.Zero;
+        private static IntPtr _pdhGpu3d = IntPtr.Zero;
+        private static IntPtr _pdhGpuDed = IntPtr.Zero;
+        private static IntPtr _pdhGpuShr = IntPtr.Zero;
+        private static bool _pdhGpuFailed = false;
+        private static bool _pdhGpuPrimed = false;
+
+        private static double SumPdhCounterArray(IntPtr counter)
+        {
+            if (counter == IntPtr.Zero) return 0;
+            uint bufSize = 0, count = 0;
+            PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, ref bufSize, out count, IntPtr.Zero);
+            if (bufSize == 0 || bufSize > 4 * 1024 * 1024) return 0;
+            IntPtr buf = Marshal.AllocHGlobal((int)bufSize);
+            try
+            {
+                if (PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, ref bufSize, out count, buf) != 0) return 0;
+                int ptrSize = IntPtr.Size;
+                int itemSize = (ptrSize == 8) ? 24 : 16; // szName + CStatus(4) + [pad(4)] + double(8)
+                int statusOff = ptrSize;
+                int valOff = (ptrSize == 8) ? 16 : 8;
+                double sum = 0;
+                for (uint i = 0; i < count; i++)
+                {
+                    IntPtr p = new IntPtr(buf.ToInt64() + i * (long)itemSize);
+                    uint status = (uint)Marshal.ReadInt32(p, statusOff);
+                    if (status == 0 || status == 1)
+                    {
+                        double v = BitConverter.Int64BitsToDouble(Marshal.ReadInt64(p, valOff));
+                        if (!double.IsNaN(v) && !double.IsInfinity(v) && v > 0) sum += v;
+                    }
+                }
+                return sum;
+            }
+            catch { return 0; }
+            finally { Marshal.FreeHGlobal(buf); }
+        }
+
+        public static void ReadGpuMetricsFast(out int load3dPct, out int dedMemMb, out int sharedMemMb)
+        {
+            load3dPct = 0;
+            dedMemMb = 0;
+            sharedMemMb = 0;
+            if (_pdhGpuFailed) return;
+
+            lock (_gpuLock)
+            {
+                try
+                {
+                    if (_pdhGpuQuery == IntPtr.Zero)
+                    {
+                        if (PdhOpenQuery(null, IntPtr.Zero, out _pdhGpuQuery) != 0 || _pdhGpuQuery == IntPtr.Zero)
+                        {
+                            _pdhGpuFailed = true;
+                            return;
+                        }
+                        PdhAddEnglishCounter(_pdhGpuQuery, @"\GPU Engine(*engtype_3D*)\Utilization Percentage", IntPtr.Zero, out _pdhGpu3d);
+                        PdhAddEnglishCounter(_pdhGpuQuery, @"\GPU Adapter Memory(*)\Dedicated Usage", IntPtr.Zero, out _pdhGpuDed);
+                        PdhAddEnglishCounter(_pdhGpuQuery, @"\GPU Adapter Memory(*)\Shared Usage", IntPtr.Zero, out _pdhGpuShr);
+                        PdhCollectQueryData(_pdhGpuQuery);
+                        _pdhGpuPrimed = true;
+                        // 显存为瞬时值，首轮即可返回
+                        dedMemMb = (int)Math.Round(SumPdhCounterArray(_pdhGpuDed) / 1048576.0);
+                        sharedMemMb = (int)Math.Round(SumPdhCounterArray(_pdhGpuShr) / 1048576.0);
+                        return;
+                    }
+
+                    if (PdhCollectQueryData(_pdhGpuQuery) == 0 && _pdhGpuPrimed)
+                    {
+                        double pct = SumPdhCounterArray(_pdhGpu3d);
+                        load3dPct = Math.Max(0, Math.Min(100, (int)Math.Round(pct)));
+                        dedMemMb = (int)Math.Round(SumPdhCounterArray(_pdhGpuDed) / 1048576.0);
+                        sharedMemMb = (int)Math.Round(SumPdhCounterArray(_pdhGpuShr) / 1048576.0);
+                    }
+                }
+                catch { _pdhGpuFailed = true; }
+            }
+        }
+
         private static int _baseCpuMhz = 0;
         private static int _cachedDesignCap = 0;
         private static int _cachedFullCap = 0;
@@ -1261,15 +1362,17 @@ namespace HwCharge
             if ((DateTime.UtcNow - _lastAuxEcUtc).TotalSeconds >= 6)
             {
                 _lastAuxEcUtc = DateTime.UtcNow;
-                _auxGpuT  = GetEcTempC(0x01);
-                _auxSocT  = GetEcTempC(0x05);
-                _auxChgT  = GetEcTempC(0x08);
-                _auxMemT  = GetEcTempC(0x0B);
-                _auxPalmT = GetEcTempC(0x0F);
+                _auxGpuT   = GetEcTempC(0x01);
+                _auxSocT   = GetEcTempC(0x05);
+                _auxBoardT = GetEcTempC(0x06);
+                _auxChgT   = GetEcTempC(0x08);
+                _auxMemT   = GetEcTempC(0x0B);
+                _auxPalmT  = GetEcTempC(0x0F);
                 ReadBatteryElectricalEc(out _auxBatVolts, out _auxBatMa);
             }
             t.GpuTempC         = _auxGpuT;
             t.SocTempC         = _auxSocT;
+            t.BoardTempC       = _auxBoardT;
             t.ChargerTempC     = _auxChgT;
             t.MemTempC         = _auxMemT;
             t.PalmTempC        = _auxPalmT;
@@ -1289,11 +1392,9 @@ namespace HwCharge
                 ReadAcAdapterPower(out v, out acW);
                 t.PdVolts      = v;
                 t.AcInputWatts = acW;
-                if (acW > 1.0)
-                {
-                    double sysW = acW - Math.Max(0.0, t.PowerWatts);
-                    if (sysW >= 2.0) t.SystemWatts = Math.Round(sysW, 1);
-                }
+                // 注意：荣耀 BIOS 2.12 的 GPCI(02 05 00) 在高功率 PD 适配器下返回 ACCH:ACCL×PD电压（常为固定协商上限如 95W），
+                // 绝不可直接当成整机实时功耗展示！AC 下 SystemWatts 保持 0，UI 如实展示内核 RAPL CPU 封装功耗。
+                t.SystemWatts = 0;
                 t.FlowKind = (t.IsCharging || t.PowerWatts > 0.35) ? PowerFlowKind.AcCharging : PowerFlowKind.AcBypass;
             }
             else
@@ -1365,6 +1466,7 @@ namespace HwCharge
             }
 
             t.CpuLoadPct = ReadCpuLoadFast();
+            ReadGpuMetricsFast(out t.GpuLoadPct, out t.GpuDedMemMb, out t.GpuSharedMemMb);
 
             // 7. 磁盘实时读写 & C 盘空间 + 物理网络速率
             ReadDiskStats(ref t);
@@ -1418,6 +1520,12 @@ namespace HwCharge
                 if (_diskTimeCounter != null) { _diskTimeCounter.Dispose(); _diskTimeCounter = null; }
                 if (_diskReadCounter != null) { _diskReadCounter.Dispose(); _diskReadCounter = null; }
                 if (_diskWriteCounter != null) { _diskWriteCounter.Dispose(); _diskWriteCounter = null; }
+                lock (_gpuLock)
+                {
+                    if (_pdhGpuQuery != IntPtr.Zero) { PdhCloseQuery(_pdhGpuQuery); _pdhGpuQuery = IntPtr.Zero; }
+                    _pdhGpu3d = IntPtr.Zero; _pdhGpuDed = IntPtr.Zero; _pdhGpuShr = IntPtr.Zero;
+                    _pdhGpuPrimed = false;
+                }
             }
             catch { }
         }

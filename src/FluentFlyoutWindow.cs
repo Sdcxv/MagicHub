@@ -124,6 +124,7 @@ namespace HwCharge
         private Ellipse _graphDotPrimary, _graphDotSecondary;
 
         private TextBlock _mLbl1, _mVal1, _mLbl2, _mVal2, _mLbl3, _mVal3, _mLbl4, _mVal4;
+        private TextBlock _txtGpuSummary, _insGpuLbl;
         private TextBlock _insCpuT, _insGpuT, _insSocT, _insMemT, _insChgT, _insPalmT, _insFans, _insBatElec, _insPowerWall;
         private TextBlock _txtBatHealthFull;
 
@@ -767,9 +768,9 @@ namespace HwCharge
       </Grid>
     </StackPanel>
 
-    <!-- ==================== 视图 2：监控与传感器（高级遥测，从主面板剥离） ==================== -->
+    <!-- ==================== 视图 2：更多 → 监控与传感器 ==================== -->
     <StackPanel x:Name='MonitorView' Visibility='Collapsed'>
-      <Grid Margin='10,10,10,8'>
+      <Grid Margin='10,10,10,10'>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width='Auto'/>
           <ColumnDefinition Width='*'/>
@@ -778,7 +779,16 @@ namespace HwCharge
         <Button x:Name='BtnMonBack' Grid.Column='0' Style='{StaticResource GhostIconBtn}' ToolTip='返回'>
           <TextBlock FontFamily='{StaticResource IconFont}' Text='&#xE72B;' FontSize='12'/>
         </Button>
-        <TextBlock Grid.Column='1' Text='监控与传感器' FontSize='13' FontWeight='SemiBold' Foreground='{DynamicResource TextPrimaryBrush}' VerticalAlignment='Center' Margin='6,0,0,0'/>
+        <Border Grid.Column='1' CornerRadius='6' Background='{DynamicResource WellBgBrush}' Padding='2' Width='148' HorizontalAlignment='Center' VerticalAlignment='Center'>
+          <UniformGrid Columns='2' Height='24'>
+            <Border CornerRadius='4' Background='{DynamicResource SegPillBgBrush}' BorderBrush='{DynamicResource SegPillRimBrush}' BorderThickness='1'>
+              <TextBlock Text='监控' FontSize='11.5' FontWeight='SemiBold' Foreground='{DynamicResource TextPrimaryBrush}' HorizontalAlignment='Center' VerticalAlignment='Center'/>
+            </Border>
+            <Button x:Name='BtnMonToSet' Style='{StaticResource SlideSlotBtn}'>
+              <TextBlock Text='设置' FontSize='11.5' Foreground='{DynamicResource TextMutedBrush}'/>
+            </Button>
+          </UniformGrid>
+        </Border>
         <Button x:Name='BtnMonRefresh' Grid.Column='2' Style='{StaticResource GhostIconBtn}' ToolTip='刷新'>
           <TextBlock FontFamily='{StaticResource IconFont}' Text='&#xE72C;' FontSize='12'/>
         </Button>
@@ -850,17 +860,20 @@ namespace HwCharge
         </UniformGrid>
       </Border>
 
-      <!-- BIOS 2.12 EC 全传感器清单 -->
+      <!-- BIOS 2.12 EC 全传感器清单 + 实时核显状态 -->
       <Border Margin='14,0,14,10' CornerRadius='6' Background='{DynamicResource CardBgBrush}' BorderBrush='{DynamicResource CardStrokeBrush}' BorderThickness='1' Padding='12,10'>
         <StackPanel>
-          <TextBlock Text='主板 EC 传感器 (BIOS 2.12)' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
+          <Grid Margin='0,0,0,8'>
+            <TextBlock Text='主板 EC 传感器' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' VerticalAlignment='Center'/>
+            <TextBlock x:Name='TxtGpuSummary' Text='核显 3D --%' FontSize='10.5' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' HorizontalAlignment='Right' VerticalAlignment='Center'/>
+          </Grid>
           <UniformGrid Columns='3'>
             <StackPanel Margin='0,0,4,7'>
               <TextBlock Text='CPU' FontSize='10' Foreground='{DynamicResource TextMutedBrush}'/>
               <TextBlock x:Name='InsCpuT' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
             </StackPanel>
             <StackPanel Margin='2,0,2,7'>
-              <TextBlock Text='核显' FontSize='10' Foreground='{DynamicResource TextMutedBrush}'/>
+              <TextBlock x:Name='InsGpuLbl' Text='核显' FontSize='10' Foreground='{DynamicResource TextMutedBrush}'/>
               <TextBlock x:Name='InsGpuT' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
             </StackPanel>
             <StackPanel Margin='4,0,0,7'>
@@ -899,9 +912,9 @@ namespace HwCharge
       <TextBlock x:Name='TxtBatHealthFull' Text='--' FontSize='11' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' Margin='16,8,16,10' TextTrimming='CharacterEllipsis'/>
     </StackPanel>
 
-    <!-- ==================== 视图 3：设置与外设（低频配置 + 外设开关） ==================== -->
+    <!-- ==================== 视图 3：更多 → 设置与外设 ==================== -->
     <StackPanel x:Name='SettingsView' Visibility='Collapsed'>
-      <Grid Margin='10,10,14,8'>
+      <Grid Margin='10,10,10,10'>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width='Auto'/>
           <ColumnDefinition Width='*'/>
@@ -910,8 +923,19 @@ namespace HwCharge
         <Button x:Name='BtnBack' Grid.Column='0' Style='{StaticResource GhostIconBtn}' ToolTip='返回'>
           <TextBlock FontFamily='{StaticResource IconFont}' Text='&#xE72B;' FontSize='12'/>
         </Button>
-        <TextBlock Grid.Column='1' Text='设置与外设' FontSize='13' FontWeight='SemiBold' Foreground='{DynamicResource TextPrimaryBrush}' VerticalAlignment='Center' Margin='6,0,0,0'/>
-        <TextBlock Grid.Column='2' Text='BIOS 2.12' FontSize='11' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' VerticalAlignment='Center'/>
+        <Border Grid.Column='1' CornerRadius='6' Background='{DynamicResource WellBgBrush}' Padding='2' Width='148' HorizontalAlignment='Center' VerticalAlignment='Center'>
+          <UniformGrid Columns='2' Height='24'>
+            <Button x:Name='BtnSetToMon' Style='{StaticResource SlideSlotBtn}'>
+              <TextBlock Text='监控' FontSize='11.5' Foreground='{DynamicResource TextMutedBrush}'/>
+            </Button>
+            <Border CornerRadius='4' Background='{DynamicResource SegPillBgBrush}' BorderBrush='{DynamicResource SegPillRimBrush}' BorderThickness='1'>
+              <TextBlock Text='设置' FontSize='11.5' FontWeight='SemiBold' Foreground='{DynamicResource TextPrimaryBrush}' HorizontalAlignment='Center' VerticalAlignment='Center'/>
+            </Border>
+          </UniformGrid>
+        </Border>
+        <Button x:Name='BtnSetRefresh' Grid.Column='2' Style='{StaticResource GhostIconBtn}' ToolTip='刷新'>
+          <TextBlock FontFamily='{StaticResource IconFont}' Text='&#xE72C;' FontSize='12'/>
+        </Button>
       </Grid>
 
       <!-- 外设控制（从主面板降级的低频硬件开关，按功能严格分行分组） -->
@@ -1103,6 +1127,8 @@ namespace HwCharge
             _mLbl3 = (TextBlock)_rootBorder.FindName("MLbl3"); _mVal3 = (TextBlock)_rootBorder.FindName("MVal3");
             _mLbl4 = (TextBlock)_rootBorder.FindName("MLbl4"); _mVal4 = (TextBlock)_rootBorder.FindName("MVal4");
 
+            _txtGpuSummary    = (TextBlock)_rootBorder.FindName("TxtGpuSummary");
+            _insGpuLbl        = (TextBlock)_rootBorder.FindName("InsGpuLbl");
             _insCpuT          = (TextBlock)_rootBorder.FindName("InsCpuT");
             _insGpuT          = (TextBlock)_rootBorder.FindName("InsGpuT");
             _insSocT          = (TextBlock)_rootBorder.FindName("InsSocT");
@@ -1148,8 +1174,11 @@ namespace HwCharge
             ((Button)_rootBorder.FindName("BtnOpenSettings")).Click   += delegate { SwitchView(VIEW_SETTINGS); };
             ((Button)_rootBorder.FindName("BtnMonBack")).Click        += delegate { SwitchView(VIEW_MAIN); };
             ((Button)_rootBorder.FindName("BtnBack")).Click           += delegate { SwitchView(VIEW_MAIN); };
+            ((Button)_rootBorder.FindName("BtnMonToSet")).Click       += delegate { SwitchView(VIEW_SETTINGS); };
+            ((Button)_rootBorder.FindName("BtnSetToMon")).Click       += delegate { SwitchView(VIEW_MONITOR); };
             ((Button)_rootBorder.FindName("BtnRefresh")).Click        += delegate { _host.RefreshAllAsync(true); };
             ((Button)_rootBorder.FindName("BtnMonRefresh")).Click     += delegate { _host.RefreshAllAsync(true); };
+            ((Button)_rootBorder.FindName("BtnSetRefresh")).Click     += delegate { _host.RefreshAllAsync(true); };
             ((Button)_rootBorder.FindName("BtnNahimic")).Click        += delegate { HardwareControls.LaunchNahimic(); HideFlyout(); };
             ((Button)_rootBorder.FindName("BtnExit")).Click           += delegate { _host.ExitApplication(); };
 
@@ -1227,14 +1256,7 @@ namespace HwCharge
 
         private void SetKbdLevelTarget(int target)
         {
-            int cur = ClampKbd(_host.KbdBacklightLevel);
-            if (cur == target) return;
-            UpdateKbdSliderVisual(target, true);
-            Task.Run(delegate
-            {
-                HardwareControls.SetKeyboardBacklightLevel(target);
-                _host.RefreshAllAsync(false);
-            });
+            _host.SetKeyboardBacklightLevelAsync(target);
         }
 
         private static int ClampKbd(int lv)
@@ -1557,8 +1579,8 @@ namespace HwCharge
 
                 var parts = new List<string>();
                 if (!string.IsNullOrEmpty(t.EtaText)) parts.Add(t.EtaText);
-                if (t.AcInputWatts > 1.0) parts.Add("适配器 " + t.AcInputWatts.ToString("F0") + "W");
-                else if (t.PdVolts > 1.0) parts.Add("PD " + t.PdVolts.ToString("F0") + "V");
+                if (t.PdVolts > 1.0) parts.Add("PD " + t.PdVolts.ToString("F0") + "V");
+                else if (t.CpuPackageWatts > 0.1) parts.Add("CPU " + t.CpuPackageWatts.ToString("F1") + "W");
                 _txtPowerMeta.Text = string.Join(" · ", parts.ToArray());
             }
             else if (t.FlowKind == PowerFlowKind.DcDischarging)
@@ -1581,8 +1603,7 @@ namespace HwCharge
 
                 var parts = new List<string>();
                 if (t.PdVolts > 1.0) parts.Add("PD " + t.PdVolts.ToString("F0") + "V");
-                if (t.SystemWatts > 1.5) parts.Add("整机 " + t.SystemWatts.ToString("F0") + "W");
-                else if (t.CpuPackageWatts > 0.1) parts.Add("CPU " + t.CpuPackageWatts.ToString("F1") + "W");
+                if (t.CpuPackageWatts > 0.1) parts.Add("CPU " + t.CpuPackageWatts.ToString("F1") + "W");
                 _txtPowerMeta.Text = string.Join(" · ", parts.ToArray());
             }
 
@@ -1687,8 +1708,29 @@ namespace HwCharge
             UpdateMonitorDomainCards(t);
             if (_currentView == VIEW_MONITOR) RenderGraph();
 
+            int gpuMemSum = t.GpuDedMemMb + t.GpuSharedMemMb;
+            _txtGpuSummary.Text = (gpuMemSum > 0)
+                ? string.Format("Vega 核显 {0}% · 显存 {1}M", t.GpuLoadPct, gpuMemSum)
+                : string.Format("Vega 核显 {0}%", t.GpuLoadPct);
+
             _insCpuT.Text  = FormatTemp(t.CpuTempC);
-            _insGpuT.Text  = FormatTemp(t.GpuTempC);
+            if (t.GpuTempC > 0)
+            {
+                _insGpuLbl.Text = "核显";
+                _insGpuT.Text   = FormatTemp(t.GpuTempC);
+            }
+            else if (t.BoardTempC > 0)
+            {
+                _insGpuLbl.Text = "主板 (TP0A)";
+                _insGpuT.Text   = FormatTemp(t.BoardTempC);
+            }
+            else
+            {
+                _insGpuLbl.Text = "显存 (专/共)";
+                _insGpuT.Text   = (gpuMemSum > 0)
+                    ? string.Format("{0} / {1}M", t.GpuDedMemMb, t.GpuSharedMemMb)
+                    : "--";
+            }
             _insSocT.Text  = FormatTemp(t.SocTempC);
             _insMemT.Text  = FormatTemp(t.MemTempC);
             _insChgT.Text  = FormatTemp(t.ChargerTempC);
@@ -1731,7 +1773,9 @@ namespace HwCharge
             else if (_activeDomain == 1)
             {
                 _mLbl1.Text = "CPU 温度"; _mVal1.Text = FormatTemp(t.CpuTempC);
-                _mLbl2.Text = "核显温度"; _mVal2.Text = FormatTemp(t.GpuTempC);
+                if (t.GpuTempC > 0) { _mLbl2.Text = "核显温度"; _mVal2.Text = FormatTemp(t.GpuTempC); }
+                else if (t.BoardTempC > 0) { _mLbl2.Text = "主板温度"; _mVal2.Text = FormatTemp(t.BoardTempC); }
+                else { _mLbl2.Text = "核显 3D 负载"; _mVal2.Text = t.GpuLoadPct + "%"; }
                 _mLbl3.Text = "供电温度"; _mVal3.Text = FormatTemp(t.SocTempC);
                 _mLbl4.Text = "双风扇 RPM";
                 _mVal4.Text = (t.Fan0Rpm >= 0 || t.Fan1Rpm >= 0)

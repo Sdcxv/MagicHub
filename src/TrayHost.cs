@@ -525,15 +525,21 @@ namespace HwCharge
             });
         }
 
-        public void CycleKeyboardBacklightLevelAsync()
+        public void SetKeyboardBacklightLevelAsync(int level)
         {
-            int next = (KbdBacklightLevel + 1) % 3; // 0=关 -> 1=低 -> 2=高
-            KbdBacklightLevel = next;
+            int clamped = Math.Max(0, Math.Min(2, level));
+            if (KbdBacklightLevel == clamped) return;
+            KbdBacklightLevel = clamped;
             NotifyUiUpdated();
             Task.Run(delegate
             {
-                HardwareControls.SetKeyboardBacklightLevel(next);
+                HardwareControls.SetKeyboardBacklightLevel(clamped);
             });
+        }
+
+        public void CycleKeyboardBacklightLevelAsync()
+        {
+            SetKeyboardBacklightLevelAsync((KbdBacklightLevel + 1) % 3); // 0=关 -> 1=低 -> 2=高
         }
 
         public void CycleKeyboardTimeoutAsync()
