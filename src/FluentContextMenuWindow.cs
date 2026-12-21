@@ -25,13 +25,22 @@ namespace HwCharge
     }
 
     /// <summary>
-    /// 与 Win11 原生暗黑/浅色任务栏 100% 一体的 WPF Acrylic 右键菜单，
-    /// 彻底替代割裂的 WinForms 白底 ContextMenuStrip。
+    /// Windows 11 原生 Fluent 2 Acrylic 右键菜单：
+    /// 外框 8px（与 DWM DWMWCP_ROUND 完全一致），内边距 4px，行圆角 4px（严格同心 8 - 4 = 4）。
     /// </summary>
     internal sealed class FluentContextMenuWindow : Window
     {
         [DllImport("dwmapi.dll", PreserveSig = true)]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
+
+        [DllImport("shcore.dll")]
+        private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT { public int X; public int Y; }
 
         private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
         private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
@@ -44,15 +53,16 @@ namespace HwCharge
 
         public FluentContextMenuWindow(IList<FluentMenuItem> items)
         {
-            Width = 204;
+            Width = 212;
             SizeToContent = SizeToContent.Height;
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
             ShowInTaskbar = false;
             Topmost = true;
             Background = Brushes.Transparent;
-            FontFamily = new FontFamily("Segoe UI, Microsoft YaHei UI");
+            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI");
             TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+            TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
             UseLayoutRounding = true;
             SnapsToDevicePixels = true;
 
@@ -66,18 +76,16 @@ namespace HwCharge
             WindowChrome.SetWindowChrome(this, chrome);
 
             bool dark = SettingsStore.IsTaskbarDark();
-            byte ar, ag, ab;
-            SettingsStore.GetFluentAccentRgb(dark, out ar, out ag, out ab);
-            SolidColorBrush accentBrush = new SolidColorBrush(Color.FromRgb(ar, ag, ab));
-            SolidColorBrush bgTint      = new SolidColorBrush(dark ? Color.FromArgb(46, 28, 29, 34) : Color.FromArgb(62, 249, 249, 250));
-            SolidColorBrush borderBrush = new SolidColorBrush(dark ? Color.FromArgb(30, 255, 255, 255) : Color.FromArgb(24, 0, 0, 0));
-            SolidColorBrush fgBrush     = new SolidColorBrush(dark ? Color.FromRgb(245, 246, 248) : Color.FromRgb(22, 24, 29));
-            SolidColorBrush hoverBrush  = new SolidColorBrush(dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(14, 0, 0, 0));
-            SolidColorBrush sepBrush    = new SolidColorBrush(dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(20, 0, 0, 0));
-            SolidColorBrush dangerBrush = new SolidColorBrush(dark ? Color.FromRgb(248, 113, 113) : Color.FromRgb(200, 38, 38));
+            SolidColorBrush accentBrush = new SolidColorBrush(dark ? Color.FromRgb(96, 165, 250) : Color.FromRgb(37, 99, 235));
+            SolidColorBrush bgTint      = new SolidColorBrush(dark ? Color.FromArgb(224, 28, 29, 34) : Color.FromArgb(236, 246, 247, 249));
+            SolidColorBrush borderBrush = new SolidColorBrush(dark ? Color.FromArgb(32, 255, 255, 255) : Color.FromArgb(24, 15, 23, 42));
+            SolidColorBrush fgBrush     = new SolidColorBrush(dark ? Color.FromRgb(244, 246, 250) : Color.FromRgb(18, 23, 34));
+            SolidColorBrush hoverBrush  = new SolidColorBrush(dark ? Color.FromArgb(22, 255, 255, 255) : Color.FromArgb(14, 15, 23, 42));
+            SolidColorBrush sepBrush    = new SolidColorBrush(dark ? Color.FromArgb(22, 255, 255, 255) : Color.FromArgb(18, 15, 23, 42));
+            SolidColorBrush dangerBrush = new SolidColorBrush(dark ? Color.FromRgb(248, 113, 113) : Color.FromRgb(220, 38, 38));
 
-            _panel = new StackPanel { Margin = new Thickness(5) };
-
+            // 外框 8px，内边距 4px => 行圆角 4px（严格同心）
+            _panel = new StackPanel { Margin = new Thickness(4) };
             FontFamily iconFont = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
 
             foreach (FluentMenuItem item in items)
@@ -96,7 +104,7 @@ namespace HwCharge
                 FluentMenuItem captured = item;
                 Border row = new Border
                 {
-                    CornerRadius = new CornerRadius(5),
+                    CornerRadius = new CornerRadius(4),
                     Padding = new Thickness(10, 7, 10, 7),
                     Background = Brushes.Transparent,
                     Cursor = Cursors.Hand
@@ -121,7 +129,7 @@ namespace HwCharge
                 TextBlock label = new TextBlock
                 {
                     Text = captured.Text,
-                    FontSize = 12.5,
+                    FontSize = 12,
                     FontWeight = captured.IsChecked ? FontWeights.SemiBold : FontWeights.Normal,
                     Foreground = captured.IsDanger ? dangerBrush : fgBrush,
                     VerticalAlignment = VerticalAlignment.Center
@@ -138,7 +146,7 @@ namespace HwCharge
                         FontSize = 11,
                         Foreground = accentBrush,
                         VerticalAlignment = VerticalAlignment.Center,
-                        Margin = new Thickness(6, 0, 0, 0)
+                        Margin = new Thickness(8, 0, 0, 0)
                     };
                     Grid.SetColumn(chk, 2);
                     g.Children.Add(chk);
@@ -186,26 +194,29 @@ namespace HwCharge
             KeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) Close(); };
         }
 
+        private static double GetScreenDpiScale(System.Drawing.Point pt)
+        {
+            try
+            {
+                IntPtr hMon = MonitorFromPoint(new POINT { X = pt.X, Y = pt.Y }, 2);
+                uint dx, dy;
+                if (hMon != IntPtr.Zero && GetDpiForMonitor(hMon, 0, out dx, out dy) == 0 && dx >= 96)
+                    return dx / 96.0;
+            }
+            catch { }
+            return 1.0;
+        }
+
         public void ShowAtCursor()
         {
             _panel.Opacity = 0;
             Measure(new Size(Width, double.PositiveInfinity));
-            double desiredH = DesiredSize.Height > 20 ? DesiredSize.Height : 220;
+            double desiredH = DesiredSize.Height > 20 ? DesiredSize.Height : 260;
 
             System.Drawing.Point cur = Forms.Control.MousePosition;
             Forms.Screen scr = Forms.Screen.FromPoint(cur);
             System.Drawing.Rectangle wa = scr.WorkingArea;
-
-            // 先 Show 创建 PresentationSource 以获得精准 DPI 矩阵
-            double dpiScale = 1.0;
-            try
-            {
-                using (System.Drawing.Graphics g = System.Drawing.Graphics.FromHwnd(IntPtr.Zero))
-                {
-                    dpiScale = Math.Max(1.0, g.DpiX / 96.0);
-                }
-            }
-            catch { }
+            double dpiScale = GetScreenDpiScale(cur);
 
             double curX = cur.X / dpiScale;
             double curY = cur.Y / dpiScale;
