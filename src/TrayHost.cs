@@ -357,15 +357,15 @@ namespace HwCharge
             ChargeControlMode mode = SettingsStore.GetMode();
             var items = new List<FluentMenuItem>
             {
-                new FluentMenuItem { IconGlyph = "\uE945", Text = "智能护电", IsChecked = mode == ChargeControlMode.Adaptive, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.Adaptive); } },
-                new FluentMenuItem { IconGlyph = "\uEBA7", Text = "满充 100% (6h)", IsChecked = mode == ChargeControlMode.FullOnce, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.FullOnce); } },
-                new FluentMenuItem { IconGlyph = "\uEA18", Text = "护电 40–70%", IsChecked = mode == ChargeControlMode.Protect70, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.Protect70); } },
+                new FluentMenuItem { IconGlyph = "\uE945", Text = "自适应（78%–85% / 40%–70%）", IsChecked = mode == ChargeControlMode.Adaptive, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.Adaptive); } },
+                new FluentMenuItem { IconGlyph = "\uEBA7", Text = "充满至 100%（6 小时）", IsChecked = mode == ChargeControlMode.FullOnce, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.FullOnce); } },
+                new FluentMenuItem { IconGlyph = "\uEA18", Text = "长寿模式（40%–70%）", IsChecked = mode == ChargeControlMode.Protect70, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.Protect70); } },
                 FluentMenuItem.Separator(),
-                new FluentMenuItem { IconGlyph = MicMuted ? "\uEC54" : "\uE720", Text = MicMuted ? "取消静音" : "麦克风静音", IsChecked = MicMuted, OnClick = delegate { ToggleMicMuteAsync(); } },
-                new FluentMenuItem { IconGlyph = "\uEC32", Text = "防休眠", IsChecked = KeepAwakeOn, OnClick = delegate { ToggleKeepAwake(); } },
-                new FluentMenuItem { IconGlyph = "\uE7F6", Text = "Nahimic · " + FormatAudioMode(AudioMode), OnClick = delegate { CycleAudioModeAsync(); } },
-                new FluentMenuItem { IconGlyph = "\uE706", Text = "键盘背光 · " + (KbdBacklightLevel == 0 ? "关闭" : (KbdBacklightLevel == 1 ? "低亮" : "高亮")), OnClick = delegate { CycleKeyboardBacklightLevelAsync(); } },
-                new FluentMenuItem { IconGlyph = "\uE765", Text = "Fn 锁 (F1–F12)", IsChecked = FnLockOn, OnClick = delegate { ToggleFnLockAsync(); } },
+                new FluentMenuItem { IconGlyph = MicMuted ? "\uEC54" : "\uE720", Text = MicMuted ? "取消麦克风静音" : "麦克风静音", IsChecked = MicMuted, OnClick = delegate { ToggleMicMuteAsync(); } },
+                new FluentMenuItem { IconGlyph = "\uEC32", Text = "保持亮屏", IsChecked = KeepAwakeOn, OnClick = delegate { ToggleKeepAwake(); } },
+                new FluentMenuItem { IconGlyph = "\uE7F6", Text = "音效 · " + FormatAudioMode(AudioMode), OnClick = delegate { CycleAudioModeAsync(); } },
+                new FluentMenuItem { IconGlyph = "\uE706", Text = "键盘背光 · " + (KbdBacklightLevel == 0 ? "关闭" : (KbdBacklightLevel == 1 ? "低" : "高")), OnClick = delegate { CycleKeyboardBacklightLevelAsync(); } },
+                new FluentMenuItem { IconGlyph = "\uE765", Text = "Fn 键锁（优先 F1–F12）", IsChecked = FnLockOn, OnClick = delegate { ToggleFnLockAsync(); } },
                 FluentMenuItem.Separator(),
                 new FluentMenuItem { IconGlyph = "\uE713", Text = "打开面板", OnClick = delegate { ShowFlyout(); } },
                 new FluentMenuItem { IconGlyph = "\uE7E8", Text = "退出", IsDanger = true, OnClick = delegate { ExitApplication(); } }

@@ -31,9 +31,12 @@ namespace HwCharge
         public double BatteryVolts;    // EC GCVA(0x20) 电芯实时电压 (V)
         public int BatteryCurrentMa;   // EC GCVA(0x30) 电芯实时电流 (带符号 mA)
         public double CpuPackageWatts; // AMD 5800H RAPL 实时封装功耗 (W)
-        public double AcInputWatts;    // EC GPCI(00) 实时适配器输入功率 (W)
-        public double PdVolts;         // Type-C PD 协商电压 (V)
-        public double SystemWatts;     // 真实整机功耗 (DC=|PowerWatts|; AC=AcInput-Charge, 未知则为0)
+        public double AcInputWatts;    // EC GPCI(00) 读值 (ACCH:ACCL×PD电压，高功率适配器下常为协议上限)
+        public double PdVolts;         // Type-C PD 协商电压 (V, GCVA 0x00/01)
+        public double PdCurrentAmps;   // Type-C PD 协商最大电流 (A, GCVA 0x10/11)
+        public int PdContractWatts;    // PD 协议协商上限功率 = V × A (W)
+        public int PdPort;             // 当前供电 Type-C 端口 (1/2, 0=未知/离电)
+        public double SystemWatts;     // 真实整机功耗 (仅离电 DC=|PowerWatts| 有效; AC 保持 0)
         public int RemainingMwh;
         public int FullCapMwh;
         public int DesignCapMwh;
@@ -387,21 +390,22 @@ namespace HwCharge
             catch { return false; }
         }
 
-        public static void ReadAcAdapterPower(out double pdVolts, out double acInputWatts)
+        public static void ReadAcAdapterPower(out double pdVolts, out double pdAmps, out int pdPort, out double acInputWatts)
         {
             pdVolts = 0;
+            pdAmps = 0;
+            pdPort = 0;
             acInputWatts = 0;
             try
             {
-                // 1. 读真实适配器输入功率：必须走 GPCI(02 05 00)，底层用实时 EC 电流 ACCH:ACCL × PD电压
-                //    (不可用 GCVA 0x10/0x11 乘积，那是 PD 协商固定最大电流，会变成一条直线！)
+                // 1. 读 GPCI(02 05 00)：DSDT 定义为 (ACCH:ACCL) × PD_mV / 1e6
                 byte[] r = WmiBatteryClient.InvokeRaw(0x02, 0x05, 0x00);
-                if (r != null && r.Length >= 2 && r[0] == 0 && r[1] > 0 && r[1] < 200)
+                if (r != null && r.Length >= 2 && r[0] == 0 && r[1] > 0 && r[1] < 240)
                 {
                     acInputWatts = r[1];
                 }
 
-                // 2. 仅用 GCVA 读 PD 协商电压（如 20V）作为供电标注
+                // 2. 读 USB-C PD 协商电压 (GCVA 0x00/01, 50mV 步进) 与最大电流 (GCVA 0x10/11, 10mA 步进)
                 int port = _cachedPdPort;
                 int mv = 0;
                 if (port == 0 || port == 1)
@@ -420,7 +424,14 @@ namespace HwCharge
                     }
                     _cachedPdPort = port;
                 }
-                if (mv >= 3000) pdVolts = Math.Round(mv / 1000.0, 1);
+                if (mv >= 3000 && port >= 0)
+                {
+                    pdPort = port + 1;
+                    pdVolts = Math.Round(mv / 1000.0, 1);
+                    int ma = ReadGcvaWord((byte)(0x10 + port));
+                    if (ma >= 500 && ma <= 10000)
+                        pdAmps = Math.Round(ma / 1000.0, 2);
+                }
             }
             catch { }
         }
@@ -1388,12 +1399,16 @@ namespace HwCharge
 
             if (t.OnAc)
             {
-                double v, acW;
-                ReadAcAdapterPower(out v, out acW);
-                t.PdVolts      = v;
-                t.AcInputWatts = acW;
-                // 注意：荣耀 BIOS 2.12 的 GPCI(02 05 00) 在高功率 PD 适配器下返回 ACCH:ACCL×PD电压（常为固定协商上限如 95W），
-                // 绝不可直接当成整机实时功耗展示！AC 下 SystemWatts 保持 0，UI 如实展示内核 RAPL CPU 封装功耗。
+                double v, a, acW;
+                int port;
+                ReadAcAdapterPower(out v, out a, out port, out acW);
+                t.PdVolts         = v;
+                t.PdCurrentAmps   = a;
+                t.PdPort          = port;
+                t.PdContractWatts = (v > 1.0 && a > 0.1) ? (int)Math.Round(v * a) : 0;
+                t.AcInputWatts    = acW;
+                // 注意：GPCI(02 05 00) 为 ACCH:ACCL×PD电压，高功率 PD 适配器下常表现为协议上限（如 95W）。
+                // AC 下 SystemWatts 保持 0，不误报为整机待机功耗；PD 协议上限单独在协议字段清晰标注。
                 t.SystemWatts = 0;
                 t.FlowKind = (t.IsCharging || t.PowerWatts > 0.35) ? PowerFlowKind.AcCharging : PowerFlowKind.AcBypass;
             }
