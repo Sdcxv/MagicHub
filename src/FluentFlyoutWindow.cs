@@ -121,6 +121,7 @@ namespace HwCharge
 
         private Canvas _graphCanvas;
         private TextBlock _txtGraphScale, _txtGraphNow;
+        private Ellipse _graphDotPrimary, _graphDotSecondary;
 
         private TextBlock _mLbl1, _mVal1, _mLbl2, _mVal2, _mLbl3, _mVal3, _mLbl4, _mVal4;
         private TextBlock _insCpuT, _insGpuT, _insSocT, _insMemT, _insChgT, _insPalmT, _insFans, _insBatElec, _insPowerWall;
@@ -816,8 +817,14 @@ namespace HwCharge
       <Border Margin='14,0,14,10' CornerRadius='6' Background='{DynamicResource GraphBgBrush}' BorderBrush='{DynamicResource CardStrokeBrush}' BorderThickness='1'>
         <Grid Height='84'>
           <Canvas x:Name='GraphCanvas' ClipToBounds='True'/>
-          <TextBlock x:Name='TxtGraphScale' Text='100%' FontSize='10' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' HorizontalAlignment='Left' VerticalAlignment='Top' Margin='8,5,0,0' IsHitTestVisible='False'/>
-          <TextBlock x:Name='TxtGraphNow' Text='--' FontSize='10' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextSecondaryBrush}' HorizontalAlignment='Right' VerticalAlignment='Top' Margin='0,5,8,0' IsHitTestVisible='False'/>
+          <StackPanel Orientation='Horizontal' HorizontalAlignment='Left' VerticalAlignment='Top' Margin='8,5,0,0' IsHitTestVisible='False'>
+            <Ellipse x:Name='GraphDotPrimary' Width='5' Height='5' Fill='{DynamicResource AccentBrush}' VerticalAlignment='Center' Margin='0,0,5,0'/>
+            <TextBlock x:Name='TxtGraphScale' Text='CPU 100% · 60s' FontSize='10' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' VerticalAlignment='Center'/>
+          </StackPanel>
+          <StackPanel Orientation='Horizontal' HorizontalAlignment='Right' VerticalAlignment='Top' Margin='0,5,8,0' IsHitTestVisible='False'>
+            <Ellipse x:Name='GraphDotSecondary' Width='5' Height='5' Fill='{DynamicResource TurboBrush}' VerticalAlignment='Center' Margin='0,0,5,0' Visibility='Collapsed'/>
+            <TextBlock x:Name='TxtGraphNow' Text='--' FontSize='10' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextSecondaryBrush}' VerticalAlignment='Center'/>
+          </StackPanel>
         </Grid>
       </Border>
 
@@ -907,10 +914,10 @@ namespace HwCharge
         <TextBlock Grid.Column='2' Text='BIOS 2.12' FontSize='11' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' VerticalAlignment='Center'/>
       </Grid>
 
-      <!-- 外设控制（从主面板降级的低频硬件开关） -->
+      <!-- 外设控制（从主面板降级的低频硬件开关，按功能严格分行分组） -->
       <Border Margin='14,0,14,10' CornerRadius='6' Background='{DynamicResource CardBgBrush}' BorderBrush='{DynamicResource CardStrokeBrush}' BorderThickness='1' Padding='12,10'>
         <StackPanel>
-          <Grid Margin='0,0,0,10'>
+          <Grid Margin='0,0,0,9'>
             <TextBlock Text='键盘背光' FontSize='12' Foreground='{DynamicResource TextPrimaryBrush}' VerticalAlignment='Center'/>
             <Border CornerRadius='6' Background='{DynamicResource WellBgBrush}' Padding='2' Width='132' HorizontalAlignment='Right'>
               <Grid x:Name='KbdTrackGrid' Height='22'>
@@ -936,13 +943,15 @@ namespace HwCharge
               </Grid>
             </Border>
           </Grid>
-          <CheckBox x:Name='ChkFnLock' Style='{StaticResource Win11Switch}' Content='Fn 键锁（F1–F12 优先）' Margin='0,0,0,10'/>
-          <Grid>
+          <Grid Margin='0,0,0,9'>
             <TextBlock Text='背光自动熄灭' FontSize='12' Foreground='{DynamicResource TextPrimaryBrush}' VerticalAlignment='Center'/>
-            <StackPanel Orientation='Horizontal' HorizontalAlignment='Right'>
-              <Button x:Name='BtnKbdTimeout' Style='{StaticResource StdPillBtn}' Content='15s' Margin='0,0,6,0'/>
-              <Button x:Name='BtnNahimic' Style='{StaticResource StdPillBtn}' Content='Nahimic'/>
-            </StackPanel>
+            <Button x:Name='BtnKbdTimeout' Style='{StaticResource StdPillBtn}' Content='15s' MinWidth='56' Height='24' HorizontalAlignment='Right'/>
+          </Grid>
+          <CheckBox x:Name='ChkFnLock' Style='{StaticResource Win11Switch}' Content='Fn 键锁（F1–F12 优先）'/>
+          <Border Height='1' Background='{DynamicResource DividerBrush}' Margin='0,10,0,10'/>
+          <Grid>
+            <TextBlock Text='Nahimic 音效面板' FontSize='12' Foreground='{DynamicResource TextPrimaryBrush}' VerticalAlignment='Center'/>
+            <Button x:Name='BtnNahimic' Style='{StaticResource StdPillBtn}' Content='打开' MinWidth='56' Height='24' HorizontalAlignment='Right'/>
           </Grid>
         </StackPanel>
       </Border>
@@ -974,13 +983,13 @@ namespace HwCharge
           </Grid>
           <UniformGrid Columns='2'>
             <StackPanel Orientation='Horizontal' HorizontalAlignment='Left'>
-              <TextBlock Text='起充' FontSize='11' Foreground='{DynamicResource TextMutedBrush}' VerticalAlignment='Center' Margin='0,0,6,0'/>
+              <TextBlock Text='起充' FontSize='11' Foreground='{DynamicResource TextSecondaryBrush}' VerticalAlignment='Center' Margin='0,0,6,0'/>
               <Button x:Name='BtnLowMinus' Style='{StaticResource StdPillBtn}' Content='−' Padding='8,0' Height='24'/>
               <TextBlock x:Name='TxtCustomLower' Text='60%' FontSize='12' Typography.NumeralAlignment='Tabular' Width='34' TextAlignment='Center' VerticalAlignment='Center' Foreground='{DynamicResource TextPrimaryBrush}'/>
               <Button x:Name='BtnLowPlus' Style='{StaticResource StdPillBtn}' Content='+' Padding='8,0' Height='24'/>
             </StackPanel>
             <StackPanel Orientation='Horizontal' HorizontalAlignment='Right'>
-              <TextBlock Text='停充' FontSize='11' Foreground='{DynamicResource TextMutedBrush}' VerticalAlignment='Center' Margin='0,0,6,0'/>
+              <TextBlock Text='停充' FontSize='11' Foreground='{DynamicResource TextSecondaryBrush}' VerticalAlignment='Center' Margin='0,0,6,0'/>
               <Button x:Name='BtnUpMinus' Style='{StaticResource StdPillBtn}' Content='−' Padding='8,0' Height='24'/>
               <TextBlock x:Name='TxtCustomUpper' Text='80%' FontSize='12' Typography.NumeralAlignment='Tabular' Width='36' TextAlignment='Center' VerticalAlignment='Center' Foreground='{DynamicResource TextPrimaryBrush}'/>
               <Button x:Name='BtnUpPlus' Style='{StaticResource StdPillBtn}' Content='+' Padding='8,0' Height='24'/>
@@ -1083,9 +1092,11 @@ namespace HwCharge
             _lblDomStore   = (TextBlock)_rootBorder.FindName("LblDomStore");
             _lblDomNet     = (TextBlock)_rootBorder.FindName("LblDomNet");
 
-            _graphCanvas   = (Canvas)_rootBorder.FindName("GraphCanvas");
-            _txtGraphScale = (TextBlock)_rootBorder.FindName("TxtGraphScale");
-            _txtGraphNow   = (TextBlock)_rootBorder.FindName("TxtGraphNow");
+            _graphCanvas       = (Canvas)_rootBorder.FindName("GraphCanvas");
+            _txtGraphScale     = (TextBlock)_rootBorder.FindName("TxtGraphScale");
+            _txtGraphNow       = (TextBlock)_rootBorder.FindName("TxtGraphNow");
+            _graphDotPrimary   = (Ellipse)_rootBorder.FindName("GraphDotPrimary");
+            _graphDotSecondary = (Ellipse)_rootBorder.FindName("GraphDotSecondary");
 
             _mLbl1 = (TextBlock)_rootBorder.FindName("MLbl1"); _mVal1 = (TextBlock)_rootBorder.FindName("MVal1");
             _mLbl2 = (TextBlock)_rootBorder.FindName("MLbl2"); _mVal2 = (TextBlock)_rootBorder.FindName("MVal2");
@@ -1665,9 +1676,8 @@ namespace HwCharge
             if (t.FullCapMwh > 0 && t.DesignCapMwh > 0)
             {
                 _txtFooterSpec.Text = string.Format("健康 {0:F0}% · {1} 次", t.HealthPercent, t.CycleCount);
-                _txtBatHealthFull.Text = string.Format("电芯 {0:F1}/{1:F1} Wh ({2:F1}%) · 循环 {3} 次{4}",
-                    t.FullCapMwh / 1000.0, t.DesignCapMwh / 1000.0, t.HealthPercent, t.CycleCount,
-                    (t.BatteryVolts > 5.0) ? string.Format(" · {0:F2}V", t.BatteryVolts) : "");
+                _txtBatHealthFull.Text = string.Format("电芯 {0:F1} / {1:F1} Wh ({2:F1}%) · 循环 {3} 次",
+                    t.FullCapMwh / 1000.0, t.DesignCapMwh / 1000.0, t.HealthPercent, t.CycleCount);
             }
 
             // --- View 2: 监控与传感器 ---
@@ -1682,9 +1692,11 @@ namespace HwCharge
             _insSocT.Text  = FormatTemp(t.SocTempC);
             _insMemT.Text  = FormatTemp(t.MemTempC);
             _insChgT.Text  = FormatTemp(t.ChargerTempC);
-            _insPalmT.Text = string.Format("{0}/{1}", FormatTemp(t.PalmTempC), FormatTemp(t.BatteryTempC));
+            _insPalmT.Text = (t.PalmTempC > 0 || t.BatteryTempC > 0)
+                ? string.Format("{0} / {1} °C", (t.PalmTempC > 0 ? t.PalmTempC.ToString() : "--"), (t.BatteryTempC > 0 ? t.BatteryTempC.ToString() : "--"))
+                : "--";
             _insFans.Text  = (t.Fan0Rpm >= 0 || t.Fan1Rpm >= 0)
-                ? string.Format("{0}/{1}", Math.Max(0, t.Fan0Rpm), Math.Max(0, t.Fan1Rpm))
+                ? string.Format("{0} / {1}", Math.Max(0, t.Fan0Rpm), Math.Max(0, t.Fan1Rpm))
                 : "需管理员";
             _insBatElec.Text = (t.BatteryVolts > 5.0)
                 ? string.Format("{0:F2}V {1:+#;-#;0}mA", t.BatteryVolts, t.BatteryCurrentMa)
@@ -1854,6 +1866,17 @@ namespace HwCharge
                 _txtGraphScale.Text = "0–" + FormatSpeed(maxV) + "/s · 60s";
                 _txtGraphNow.Text   = (series.Length > 0) ? (FormatSpeed(series[series.Length - 1]) + "/s") : "";
                 curveColor = (Color)Resources["AccentColor"];
+            }
+
+            if (_graphDotPrimary != null)
+            {
+                SolidColorBrush pb = new SolidColorBrush(curveColor);
+                pb.Freeze();
+                _graphDotPrimary.Fill = pb;
+            }
+            if (_graphDotSecondary != null)
+            {
+                _graphDotSecondary.Visibility = (secondary != null && secondary.Length >= 2) ? Visibility.Visible : Visibility.Collapsed;
             }
 
             if (series == null || series.Length == 0) return;
