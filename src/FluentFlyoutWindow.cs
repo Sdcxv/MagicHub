@@ -1024,27 +1024,19 @@ namespace HwCharge
           <StackPanel x:Name='MonPanelCpu'>
             <Border Margin='0,0,0,10' CornerRadius='6' Background='{DynamicResource CardBgBrush}' BorderBrush='{DynamicResource CardStrokeBrush}' BorderThickness='1' Padding='12,10'>
               <StackPanel>
-                <TextBlock Text='处理器与风扇' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
+                <TextBlock Text='处理器' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
                 <UniformGrid Columns='3'>
-                  <StackPanel Margin='0,0,4,8'>
+                  <StackPanel Margin='0,0,4,0'>
                     <TextBlock Text='频率' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
                     <TextBlock x:Name='CFreq' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
-                  <StackPanel Margin='2,0,2,8'>
+                  <StackPanel Margin='2,0,2,0'>
                     <TextBlock Text='封装功耗' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
                     <TextBlock x:Name='CWatts' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
-                  <StackPanel Margin='4,0,0,8'>
+                  <StackPanel Margin='4,0,0,0'>
                     <TextBlock Text='长时功耗上限' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
                     <TextBlock x:Name='CStapm' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
-                  </StackPanel>
-                  <StackPanel Margin='0,0,4,0'>
-                    <TextBlock Text='左风扇' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='CFanL' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
-                  </StackPanel>
-                  <StackPanel Margin='2,0,2,0'>
-                    <TextBlock Text='右风扇' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='CFanR' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
                 </UniformGrid>
               </StackPanel>
@@ -1052,7 +1044,38 @@ namespace HwCharge
 
             <Border Margin='0,0,0,10' CornerRadius='6' Background='{DynamicResource CardBgBrush}' BorderBrush='{DynamicResource CardStrokeBrush}' BorderThickness='1' Padding='12,10'>
               <StackPanel>
-                <TextBlock Text='主板各部位温度' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
+                <TextBlock Text='核显' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
+                <UniformGrid Columns='3'>
+                  <StackPanel Margin='0,0,4,0'>
+                    <TextBlock Text='3D 占用' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='CGpu3d' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                  </StackPanel>
+                  <StackPanel Margin='2,0,2,0'>
+                    <TextBlock Text='专用显存' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='CGpuDed' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                  </StackPanel>
+                  <StackPanel Margin='4,0,0,0'>
+                    <TextBlock Text='共享内存' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='CGpuShr' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                  </StackPanel>
+                </UniformGrid>
+              </StackPanel>
+            </Border>
+
+            <Border CornerRadius='6' Background='{DynamicResource CardBgBrush}' BorderBrush='{DynamicResource CardStrokeBrush}' BorderThickness='1' Padding='12,10'>
+              <StackPanel>
+                <TextBlock Text='散热' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
+                <UniformGrid Columns='2'>
+                  <StackPanel Margin='0,0,4,0'>
+                    <TextBlock Text='左风扇' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='CFanL' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                  </StackPanel>
+                  <StackPanel Margin='2,0,0,0'>
+                    <TextBlock Text='右风扇' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='CFanR' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                  </StackPanel>
+                </UniformGrid>
+                <Border Height='1' Background='{DynamicResource DividerBrush}' Margin='0,8,0,8'/>
                 <UniformGrid Columns='3'>
                   <StackPanel Margin='0,0,4,8'>
                     <TextBlock Text='处理器' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
@@ -1077,26 +1100,6 @@ namespace HwCharge
                   <StackPanel Margin='4,0,0,0'>
                     <TextBlock Text='掌托' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
                     <TextBlock x:Name='CTempPalm' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
-                  </StackPanel>
-                </UniformGrid>
-              </StackPanel>
-            </Border>
-
-            <Border CornerRadius='6' Background='{DynamicResource CardBgBrush}' BorderBrush='{DynamicResource CardStrokeBrush}' BorderThickness='1' Padding='12,10'>
-              <StackPanel>
-                <TextBlock Text='核显（仅主硬件适配器）' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
-                <UniformGrid Columns='3'>
-                  <StackPanel>
-                    <TextBlock Text='3D 占用' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='CGpu3d' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
-                  </StackPanel>
-                  <StackPanel>
-                    <TextBlock Text='专用显存' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='CGpuDed' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
-                  </StackPanel>
-                  <StackPanel>
-                    <TextBlock Text='共享内存' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='CGpuShr' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
                 </UniformGrid>
               </StackPanel>
@@ -1186,7 +1189,7 @@ namespace HwCharge
 
             <Border CornerRadius='6' Background='{DynamicResource CardBgBrush}' BorderBrush='{DynamicResource CardStrokeBrush}' BorderThickness='1' Padding='12,10'>
               <StackPanel>
-                <TextBlock Text='物理网络（已过滤虚拟网卡）' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
+                <TextBlock Text='网络' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
                 <UniformGrid Columns='2'>
                   <StackPanel Margin='0,0,6,8'>
                     <TextBlock Text='连接类型' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
