@@ -107,20 +107,22 @@ namespace HwCharge
         public string EcErrorText { get; private set; }
         public string StandbyAuditNote { get; private set; }
 
-        // 28 点实时趋势环缓冲（约 60 秒窗口，供图形化波形绘制）
+        // 28 点实时趋势环缓冲（约 60 秒窗口，供 4 大硬件域波形实时绘制）
         private const int HistoryCapacity = 28;
         private readonly object _histLock = new object();
         private readonly List<double> _cpuLoadHist = new List<double>(HistoryCapacity);
         private readonly List<double> _powerHist   = new List<double>(HistoryCapacity);
+        private readonly List<double> _diskHist    = new List<double>(HistoryCapacity);
         private readonly List<double> _netHist     = new List<double>(HistoryCapacity);
         private readonly List<double> _tempHist    = new List<double>(HistoryCapacity);
 
-        public void CopyTelemetryHistory(out double[] cpuLoad, out double[] powerW, out double[] netKBs, out double[] tempC)
+        public void CopyTelemetryHistory(out double[] cpuLoad, out double[] powerW, out double[] diskMBs, out double[] netKBs, out double[] tempC)
         {
             lock (_histLock)
             {
                 cpuLoad = _cpuLoadHist.ToArray();
                 powerW  = _powerHist.ToArray();
+                diskMBs = _diskHist.ToArray();
                 netKBs  = _netHist.ToArray();
                 tempC   = _tempHist.ToArray();
             }
@@ -135,8 +137,8 @@ namespace HwCharge
             bool onAc;
             double batRateW = HardwareControls.ReadBatteryRateWattsFast(out onAc);
             double pkgW = HardwareControls.ReadCpuPackageWattsFast();
-            // 离电画真实整机耗电(|batRateW|); 插电画真实 CPU 封装功耗(pkgW)
             double graphW = (!onAc && batRateW < -0.2) ? Math.Abs(batRateW) : pkgW;
+            double diskMBs = HardwareControls.ReadDiskThroughputFast();
             int tempC = HardwareControls.ReadAcpiTempFast();
 
             bool netUp; string netKind; int netMbps; double dnKBs, upKBs;
@@ -150,11 +152,13 @@ namespace HwCharge
             {
                 _cpuLoadHist.Add(load);
                 if (graphW > 0.05) _powerHist.Add(graphW);
+                _diskHist.Add(diskMBs);
                 _netHist.Add(dnKBs + upKBs);
                 if (tempC > 0)     _tempHist.Add(tempC);
 
                 if (_cpuLoadHist.Count > HistoryCapacity) _cpuLoadHist.RemoveAt(0);
                 if (_powerHist.Count > HistoryCapacity)   _powerHist.RemoveAt(0);
+                if (_diskHist.Count > HistoryCapacity)    _diskHist.RemoveAt(0);
                 if (_netHist.Count > HistoryCapacity)     _netHist.RemoveAt(0);
                 if (_tempHist.Count > HistoryCapacity)    _tempHist.RemoveAt(0);
             }
@@ -177,11 +181,13 @@ namespace HwCharge
             {
                 _cpuLoadHist.Add(t.CpuLoadPct);
                 if (graphW > 0.05) _powerHist.Add(graphW);
+                _diskHist.Add(t.DiskReadMBs + t.DiskWriteMBs);
                 _netHist.Add(t.NetDownKBs + t.NetUpKBs);
                 if (tc > 0)        _tempHist.Add(tc);
 
                 if (_cpuLoadHist.Count > HistoryCapacity) _cpuLoadHist.RemoveAt(0);
                 if (_powerHist.Count > HistoryCapacity)   _powerHist.RemoveAt(0);
+                if (_diskHist.Count > HistoryCapacity)    _diskHist.RemoveAt(0);
                 if (_netHist.Count > HistoryCapacity)     _netHist.RemoveAt(0);
                 if (_tempHist.Count > HistoryCapacity)    _tempHist.RemoveAt(0);
             }

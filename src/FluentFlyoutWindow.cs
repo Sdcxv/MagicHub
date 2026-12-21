@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
@@ -47,8 +48,8 @@ namespace HwCharge
         private bool _hasAnchor;
         private bool _isDarkTheme = true;
 
-        // 0=CPU, 1=功耗, 2=网络, 3=温度
-        private int _graphChannel = 0;
+        // 4 大交互硬件域: 0=处理器, 1=散热, 2=存储, 3=网络
+        private int _activeDomain = 0;
         private int _lastPerfIndex = -1;
         private int _lastChargeIndex = -1;
 
@@ -57,41 +58,40 @@ namespace HwCharge
         private int _customLower = 60;
         private int _customUpper = 80;
 
-        // Visual roots & ambient mode ribbon
+        // Visual roots & mode atmosphere
         private Border _rootBorder;
         private Grid _viewHost;
         private FrameworkElement _mainView;
         private FrameworkElement _settingsView;
         private Border _modeTopRibbon;
-        private Border _modeAmbientGlow;
+        private Border _modeAmbientWash;
         private SolidColorBrush _modeRibbonBrush;
-        private SolidColorBrush _modeGlowBrush;
+        private SolidColorBrush _modeWashBrush;
 
-        // Hero 3-way Power Mode Switch (with sliding pill)
+        // Tier 1A: Compute & Thermal Cabin
         private Grid _perfTrackGrid;
         private Border _perfSliderPill;
         private TranslateTransform _perfSliderTx;
         private SolidColorBrush _perfPillBrush;
+        private SolidColorBrush _perfPillBorderBrush;
         private Button _btnModeEco, _btnModeBal, _btnModeTurbo;
         private TextBlock _lblModeEco, _lblModeBal, _lblModeTurbo;
 
-        // Zone 2: 4-Channel Win11 Task Manager Graph
-        private RadioButton _tabCpu, _tabPower, _tabNet, _tabTemp;
-        private TextBlock _txtGraphPrimary, _txtGraphAxisTop;
+        // 4 Interactive Domain Selector Cards (Master)
+        private Button _domBtnCpu, _domBtnTherm, _domBtnStore, _domBtnNet;
+        private TextBlock _domCpuVal, _domCpuSub;
+        private TextBlock _domThermVal, _domThermSub;
+        private TextBlock _domStoreVal, _domStoreSub;
+        private TextBlock _domNetVal, _domNetSub;
+        private Border _domBarCpu, _domBarTherm, _domBarStore, _domBarNet;
+        private Border _domTrkCpu;
+
+        // Unified 60s Graph + Domain Detail Strip (Detail)
         private Canvas _graphCanvas;
+        private TextBlock _txtGraphScale, _txtGraphPeak, _txtDomainDetail;
 
-        // Zone 3: 3x2 Complete Hardware Telemetry Matrix
-        private TextBlock _mCpuVal, _mCpuSub;
-        private TextBlock _mRamVal, _mRamSub;
-        private TextBlock _mDskVal, _mDskSub;
-        private TextBlock _mNetVal, _mNetSub;
-        private TextBlock _mTmpVal, _mTmpSub;
-        private TextBlock _mFanVal, _mFanSub;
-        private Border _bCpu, _bRam, _bDsk, _bNet, _bTmp, _bFan0, _bFan1;
-        private Border _tCpu, _tRam, _tDsk, _tNet, _tTmp, _tFan0, _tFan1;
-
-        // Zone 4: Power Flow & EC Battery Guard (with sliding pill)
-        private TextBlock _txtBatIcon, _txtBatPct, _txtFlowBadge, _txtBatEta, _txtEcRange;
+        // Tier 1B: Power-Flow & EC Battery Guard Cabin
+        private TextBlock _txtBatPct, _txtFlowBadge, _txtPowerChain, _txtEcBadge;
         private Border _flowBadgeBorder;
         private Canvas _batRailCanvas;
         private Grid _chargeTrackGrid;
@@ -100,29 +100,27 @@ namespace HwCharge
         private Button _segAdaptive, _segFull, _segProtect;
         private TextBlock _lblSegAdaptive, _lblSegFull, _lblSegProtect;
 
-        // Zone 5: 3x2 Ergonomic Win11 Quick Settings
-        private ToggleButton _tileHz;
-        private TextBlock _valHz;
-        private ToggleButton _tileFnLock;
-        private TextBlock _valFnLock;
-        private Button _tileKbd;
-        private TextBlock _valKbd;
+        // Tier 2: 3x2 Restrained Architectural Hardware Toggles
+        private Button _tileMic, _tileAwake, _tileHz, _tileAudio, _tileKbd, _tileFnLock;
+        private TextBlock _icoMic, _subMic;
+        private TextBlock _icoAwake, _subAwake;
+        private TextBlock _icoHz, _subHz;
+        private TextBlock _icoAudio, _subAudio;
+        private TextBlock _icoKbd, _subKbd;
+        private TextBlock _icoFnLock, _subFnLock;
+        private Ellipse _ledMic, _ledAwake, _ledHz, _ledFnLock;
+        private Border _pipA1, _pipA2, _pipA3, _pipA4;
         private Border _pipK1, _pipK2;
 
-        private ToggleButton _tileMic;
-        private TextBlock _icoMic, _valMic;
-        private ToggleButton _tileAwake;
-        private TextBlock _valAwake;
-        private Button _tileAudio;
-        private TextBlock _valAudio;
-        private Border _pipA1, _pipA2, _pipA3, _pipA4;
-
-        // Footer & Settings
+        // Footer
         private TextBlock _txtFooterSpec;
+
+        // Tier 3: Settings & Deep EC Sensor Inspector
         private CheckBox _chkAutoStart, _chkMeetingAuto;
         private Button _btnKbdTimeout;
         private Slider _meetTargetSlider;
-        private TextBlock _txtMeetTargetPct, _txtCustomLower, _txtCustomUpper, _txtSettingsStatus;
+        private TextBlock _txtMeetTargetPct, _txtCustomLower, _txtCustomUpper, _txtScheduleRule;
+        private TextBlock _insCpuT, _insGpuT, _insSocT, _insMemT, _insChgT, _insPalmT, _insFans, _insBatElec, _insPowerWall;
 
         public FluentFlyoutWindow(TrayHost host)
         {
@@ -130,7 +128,7 @@ namespace HwCharge
             LastDeactivateUtc = DateTime.MinValue;
 
             Title = "MagicHub";
-            Width = 376;
+            Width = 380;
             SizeToContent = SizeToContent.Height;
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
@@ -207,95 +205,122 @@ namespace HwCharge
         {
             _isDarkTheme = dark;
 
-            byte ar, ag, ab;
-            SettingsStore.GetFluentAccentRgb(dark, out ar, out ag, out ab);
-            Color accent = Color.FromRgb(ar, ag, ab);
-            Color accentHover = dark
-                ? Color.FromRgb((byte)Math.Min(255, ar + 12), (byte)Math.Min(255, ag + 12), (byte)Math.Min(255, ab + 12))
-                : Color.FromRgb((byte)Math.Max(0, ar - 12), (byte)Math.Max(0, ag - 12), (byte)Math.Max(0, ab - 12));
+            // 克制精密仪表色系：92% 中性建筑磨砂玻璃 + 8% 精准信号色（绝不整块糊亮青砖块）
+            Color signalBlue  = dark ? Color.FromRgb(96, 165, 250)  : Color.FromRgb(37, 99, 235);
+            Color signalEco   = dark ? Color.FromRgb(52, 211, 153)  : Color.FromRgb(5, 150, 105);
+            Color signalTurbo = dark ? Color.FromRgb(251, 146, 60)  : Color.FromRgb(217, 119, 6);
+            Color signalWarn  = dark ? Color.FromRgb(250, 204, 21)  : Color.FromRgb(180, 83, 9);
+            Color signalCrit  = dark ? Color.FromRgb(248, 113, 113) : Color.FromRgb(220, 38, 38);
 
-            double luma = 0.2126 * ar + 0.7152 * ag + 0.0722 * ab;
-            Color accentText = (luma > 145.0) ? Color.FromRgb(14, 16, 20) : Colors.White;
-
-            Color eco   = dark ? Color.FromRgb(52, 211, 153) : Color.FromRgb(16, 163, 108);
-            Color turbo = dark ? Color.FromRgb(251, 146, 60) : Color.FromRgb(224, 96, 16);
-            Color warn  = dark ? Color.FromRgb(250, 204, 21) : Color.FromRgb(180, 100, 0);
-            Color crit  = Color.FromRgb(196, 43, 28);
-            Color critH = dark ? Color.FromRgb(214, 58, 42) : Color.FromRgb(176, 36, 22);
-
-            Resources["AccentColor"]        = accent;
-            Resources["EcoColor"]           = eco;
-            Resources["TurboColor"]         = turbo;
-            Resources["AccentBrush"]        = new SolidColorBrush(accent);
-            Resources["AccentHoverBrush"]   = new SolidColorBrush(accentHover);
-            Resources["AccentTextBrush"]    = new SolidColorBrush(accentText);
-            Resources["AccentTextDimBrush"] = new SolidColorBrush(Color.FromArgb(68, accentText.R, accentText.G, accentText.B));
-            Resources["EcoBrush"]           = new SolidColorBrush(eco);
-            Resources["TurboBrush"]         = new SolidColorBrush(turbo);
-            Resources["WarnBrush"]          = new SolidColorBrush(warn);
-            Resources["CriticalBrush"]      = new SolidColorBrush(crit);
-            Resources["CriticalHoverBrush"] = new SolidColorBrush(critH);
+            Resources["AccentColor"]   = signalBlue;
+            Resources["EcoColor"]      = signalEco;
+            Resources["TurboColor"]    = signalTurbo;
+            Resources["AccentBrush"]     = new SolidColorBrush(signalBlue);
+            Resources["PrimaryBtnBrush"] = new SolidColorBrush(Color.FromRgb(37, 99, 235));
+            Resources["EcoBrush"]      = new SolidColorBrush(signalEco);
+            Resources["TurboBrush"]    = new SolidColorBrush(signalTurbo);
+            Resources["WarnBrush"]     = new SolidColorBrush(signalWarn);
+            Resources["CriticalBrush"] = new SolidColorBrush(signalCrit);
 
             if (dark)
             {
-                Resources["SurfaceBrush"]       = new SolidColorBrush(Color.FromArgb(182, 28, 30, 34));
-                Resources["SurfaceStrokeBrush"] = new SolidColorBrush(Color.FromArgb(28, 255, 255, 255));
-                Resources["FooterTintBrush"]    = new SolidColorBrush(Color.FromArgb(56, 0, 0, 0));
-                Resources["WellBgBrush"]        = new SolidColorBrush(Color.FromArgb(68, 0, 0, 0));
-                Resources["GraphBgBrush"]       = new SolidColorBrush(Color.FromArgb(48, 0, 0, 0));
-                Resources["GraphBorderBrush"]   = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255));
-                Resources["GraphGridBrush"]     = new SolidColorBrush(Color.FromArgb(15, 255, 255, 255));
-                Resources["ControlBgBrush"]     = new SolidColorBrush(Color.FromArgb(15, 255, 255, 255));
-                Resources["ControlHoverBrush"]  = new SolidColorBrush(Color.FromArgb(26, 255, 255, 255));
-                Resources["ControlStrokeBrush"] = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255));
-                Resources["PillBgBrush"]        = new SolidColorBrush(Color.FromArgb(30, 255, 255, 255));
-                Resources["PillStrokeBrush"]    = new SolidColorBrush(Color.FromArgb(34, 255, 255, 255));
-                Resources["DividerBrush"]       = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255));
-                Resources["TrackBgBrush"]       = new SolidColorBrush(Color.FromArgb(28, 255, 255, 255));
-                Resources["EcBandBrush"]        = new SolidColorBrush(Color.FromArgb(44, ar, ag, ab));
-                Resources["EcTickBrush"]        = new SolidColorBrush(Color.FromArgb(215, 255, 255, 255));
-                Resources["FlowNeutralBg"]      = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255));
-                Resources["FlowChgBg"]          = new SolidColorBrush(Color.FromArgb(34, 52, 211, 153));
-                Resources["FlowDisBg"]          = new SolidColorBrush(Color.FromArgb(34, 251, 146, 60));
-                Resources["TextPrimaryBrush"]   = new SolidColorBrush(Color.FromRgb(248, 250, 252));
-                Resources["TextSecondaryBrush"] = new SolidColorBrush(Color.FromArgb(200, 255, 255, 255));
-                Resources["TextMutedBrush"]     = new SolidColorBrush(Color.FromArgb(136, 255, 255, 255));
-                Resources["PipOffBrush"]        = new SolidColorBrush(Color.FromArgb(52, 255, 255, 255));
-                Resources["ThumbOuterBrush"]    = new SolidColorBrush(Color.FromRgb(64, 66, 72));
-                Resources["ThumbBorderBrush"]   = new SolidColorBrush(Color.FromArgb(48, 255, 255, 255));
-                Resources["ToggleOffBorder"]    = new SolidColorBrush(Color.FromArgb(140, 255, 255, 255));
-                Resources["ToggleOffKnob"]      = new SolidColorBrush(Color.FromArgb(200, 255, 255, 255));
+                Resources["SurfaceBrush"]         = new SolidColorBrush(Color.FromArgb(204, 20, 22, 27));
+                Resources["SurfaceStrokeBrush"]   = MakeVerticalBorder(Color.FromArgb(38, 255, 255, 255), Color.FromArgb(16, 255, 255, 255));
+                Resources["CabinBgBrush"]         = new SolidColorBrush(Color.FromArgb(13, 255, 255, 255));
+                Resources["CabinStrokeBrush"]     = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255));
+                Resources["WellBgBrush"]          = new SolidColorBrush(Color.FromArgb(76, 0, 0, 0));
+                Resources["GraphBgBrush"]         = new SolidColorBrush(Color.FromArgb(54, 0, 0, 0));
+                Resources["GraphStrokeBrush"]     = new SolidColorBrush(Color.FromArgb(16, 255, 255, 255));
+                Resources["GraphGridBrush"]       = new SolidColorBrush(Color.FromArgb(13, 255, 255, 255));
+
+                Resources["DomIdleBgBrush"]       = new SolidColorBrush(Color.FromArgb(8, 255, 255, 255));
+                Resources["DomIdleStrokeBrush"]   = new SolidColorBrush(Color.FromArgb(12, 255, 255, 255));
+                Resources["DomActiveBgBrush"]     = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255));
+                Resources["DomActiveStrokeBrush"] = new SolidColorBrush(Color.FromArgb(95, signalBlue.R, signalBlue.G, signalBlue.B));
+
+                Resources["TileIdleBgBrush"]      = new SolidColorBrush(Color.FromArgb(11, 255, 255, 255));
+                Resources["TileIdleStrokeBrush"]  = new SolidColorBrush(Color.FromArgb(16, 255, 255, 255));
+                Resources["TileHoverBgBrush"]     = new SolidColorBrush(Color.FromArgb(22, 255, 255, 255));
+                Resources["TileOnBgBrush"]        = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255));
+                Resources["TileOnStrokeBrush"]    = new SolidColorBrush(Color.FromArgb(82, signalBlue.R, signalBlue.G, signalBlue.B));
+                Resources["TileCritBgBrush"]      = new SolidColorBrush(Color.FromArgb(34, 239, 68, 68));
+                Resources["TileCritStrokeBrush"]  = new SolidColorBrush(Color.FromArgb(110, 248, 113, 113));
+
+                Resources["ChargePillBgBrush"]    = new SolidColorBrush(Color.FromArgb(28, 255, 255, 255));
+                Resources["ChargePillRimBrush"]   = new SolidColorBrush(Color.FromArgb(34, 255, 255, 255));
+                Resources["FooterTintBrush"]      = new SolidColorBrush(Color.FromArgb(46, 0, 0, 0));
+                Resources["DividerBrush"]         = new SolidColorBrush(Color.FromArgb(16, 255, 255, 255));
+                Resources["TrackBgBrush"]         = new SolidColorBrush(Color.FromArgb(26, 255, 255, 255));
+                Resources["EcBandBrush"]          = new SolidColorBrush(Color.FromArgb(42, signalBlue.R, signalBlue.G, signalBlue.B));
+                Resources["EcTickBrush"]          = new SolidColorBrush(Color.FromArgb(215, 248, 250, 252));
+
+                Resources["FlowNeutralBg"]        = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255));
+                Resources["FlowChgBg"]            = new SolidColorBrush(Color.FromArgb(30, 52, 211, 153));
+                Resources["FlowDisBg"]            = new SolidColorBrush(Color.FromArgb(30, 251, 146, 60));
+
+                Resources["TextPrimaryBrush"]     = new SolidColorBrush(Color.FromRgb(244, 246, 250));
+                Resources["TextSecondaryBrush"]   = new SolidColorBrush(Color.FromRgb(178, 186, 200));
+                Resources["TextMutedBrush"]       = new SolidColorBrush(Color.FromRgb(120, 128, 144));
+                Resources["IconOffBrush"]         = new SolidColorBrush(Color.FromRgb(150, 158, 174));
+                Resources["LedOffBrush"]          = new SolidColorBrush(Color.FromArgb(38, 255, 255, 255));
+                Resources["ThumbOuterBrush"]      = new SolidColorBrush(Color.FromRgb(56, 60, 68));
+                Resources["ThumbBorderBrush"]     = new SolidColorBrush(Color.FromArgb(55, 255, 255, 255));
+                Resources["ToggleOffBorder"]      = new SolidColorBrush(Color.FromArgb(120, 255, 255, 255));
+                Resources["ToggleOffKnob"]        = new SolidColorBrush(Color.FromRgb(196, 202, 214));
             }
             else
             {
-                Resources["SurfaceBrush"]       = new SolidColorBrush(Color.FromArgb(196, 243, 244, 246));
-                Resources["SurfaceStrokeBrush"] = new SolidColorBrush(Color.FromArgb(22, 0, 0, 0));
-                Resources["FooterTintBrush"]    = new SolidColorBrush(Color.FromArgb(14, 0, 0, 0));
-                Resources["WellBgBrush"]        = new SolidColorBrush(Color.FromArgb(18, 0, 0, 0));
-                Resources["GraphBgBrush"]       = new SolidColorBrush(Color.FromArgb(155, 255, 255, 255));
-                Resources["GraphBorderBrush"]   = new SolidColorBrush(Color.FromArgb(18, 0, 0, 0));
-                Resources["GraphGridBrush"]     = new SolidColorBrush(Color.FromArgb(14, 0, 0, 0));
-                Resources["ControlBgBrush"]     = new SolidColorBrush(Color.FromArgb(190, 255, 255, 255));
-                Resources["ControlHoverBrush"]  = new SolidColorBrush(Color.FromArgb(236, 255, 255, 255));
-                Resources["ControlStrokeBrush"] = new SolidColorBrush(Color.FromArgb(18, 0, 0, 0));
-                Resources["PillBgBrush"]        = new SolidColorBrush(Color.FromArgb(245, 255, 255, 255));
-                Resources["PillStrokeBrush"]    = new SolidColorBrush(Color.FromArgb(22, 0, 0, 0));
-                Resources["DividerBrush"]       = new SolidColorBrush(Color.FromArgb(16, 0, 0, 0));
-                Resources["TrackBgBrush"]       = new SolidColorBrush(Color.FromArgb(24, 0, 0, 0));
-                Resources["EcBandBrush"]        = new SolidColorBrush(Color.FromArgb(36, ar, ag, ab));
-                Resources["EcTickBrush"]        = new SolidColorBrush(Color.FromArgb(185, 0, 0, 0));
-                Resources["FlowNeutralBg"]      = new SolidColorBrush(Color.FromArgb(14, 0, 0, 0));
-                Resources["FlowChgBg"]          = new SolidColorBrush(Color.FromArgb(28, 16, 163, 108));
-                Resources["FlowDisBg"]          = new SolidColorBrush(Color.FromArgb(28, 224, 96, 16));
-                Resources["TextPrimaryBrush"]   = new SolidColorBrush(Color.FromRgb(22, 24, 28));
-                Resources["TextSecondaryBrush"] = new SolidColorBrush(Color.FromArgb(185, 0, 0, 0));
-                Resources["TextMutedBrush"]     = new SolidColorBrush(Color.FromArgb(128, 0, 0, 0));
-                Resources["PipOffBrush"]        = new SolidColorBrush(Color.FromArgb(42, 0, 0, 0));
-                Resources["ThumbOuterBrush"]    = new SolidColorBrush(Colors.White);
-                Resources["ThumbBorderBrush"]   = new SolidColorBrush(Color.FromArgb(32, 0, 0, 0));
-                Resources["ToggleOffBorder"]    = new SolidColorBrush(Color.FromArgb(125, 0, 0, 0));
-                Resources["ToggleOffKnob"]      = new SolidColorBrush(Color.FromArgb(155, 0, 0, 0));
+                Resources["SurfaceBrush"]         = new SolidColorBrush(Color.FromArgb(218, 244, 246, 249));
+                Resources["SurfaceStrokeBrush"]   = new SolidColorBrush(Color.FromArgb(22, 15, 23, 42));
+                Resources["CabinBgBrush"]         = new SolidColorBrush(Color.FromArgb(175, 255, 255, 255));
+                Resources["CabinStrokeBrush"]     = new SolidColorBrush(Color.FromArgb(16, 15, 23, 42));
+                Resources["WellBgBrush"]          = new SolidColorBrush(Color.FromArgb(16, 15, 23, 42));
+                Resources["GraphBgBrush"]         = new SolidColorBrush(Color.FromArgb(135, 248, 250, 252));
+                Resources["GraphStrokeBrush"]     = new SolidColorBrush(Color.FromArgb(16, 15, 23, 42));
+                Resources["GraphGridBrush"]       = new SolidColorBrush(Color.FromArgb(12, 15, 23, 42));
+
+                Resources["DomIdleBgBrush"]       = new SolidColorBrush(Color.FromArgb(95, 248, 250, 252));
+                Resources["DomIdleStrokeBrush"]   = new SolidColorBrush(Color.FromArgb(12, 15, 23, 42));
+                Resources["DomActiveBgBrush"]     = new SolidColorBrush(Colors.White);
+                Resources["DomActiveStrokeBrush"] = new SolidColorBrush(Color.FromArgb(95, signalBlue.R, signalBlue.G, signalBlue.B));
+
+                Resources["TileIdleBgBrush"]      = new SolidColorBrush(Color.FromArgb(155, 255, 255, 255));
+                Resources["TileIdleStrokeBrush"]  = new SolidColorBrush(Color.FromArgb(15, 15, 23, 42));
+                Resources["TileHoverBgBrush"]     = new SolidColorBrush(Colors.White);
+                Resources["TileOnBgBrush"]        = new SolidColorBrush(Colors.White);
+                Resources["TileOnStrokeBrush"]    = new SolidColorBrush(Color.FromArgb(88, signalBlue.R, signalBlue.G, signalBlue.B));
+                Resources["TileCritBgBrush"]      = new SolidColorBrush(Color.FromArgb(24, 220, 38, 38));
+                Resources["TileCritStrokeBrush"]  = new SolidColorBrush(Color.FromArgb(95, 220, 38, 38));
+
+                Resources["ChargePillBgBrush"]    = new SolidColorBrush(Colors.White);
+                Resources["ChargePillRimBrush"]   = new SolidColorBrush(Color.FromArgb(20, 15, 23, 42));
+                Resources["FooterTintBrush"]      = new SolidColorBrush(Color.FromArgb(12, 15, 23, 42));
+                Resources["DividerBrush"]         = new SolidColorBrush(Color.FromArgb(15, 15, 23, 42));
+                Resources["TrackBgBrush"]         = new SolidColorBrush(Color.FromArgb(22, 15, 23, 42));
+                Resources["EcBandBrush"]          = new SolidColorBrush(Color.FromArgb(34, signalBlue.R, signalBlue.G, signalBlue.B));
+                Resources["EcTickBrush"]          = new SolidColorBrush(Color.FromArgb(180, 15, 23, 42));
+
+                Resources["FlowNeutralBg"]        = new SolidColorBrush(Color.FromArgb(14, 15, 23, 42));
+                Resources["FlowChgBg"]            = new SolidColorBrush(Color.FromArgb(24, 5, 150, 105));
+                Resources["FlowDisBg"]            = new SolidColorBrush(Color.FromArgb(24, 217, 119, 6));
+
+                Resources["TextPrimaryBrush"]     = new SolidColorBrush(Color.FromRgb(15, 23, 42));
+                Resources["TextSecondaryBrush"]   = new SolidColorBrush(Color.FromRgb(64, 76, 94));
+                Resources["TextMutedBrush"]       = new SolidColorBrush(Color.FromRgb(116, 128, 146));
+                Resources["IconOffBrush"]         = new SolidColorBrush(Color.FromRgb(100, 116, 139));
+                Resources["LedOffBrush"]          = new SolidColorBrush(Color.FromArgb(34, 15, 23, 42));
+                Resources["ThumbOuterBrush"]      = new SolidColorBrush(Colors.White);
+                Resources["ThumbBorderBrush"]     = new SolidColorBrush(Color.FromArgb(32, 15, 23, 42));
+                Resources["ToggleOffBorder"]      = new SolidColorBrush(Color.FromArgb(105, 15, 23, 42));
+                Resources["ToggleOffKnob"]        = new SolidColorBrush(Color.FromRgb(100, 116, 139));
             }
+        }
+
+        private static LinearGradientBrush MakeVerticalBorder(Color top, Color bottom)
+        {
+            LinearGradientBrush b = new LinearGradientBrush(top, bottom, new Point(0, 0), new Point(0, 1));
+            b.Freeze();
+            return b;
         }
 
         private void BuildXamlContent()
@@ -306,13 +331,13 @@ namespace HwCharge
         Name='RootBorder'
         Background='{DynamicResource SurfaceBrush}'
         BorderBrush='{DynamicResource SurfaceStrokeBrush}'
-        BorderThickness='1' CornerRadius='8' ClipToBounds='True'>
+        BorderThickness='1' CornerRadius='10' ClipToBounds='True'>
   <Border.Resources>
     <FontFamily x:Key='IconFont'>Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
-    <Style x:Key='Win11GhostIconBtn' TargetType='Button'>
-      <Setter Property='Width' Value='30'/>
-      <Setter Property='Height' Value='30'/>
+    <Style x:Key='GhostIconBtn' TargetType='Button'>
+      <Setter Property='Width' Value='28'/>
+      <Setter Property='Height' Value='28'/>
       <Setter Property='Background' Value='Transparent'/>
       <Setter Property='Foreground' Value='{DynamicResource TextSecondaryBrush}'/>
       <Setter Property='BorderThickness' Value='0'/>
@@ -320,12 +345,12 @@ namespace HwCharge
       <Setter Property='Template'>
         <Setter.Value>
           <ControlTemplate TargetType='Button'>
-            <Border x:Name='bd' CornerRadius='4' Background='{TemplateBinding Background}'>
+            <Border x:Name='bd' CornerRadius='5' Background='{TemplateBinding Background}'>
               <ContentPresenter x:Name='cp' HorizontalAlignment='Center' VerticalAlignment='Center'/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property='IsMouseOver' Value='True'>
-                <Setter TargetName='bd' Property='Background' Value='{DynamicResource ControlHoverBrush}'/>
+                <Setter TargetName='bd' Property='Background' Value='{DynamicResource TileHoverBgBrush}'/>
                 <Setter Property='Foreground' Value='{DynamicResource TextPrimaryBrush}'/>
               </Trigger>
               <Trigger Property='IsPressed' Value='True'>
@@ -337,8 +362,7 @@ namespace HwCharge
       </Setter>
     </Style>
 
-    <!-- 透明滑动槽内按键 -->
-    <Style x:Key='SlideSegmentBtn' TargetType='Button'>
+    <Style x:Key='SlideSlotBtn' TargetType='Button'>
       <Setter Property='Background' Value='Transparent'/>
       <Setter Property='BorderThickness' Value='0'/>
       <Setter Property='Cursor' Value='Hand'/>
@@ -353,137 +377,21 @@ namespace HwCharge
       </Setter>
     </Style>
 
-    <Style x:Key='Win11UnderlineTab' TargetType='RadioButton'>
-      <Setter Property='Height' Value='26'/>
-      <Setter Property='Padding' Value='7,0'/>
-      <Setter Property='Background' Value='Transparent'/>
-      <Setter Property='Foreground' Value='{DynamicResource TextMutedBrush}'/>
-      <Setter Property='FontSize' Value='12'/>
-      <Setter Property='Cursor' Value='Hand'/>
-      <Setter Property='Template'>
-        <Setter.Value>
-          <ControlTemplate TargetType='RadioButton'>
-            <Border x:Name='bd' CornerRadius='4' Background='{TemplateBinding Background}' Padding='{TemplateBinding Padding}'>
-              <Grid>
-                <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center' Margin='0,0,0,2'/>
-                <Border x:Name='ind' Height='2.5' Width='14' CornerRadius='1.25' Background='Transparent' HorizontalAlignment='Center' VerticalAlignment='Bottom'/>
-              </Grid>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property='IsMouseOver' Value='True'>
-                <Setter TargetName='bd' Property='Background' Value='{DynamicResource ControlBgBrush}'/>
-                <Setter Property='Foreground' Value='{DynamicResource TextPrimaryBrush}'/>
-              </Trigger>
-              <Trigger Property='IsChecked' Value='True'>
-                <Setter Property='Foreground' Value='{DynamicResource TextPrimaryBrush}'/>
-                <Setter Property='FontWeight' Value='SemiBold'/>
-                <Setter TargetName='ind' Property='Background' Value='{DynamicResource AccentBrush}'/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <!-- Win11 Quick Settings 按压微缩弹回磁贴 -->
-    <Style x:Key='Win11QuickToggle' TargetType='ToggleButton'>
-      <Setter Property='Height' Value='42'/>
-      <Setter Property='Background' Value='{DynamicResource ControlBgBrush}'/>
-      <Setter Property='Foreground' Value='{DynamicResource TextPrimaryBrush}'/>
-      <Setter Property='BorderBrush' Value='{DynamicResource ControlStrokeBrush}'/>
+    <!-- 四大硬件域主从选择卡 -->
+    <Style x:Key='DomainCardBtn' TargetType='Button'>
+      <Setter Property='Height' Value='48'/>
+      <Setter Property='Background' Value='{DynamicResource DomIdleBgBrush}'/>
+      <Setter Property='BorderBrush' Value='{DynamicResource DomIdleStrokeBrush}'/>
       <Setter Property='BorderThickness' Value='1'/>
-      <Setter Property='RenderTransformOrigin' Value='0.5,0.5'/>
-      <Setter Property='Cursor' Value='Hand'/>
-      <Setter Property='Template'>
-        <Setter.Value>
-          <ControlTemplate TargetType='ToggleButton'>
-            <Border x:Name='bd' CornerRadius='4' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' RenderTransformOrigin='0.5,0.5'>
-              <Border.RenderTransform>
-                <ScaleTransform x:Name='sc' ScaleX='1' ScaleY='1'/>
-              </Border.RenderTransform>
-              <ContentPresenter x:Name='cp' HorizontalAlignment='Center' VerticalAlignment='Center'/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property='IsMouseOver' Value='True'>
-                <Setter TargetName='bd' Property='Background' Value='{DynamicResource ControlHoverBrush}'/>
-              </Trigger>
-              <Trigger Property='IsChecked' Value='True'>
-                <Setter TargetName='bd' Property='Background' Value='{DynamicResource AccentBrush}'/>
-                <Setter TargetName='bd' Property='BorderBrush' Value='Transparent'/>
-                <Setter Property='Foreground' Value='{DynamicResource AccentTextBrush}'/>
-              </Trigger>
-              <MultiTrigger>
-                <MultiTrigger.Conditions>
-                  <Condition Property='IsChecked' Value='True'/>
-                  <Condition Property='IsMouseOver' Value='True'/>
-                </MultiTrigger.Conditions>
-                <Setter TargetName='bd' Property='Background' Value='{DynamicResource AccentHoverBrush}'/>
-              </MultiTrigger>
-              <Trigger Property='IsPressed' Value='True'>
-                <Setter TargetName='bd' Property='RenderTransform'>
-                  <Setter.Value><ScaleTransform ScaleX='0.96' ScaleY='0.96'/></Setter.Value>
-                </Setter>
-                <Setter TargetName='cp' Property='Opacity' Value='0.82'/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <Style x:Key='Win11QuickCriticalToggle' TargetType='ToggleButton' BasedOn='{StaticResource Win11QuickToggle}'>
-      <Setter Property='Template'>
-        <Setter.Value>
-          <ControlTemplate TargetType='ToggleButton'>
-            <Border x:Name='bd' CornerRadius='4' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' RenderTransformOrigin='0.5,0.5'>
-              <Border.RenderTransform>
-                <ScaleTransform x:Name='sc' ScaleX='1' ScaleY='1'/>
-              </Border.RenderTransform>
-              <ContentPresenter x:Name='cp' HorizontalAlignment='Center' VerticalAlignment='Center'/>
-            </Border>
-            <ControlTemplate.Triggers>
-              <Trigger Property='IsMouseOver' Value='True'>
-                <Setter TargetName='bd' Property='Background' Value='{DynamicResource ControlHoverBrush}'/>
-              </Trigger>
-              <Trigger Property='IsChecked' Value='True'>
-                <Setter TargetName='bd' Property='Background' Value='{DynamicResource CriticalBrush}'/>
-                <Setter TargetName='bd' Property='BorderBrush' Value='Transparent'/>
-                <Setter Property='Foreground' Value='White'/>
-              </Trigger>
-              <MultiTrigger>
-                <MultiTrigger.Conditions>
-                  <Condition Property='IsChecked' Value='True'/>
-                  <Condition Property='IsMouseOver' Value='True'/>
-                </MultiTrigger.Conditions>
-                <Setter TargetName='bd' Property='Background' Value='{DynamicResource CriticalHoverBrush}'/>
-              </MultiTrigger>
-              <Trigger Property='IsPressed' Value='True'>
-                <Setter TargetName='bd' Property='RenderTransform'>
-                  <Setter.Value><ScaleTransform ScaleX='0.96' ScaleY='0.96'/></Setter.Value>
-                </Setter>
-                <Setter TargetName='cp' Property='Opacity' Value='0.82'/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
-    <Style x:Key='Win11QuickCycle' TargetType='Button'>
-      <Setter Property='Height' Value='42'/>
-      <Setter Property='Background' Value='{DynamicResource ControlBgBrush}'/>
-      <Setter Property='Foreground' Value='{DynamicResource TextPrimaryBrush}'/>
-      <Setter Property='BorderBrush' Value='{DynamicResource ControlStrokeBrush}'/>
-      <Setter Property='BorderThickness' Value='1'/>
+      <Setter Property='HorizontalContentAlignment' Value='Stretch'/>
+      <Setter Property='VerticalContentAlignment' Value='Stretch'/>
+      <Setter Property='Padding' Value='7,5,7,5'/>
       <Setter Property='Cursor' Value='Hand'/>
       <Setter Property='Template'>
         <Setter.Value>
           <ControlTemplate TargetType='Button'>
-            <Border x:Name='bd' CornerRadius='4' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' RenderTransformOrigin='0.5,0.5'>
-              <Border.RenderTransform>
-                <ScaleTransform x:Name='sc' ScaleX='1' ScaleY='1'/>
-              </Border.RenderTransform>
-              <ContentPresenter x:Name='cp' HorizontalAlignment='Center' VerticalAlignment='Center'/>
+            <Border x:Name='bd' CornerRadius='6' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' Padding='{TemplateBinding Padding}' RenderTransformOrigin='0.5,0.5'>
+              <ContentPresenter/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property='IsMouseOver' Value='True'>
@@ -491,9 +399,8 @@ namespace HwCharge
               </Trigger>
               <Trigger Property='IsPressed' Value='True'>
                 <Setter TargetName='bd' Property='RenderTransform'>
-                  <Setter.Value><ScaleTransform ScaleX='0.96' ScaleY='0.96'/></Setter.Value>
+                  <Setter.Value><ScaleTransform ScaleX='0.97' ScaleY='0.97'/></Setter.Value>
                 </Setter>
-                <Setter TargetName='cp' Property='Opacity' Value='0.82'/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -501,24 +408,30 @@ namespace HwCharge
       </Setter>
     </Style>
 
-    <Style x:Key='Win11StdBtn' TargetType='Button'>
-      <Setter Property='Height' Value='28'/>
-      <Setter Property='Padding' Value='10,0'/>
-      <Setter Property='Background' Value='{DynamicResource ControlBgBrush}'/>
-      <Setter Property='Foreground' Value='{DynamicResource TextPrimaryBrush}'/>
-      <Setter Property='BorderBrush' Value='{DynamicResource ControlStrokeBrush}'/>
+    <!-- 二级克制建筑感快捷开关（不糊刺眼色块，靠微光边框 + 信号灯点区分状态） -->
+    <Style x:Key='ArchTileBtn' TargetType='Button'>
+      <Setter Property='Height' Value='44'/>
+      <Setter Property='Background' Value='{DynamicResource TileIdleBgBrush}'/>
+      <Setter Property='BorderBrush' Value='{DynamicResource TileIdleStrokeBrush}'/>
       <Setter Property='BorderThickness' Value='1'/>
-      <Setter Property='FontSize' Value='12'/>
+      <Setter Property='HorizontalContentAlignment' Value='Stretch'/>
+      <Setter Property='VerticalContentAlignment' Value='Center'/>
+      <Setter Property='Padding' Value='9,0,9,0'/>
       <Setter Property='Cursor' Value='Hand'/>
       <Setter Property='Template'>
         <Setter.Value>
           <ControlTemplate TargetType='Button'>
-            <Border x:Name='bd' CornerRadius='4' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' Padding='{TemplateBinding Padding}'>
-              <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+            <Border x:Name='bd' CornerRadius='7' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' Padding='{TemplateBinding Padding}' RenderTransformOrigin='0.5,0.5'>
+              <ContentPresenter VerticalAlignment='Center'/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property='IsMouseOver' Value='True'>
-                <Setter TargetName='bd' Property='Background' Value='{DynamicResource ControlHoverBrush}'/>
+                <Setter TargetName='bd' Property='Background' Value='{DynamicResource TileHoverBgBrush}'/>
+              </Trigger>
+              <Trigger Property='IsPressed' Value='True'>
+                <Setter TargetName='bd' Property='RenderTransform'>
+                  <Setter.Value><ScaleTransform ScaleX='0.97' ScaleY='0.97'/></Setter.Value>
+                </Setter>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -526,25 +439,50 @@ namespace HwCharge
       </Setter>
     </Style>
 
-    <Style x:Key='Win11AccentBtn' TargetType='Button' BasedOn='{StaticResource Win11StdBtn}'>
-      <Setter Property='Background' Value='{DynamicResource AccentBrush}'/>
-      <Setter Property='Foreground' Value='{DynamicResource AccentTextBrush}'/>
+    <Style x:Key='StdPillBtn' TargetType='Button'>
+      <Setter Property='Height' Value='26'/>
+      <Setter Property='Padding' Value='10,0'/>
+      <Setter Property='Background' Value='{DynamicResource TileIdleBgBrush}'/>
+      <Setter Property='Foreground' Value='{DynamicResource TextPrimaryBrush}'/>
+      <Setter Property='BorderBrush' Value='{DynamicResource TileIdleStrokeBrush}'/>
+      <Setter Property='BorderThickness' Value='1'/>
+      <Setter Property='FontSize' Value='11.5'/>
+      <Setter Property='Cursor' Value='Hand'/>
+      <Setter Property='Template'>
+        <Setter.Value>
+          <ControlTemplate TargetType='Button'>
+            <Border x:Name='bd' CornerRadius='5' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' Padding='{TemplateBinding Padding}'>
+              <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property='IsMouseOver' Value='True'>
+                <Setter TargetName='bd' Property='Background' Value='{DynamicResource TileHoverBgBrush}'/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key='PrimaryPillBtn' TargetType='Button' BasedOn='{StaticResource StdPillBtn}'>
+      <Setter Property='Background' Value='{DynamicResource PrimaryBtnBrush}'/>
+      <Setter Property='Foreground' Value='White'/>
       <Setter Property='BorderBrush' Value='Transparent'/>
       <Setter Property='FontWeight' Value='SemiBold'/>
     </Style>
 
-    <Style x:Key='Win11DangerBtn' TargetType='Button' BasedOn='{StaticResource Win11StdBtn}'>
+    <Style x:Key='DangerPillBtn' TargetType='Button' BasedOn='{StaticResource StdPillBtn}'>
       <Setter Property='Template'>
         <Setter.Value>
           <ControlTemplate TargetType='Button'>
-            <Border x:Name='bd' CornerRadius='4' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' Padding='{TemplateBinding Padding}'>
+            <Border x:Name='bd' CornerRadius='5' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' Padding='{TemplateBinding Padding}'>
               <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property='IsMouseOver' Value='True'>
-                <Setter TargetName='bd' Property='Background' Value='{DynamicResource CriticalBrush}'/>
-                <Setter TargetName='bd' Property='BorderBrush' Value='Transparent'/>
-                <Setter Property='Foreground' Value='White'/>
+                <Setter TargetName='bd' Property='Background' Value='{DynamicResource TileCritBgBrush}'/>
+                <Setter TargetName='bd' Property='BorderBrush' Value='{DynamicResource TileCritStrokeBrush}'/>
+                <Setter Property='Foreground' Value='{DynamicResource CriticalBrush}'/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -552,29 +490,29 @@ namespace HwCharge
       </Setter>
     </Style>
 
-    <Style x:Key='Win11ToggleSwitch' TargetType='CheckBox'>
+    <Style x:Key='Win11Switch' TargetType='CheckBox'>
       <Setter Property='Cursor' Value='Hand'/>
       <Setter Property='Foreground' Value='{DynamicResource TextPrimaryBrush}'/>
-      <Setter Property='FontSize' Value='12.5'/>
+      <Setter Property='FontSize' Value='12'/>
       <Setter Property='Template'>
         <Setter.Value>
           <ControlTemplate TargetType='CheckBox'>
             <Grid Background='Transparent'>
               <Grid.ColumnDefinitions>
-                <ColumnDefinition Width='Auto'/>
                 <ColumnDefinition Width='*'/>
+                <ColumnDefinition Width='Auto'/>
               </Grid.ColumnDefinitions>
-              <Border x:Name='track' Grid.Column='0' Width='38' Height='20' CornerRadius='10'
-                      Background='Transparent' BorderBrush='{DynamicResource ToggleOffBorder}' BorderThickness='1' VerticalAlignment='Center'>
-                <Ellipse x:Name='knob' Width='12' Height='12' Fill='{DynamicResource ToggleOffKnob}' HorizontalAlignment='Left' VerticalAlignment='Center' Margin='3,0,0,0'/>
+              <ContentPresenter Grid.Column='0' VerticalAlignment='Center'/>
+              <Border x:Name='track' Grid.Column='1' Width='36' Height='18' CornerRadius='9'
+                      Background='Transparent' BorderBrush='{DynamicResource ToggleOffBorder}' BorderThickness='1.1' VerticalAlignment='Center'>
+                <Ellipse x:Name='knob' Width='10.5' Height='10.5' Fill='{DynamicResource ToggleOffKnob}' HorizontalAlignment='Left' VerticalAlignment='Center' Margin='3,0,0,0'/>
               </Border>
-              <ContentPresenter Grid.Column='1' Margin='10,0,0,0' VerticalAlignment='Center'/>
             </Grid>
             <ControlTemplate.Triggers>
               <Trigger Property='IsChecked' Value='True'>
                 <Setter TargetName='track' Property='Background' Value='{DynamicResource AccentBrush}'/>
                 <Setter TargetName='track' Property='BorderBrush' Value='{DynamicResource AccentBrush}'/>
-                <Setter TargetName='knob' Property='Fill' Value='{DynamicResource AccentTextBrush}'/>
+                <Setter TargetName='knob' Property='Fill' Value='White'/>
                 <Setter TargetName='knob' Property='HorizontalAlignment' Value='Right'/>
                 <Setter TargetName='knob' Property='Margin' Value='0,0,3,0'/>
               </Trigger>
@@ -585,7 +523,7 @@ namespace HwCharge
     </Style>
 
     <Style x:Key='Win11Slider' TargetType='Slider'>
-      <Setter Property='Height' Value='24'/>
+      <Setter Property='Height' Value='22'/>
       <Setter Property='IsMoveToPointEnabled' Value='True'/>
       <Setter Property='IsSnapToTickEnabled' Value='True'/>
       <Setter Property='TickFrequency' Value='5'/>
@@ -609,18 +547,18 @@ namespace HwCharge
                   <RepeatButton Command='Slider.IncreaseLarge'>
                     <RepeatButton.Template>
                       <ControlTemplate TargetType='RepeatButton'>
-                        <Border Background='Transparent' Height='18'/>
+                        <Border Background='Transparent' Height='16'/>
                       </ControlTemplate>
                     </RepeatButton.Template>
                   </RepeatButton>
                 </Track.IncreaseRepeatButton>
                 <Track.Thumb>
-                  <Thumb Width='18' Height='18'>
+                  <Thumb Width='16' Height='16'>
                     <Thumb.Template>
                       <ControlTemplate TargetType='Thumb'>
                         <Grid>
-                          <Ellipse Width='18' Height='18' Fill='{DynamicResource ThumbOuterBrush}' Stroke='{DynamicResource ThumbBorderBrush}' StrokeThickness='1'/>
-                          <Ellipse Width='9' Height='9' Fill='{DynamicResource AccentBrush}'/>
+                          <Ellipse Width='16' Height='16' Fill='{DynamicResource ThumbOuterBrush}' Stroke='{DynamicResource ThumbBorderBrush}' StrokeThickness='1'/>
+                          <Ellipse Width='8' Height='8' Fill='{DynamicResource AccentBrush}'/>
                         </Grid>
                       </ControlTemplate>
                     </Thumb.Template>
@@ -635,8 +573,8 @@ namespace HwCharge
   </Border.Resources>
 
   <Grid x:Name='ViewHost'>
-    <!-- 顶部模式氛围光晕 + 2px 光带（随 省电/智能/高能 平滑变色） -->
-    <Border x:Name='ModeAmbientGlow' Height='54' VerticalAlignment='Top' IsHitTestVisible='False' Opacity='0.11'>
+    <!-- 顶部克制模式光晕与 1.5px 信号线 -->
+    <Border x:Name='ModeAmbientWash' Height='46' VerticalAlignment='Top' IsHitTestVisible='False' Opacity='0.09'>
       <Border.OpacityMask>
         <LinearGradientBrush StartPoint='0,0' EndPoint='0,1'>
           <GradientStop Color='#FFFFFFFF' Offset='0'/>
@@ -644,348 +582,421 @@ namespace HwCharge
         </LinearGradientBrush>
       </Border.OpacityMask>
     </Border>
-    <Border x:Name='ModeTopRibbon' Height='2' Margin='8,0,8,0' CornerRadius='0,0,1,1' VerticalAlignment='Top' IsHitTestVisible='False'/>
+    <Border x:Name='ModeTopRibbon' Height='1.5' Margin='20,0,20,0' CornerRadius='0,0,1,1' Opacity='0.88' VerticalAlignment='Top' IsHitTestVisible='False'/>
 
-    <!-- ==================== 主控制面板 ==================== -->
+    <!-- ==================== 一级+二级 主控与实时监测视图 ==================== -->
     <StackPanel x:Name='MainView'>
 
-      <!-- 一、顶部三档功耗模式滑块（省电 / 智能 35W / 高能 50W — 实体滑块丝滑动效） -->
-      <Border Margin='14,12,14,0' CornerRadius='6' Background='{DynamicResource WellBgBrush}' Padding='3'>
-        <Grid x:Name='PerfTrackGrid' Height='30'>
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width='*'/>
-            <ColumnDefinition Width='*'/>
-            <ColumnDefinition Width='*'/>
-          </Grid.ColumnDefinitions>
-          <!-- 滑动指示胶囊 -->
-          <Border x:Name='PerfSliderPill' Grid.Column='0' CornerRadius='4' BorderThickness='1' BorderBrush='{DynamicResource PillStrokeBrush}'>
-            <Border.RenderTransform>
-              <TranslateTransform x:Name='PerfSliderTx' X='0'/>
-            </Border.RenderTransform>
+      <!-- 舱一：算力、存储、网络与散热一体舱（策略滑块 + 4域主从选择 + 60s曲线 + 域详情条） -->
+      <Border Margin='12,12,12,8' CornerRadius='8' Background='{DynamicResource CabinBgBrush}' BorderBrush='{DynamicResource CabinStrokeBrush}' BorderThickness='1' Padding='10,9,10,9'>
+        <StackPanel>
+          <!-- 性能档位三段滑块 -->
+          <Border CornerRadius='6' Background='{DynamicResource WellBgBrush}' Padding='2.5'>
+            <Grid x:Name='PerfTrackGrid' Height='26'>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width='*'/>
+                <ColumnDefinition Width='*'/>
+                <ColumnDefinition Width='*'/>
+              </Grid.ColumnDefinitions>
+              <Border x:Name='PerfSliderPill' Grid.Column='0' CornerRadius='4.5' BorderThickness='1'>
+                <Border.RenderTransform>
+                  <TranslateTransform x:Name='PerfSliderTx' X='0'/>
+                </Border.RenderTransform>
+              </Border>
+              <Button x:Name='BtnModeEco' Grid.Column='0' Style='{StaticResource SlideSlotBtn}'>
+                <TextBlock x:Name='LblModeEco' Text='省电 2.4G' FontSize='11.5' Foreground='{DynamicResource TextMutedBrush}'/>
+              </Button>
+              <Button x:Name='BtnModeBal' Grid.Column='1' Style='{StaticResource SlideSlotBtn}'>
+                <TextBlock x:Name='LblModeBal' Text='平衡 35W' FontSize='11.5' Foreground='{DynamicResource TextMutedBrush}'/>
+              </Button>
+              <Button x:Name='BtnModeTurbo' Grid.Column='2' Style='{StaticResource SlideSlotBtn}'>
+                <TextBlock x:Name='LblModeTurbo' Text='高能 50W' FontSize='11.5' Foreground='{DynamicResource TextMutedBrush}'/>
+              </Button>
+            </Grid>
           </Border>
-          <Button x:Name='BtnModeEco' Grid.Column='0' Style='{StaticResource SlideSegmentBtn}'>
-            <TextBlock x:Name='LblModeEco' Text='省电' FontSize='12' Foreground='{DynamicResource TextMutedBrush}'/>
-          </Button>
-          <Button x:Name='BtnModeBal' Grid.Column='1' Style='{StaticResource SlideSegmentBtn}'>
-            <TextBlock x:Name='LblModeBal' Text='智能 35W' FontSize='12' Foreground='{DynamicResource TextMutedBrush}'/>
-          </Button>
-          <Button x:Name='BtnModeTurbo' Grid.Column='2' Style='{StaticResource SlideSegmentBtn}'>
-            <TextBlock x:Name='LblModeTurbo' Text='高能 50W' FontSize='12' Foreground='{DynamicResource TextMutedBrush}'/>
-          </Button>
-        </Grid>
+
+          <!-- 4 大硬件域主从卡片（既是总览，点击又切换下方曲线与详情，彻底消除重复罗列） -->
+          <UniformGrid Columns='4' Margin='0,8,0,7'>
+            <!-- 0: 处理器 -->
+            <Button x:Name='DomBtnCpu' Style='{StaticResource DomainCardBtn}' Margin='0,0,3,0'>
+              <Grid>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height='Auto'/>
+                  <RowDefinition Height='*'/>
+                  <RowDefinition Height='Auto'/>
+                </Grid.RowDefinitions>
+                <Grid Grid.Row='0'>
+                  <TextBlock Text='处理器' FontSize='9.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                  <TextBlock x:Name='DomCpuSub' Text='--G' FontSize='9.5' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' HorizontalAlignment='Right'/>
+                </Grid>
+                <TextBlock x:Name='DomCpuVal' Grid.Row='1' Text='--%' FontSize='13.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}' VerticalAlignment='Center'/>
+                <Border x:Name='DomTrkCpu' Grid.Row='2' Height='2' CornerRadius='1' Background='{DynamicResource TrackBgBrush}'>
+                  <Border x:Name='DomBarCpu' Height='2' CornerRadius='1' Width='0' HorizontalAlignment='Left' Background='{DynamicResource AccentBrush}'/>
+                </Border>
+              </Grid>
+            </Button>
+
+            <!-- 1: 散热 -->
+            <Button x:Name='DomBtnTherm' Style='{StaticResource DomainCardBtn}' Margin='1.5,0,1.5,0'>
+              <Grid>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height='Auto'/>
+                  <RowDefinition Height='*'/>
+                  <RowDefinition Height='Auto'/>
+                </Grid.RowDefinitions>
+                <Grid Grid.Row='0'>
+                  <TextBlock Text='散热' FontSize='9.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                  <TextBlock x:Name='DomThermSub' Text='RPM' FontSize='9.5' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' HorizontalAlignment='Right'/>
+                </Grid>
+                <TextBlock x:Name='DomThermVal' Grid.Row='1' Text='--°' FontSize='13.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}' VerticalAlignment='Center'/>
+                <Border Grid.Row='2' Height='2' CornerRadius='1' Background='{DynamicResource TrackBgBrush}'>
+                  <Border x:Name='DomBarTherm' Height='2' CornerRadius='1' Width='0' HorizontalAlignment='Left' Background='{DynamicResource EcoBrush}'/>
+                </Border>
+              </Grid>
+            </Button>
+
+            <!-- 2: 存储 -->
+            <Button x:Name='DomBtnStore' Style='{StaticResource DomainCardBtn}' Margin='1.5,0,1.5,0'>
+              <Grid>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height='Auto'/>
+                  <RowDefinition Height='*'/>
+                  <RowDefinition Height='Auto'/>
+                </Grid.RowDefinitions>
+                <Grid Grid.Row='0'>
+                  <TextBlock Text='存储' FontSize='9.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                  <TextBlock x:Name='DomStoreSub' Text='C:--' FontSize='9.5' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' HorizontalAlignment='Right'/>
+                </Grid>
+                <TextBlock x:Name='DomStoreVal' Grid.Row='1' Text='--%' FontSize='13.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}' VerticalAlignment='Center'/>
+                <Border Grid.Row='2' Height='2' CornerRadius='1' Background='{DynamicResource TrackBgBrush}'>
+                  <Border x:Name='DomBarStore' Height='2' CornerRadius='1' Width='0' HorizontalAlignment='Left' Background='{DynamicResource AccentBrush}'/>
+                </Border>
+              </Grid>
+            </Button>
+
+            <!-- 3: 网络 -->
+            <Button x:Name='DomBtnNet' Style='{StaticResource DomainCardBtn}' Margin='3,0,0,0'>
+              <Grid>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height='Auto'/>
+                  <RowDefinition Height='*'/>
+                  <RowDefinition Height='Auto'/>
+                </Grid.RowDefinitions>
+                <Grid Grid.Row='0'>
+                  <TextBlock Text='网络' FontSize='9.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                  <TextBlock x:Name='DomNetSub' Text='--' FontSize='9.5' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' HorizontalAlignment='Right'/>
+                </Grid>
+                <TextBlock x:Name='DomNetVal' Grid.Row='1' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/>
+                <Border Grid.Row='2' Height='2' CornerRadius='1' Background='{DynamicResource TrackBgBrush}'>
+                  <Border x:Name='DomBarNet' Height='2' CornerRadius='1' Width='0' HorizontalAlignment='Left' Background='{DynamicResource AccentBrush}'/>
+                </Border>
+              </Grid>
+            </Button>
+          </UniformGrid>
+
+          <!-- 60s 统一精密平滑曲线 -->
+          <Border CornerRadius='5' Background='{DynamicResource GraphBgBrush}' BorderBrush='{DynamicResource GraphStrokeBrush}' BorderThickness='1'>
+            <Grid Height='52'>
+              <Canvas x:Name='GraphCanvas' ClipToBounds='True'/>
+              <TextBlock x:Name='TxtGraphScale' Text='100%' FontSize='9' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' HorizontalAlignment='Left' VerticalAlignment='Top' Margin='6,3,0,0' IsHitTestVisible='False'/>
+              <TextBlock x:Name='TxtGraphPeak' Text='60s' FontSize='9' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' HorizontalAlignment='Right' VerticalAlignment='Top' Margin='0,3,6,0' IsHitTestVisible='False'/>
+            </Grid>
+          </Border>
+
+          <!-- 选中硬件域深度传感器数据行 -->
+          <TextBlock x:Name='TxtDomainDetail' Text='--' FontSize='10.5' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextSecondaryBrush}' Margin='2,6,2,0' TextTrimming='CharacterEllipsis'/>
+        </StackPanel>
       </Border>
 
-      <!-- 二、Win11 任务管理器四通道实时监测波形（CPU / 功耗 / 网络 / 温度） -->
-      <StackPanel Margin='14,10,14,0'>
-        <Grid Margin='0,0,0,6'>
-          <StackPanel Orientation='Horizontal' HorizontalAlignment='Left' VerticalAlignment='Center'>
-            <RadioButton x:Name='TabCpu' GroupName='GraphChan' Style='{StaticResource Win11UnderlineTab}' Content='CPU' IsChecked='True'/>
-            <RadioButton x:Name='TabPower' GroupName='GraphChan' Style='{StaticResource Win11UnderlineTab}' Content='功耗' Margin='1,0,0,0'/>
-            <RadioButton x:Name='TabNet' GroupName='GraphChan' Style='{StaticResource Win11UnderlineTab}' Content='网络' Margin='1,0,0,0'/>
-            <RadioButton x:Name='TabTemp' GroupName='GraphChan' Style='{StaticResource Win11UnderlineTab}' Content='温度' Margin='1,0,0,0'/>
-          </StackPanel>
-          <TextBlock x:Name='TxtGraphPrimary' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}' HorizontalAlignment='Right' VerticalAlignment='Center'/>
-        </Grid>
-
-        <Border CornerRadius='4' Background='{DynamicResource GraphBgBrush}' BorderBrush='{DynamicResource GraphBorderBrush}' BorderThickness='1'>
-          <Grid Height='54'>
-            <Canvas x:Name='GraphCanvas' ClipToBounds='True'/>
-            <TextBlock x:Name='TxtGraphAxisTop' Text='100%' FontSize='9.5' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' HorizontalAlignment='Left' VerticalAlignment='Top' Margin='6,3,0,0' IsHitTestVisible='False'/>
-            <TextBlock Text='60s' FontSize='9.5' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' HorizontalAlignment='Right' VerticalAlignment='Top' Margin='0,3,6,0' IsHitTestVisible='False'/>
-          </Grid>
-        </Border>
-
-        <!-- 三、3x2 全量硬件监测矩阵（CPU / 内存 / 磁盘 / 网络 / 温度 / 双风扇，丝滑动画进度条） -->
-        <UniformGrid Columns='3' Margin='0,10,0,0'>
-          <!-- CPU -->
-          <StackPanel Margin='0,0,8,8'>
-            <Grid>
-              <TextBlock Text='CPU' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-              <TextBlock x:Name='MCpuVal' Text='--%' FontSize='11.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}' HorizontalAlignment='Right'/>
-            </Grid>
-            <TextBlock x:Name='MCpuSub' Text='-- GHz' FontSize='10' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' Margin='0,1,0,3'/>
-            <Border x:Name='TCpu' Height='2.5' CornerRadius='1.25' Background='{DynamicResource TrackBgBrush}'>
-              <Border x:Name='BCpu' Height='2.5' CornerRadius='1.25' Width='0' HorizontalAlignment='Left' Background='{DynamicResource AccentBrush}'/>
-            </Border>
-          </StackPanel>
-
-          <!-- 内存 -->
-          <StackPanel Margin='4,0,4,8'>
-            <Grid>
-              <TextBlock Text='内存' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-              <TextBlock x:Name='MRamVal' Text='--%' FontSize='11.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}' HorizontalAlignment='Right'/>
-            </Grid>
-            <TextBlock x:Name='MRamSub' Text='-- / --G' FontSize='10' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' Margin='0,1,0,3'/>
-            <Border x:Name='TRam' Height='2.5' CornerRadius='1.25' Background='{DynamicResource TrackBgBrush}'>
-              <Border x:Name='BRam' Height='2.5' CornerRadius='1.25' Width='0' HorizontalAlignment='Left' Background='{DynamicResource AccentBrush}'/>
-            </Border>
-          </StackPanel>
-
-          <!-- 磁盘 -->
-          <StackPanel Margin='8,0,0,8'>
-            <Grid>
-              <TextBlock Text='磁盘' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-              <TextBlock x:Name='MDskVal' Text='--%' FontSize='11.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}' HorizontalAlignment='Right'/>
-            </Grid>
-            <TextBlock x:Name='MDskSub' Text='C: --G' FontSize='10' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' Margin='0,1,0,3'/>
-            <Border x:Name='TDsk' Height='2.5' CornerRadius='1.25' Background='{DynamicResource TrackBgBrush}'>
-              <Border x:Name='BDsk' Height='2.5' CornerRadius='1.25' Width='0' HorizontalAlignment='Left' Background='{DynamicResource AccentBrush}'/>
-            </Border>
-          </StackPanel>
-
-          <!-- 网络 -->
-          <StackPanel Margin='0,0,8,0'>
-            <Grid>
-              <TextBlock Text='网络' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-              <TextBlock x:Name='MNetVal' Text='--' FontSize='11.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}' HorizontalAlignment='Right'/>
-            </Grid>
-            <TextBlock x:Name='MNetSub' Text='↓0 ↑0' FontSize='10' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' Margin='0,1,0,3' TextTrimming='CharacterEllipsis'/>
-            <Border x:Name='TNet' Height='2.5' CornerRadius='1.25' Background='{DynamicResource TrackBgBrush}'>
-              <Border x:Name='BNet' Height='2.5' CornerRadius='1.25' Width='0' HorizontalAlignment='Left' Background='{DynamicResource AccentBrush}'/>
-            </Border>
-          </StackPanel>
-
-          <!-- 温度 -->
-          <StackPanel Margin='4,0,4,0'>
-            <Grid>
-              <TextBlock Text='温度' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-              <TextBlock x:Name='MTmpVal' Text='--°' FontSize='11.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}' HorizontalAlignment='Right'/>
-            </Grid>
-            <TextBlock x:Name='MTmpSub' Text='芯 --°' FontSize='10' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' Margin='0,1,0,3'/>
-            <Border x:Name='TTmp' Height='2.5' CornerRadius='1.25' Background='{DynamicResource TrackBgBrush}'>
-              <Border x:Name='BTmp' Height='2.5' CornerRadius='1.25' Width='0' HorizontalAlignment='Left' Background='{DynamicResource EcoBrush}'/>
-            </Border>
-          </StackPanel>
-
-          <!-- 双风扇 -->
-          <StackPanel Margin='8,0,0,0'>
-            <Grid>
-              <TextBlock Text='风扇' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-              <TextBlock x:Name='MFanVal' Text='--' FontSize='11.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}' HorizontalAlignment='Right'/>
-            </Grid>
-            <TextBlock x:Name='MFanSub' Text='RPM' FontSize='10' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' Margin='0,1,0,2.5'/>
-            <StackPanel>
-              <Border x:Name='TFan0' Height='1.8' CornerRadius='0.9' Background='{DynamicResource TrackBgBrush}' Margin='0,0,0,1.2'>
-                <Border x:Name='BFan0' Height='1.8' CornerRadius='0.9' Width='0' HorizontalAlignment='Left' Background='{DynamicResource AccentBrush}'/>
+      <!-- 舱二：供电物理链路与 EC 护电舱（供电端 → 负载端 | 电池净流 + 0-100% 护电窗 + 策略滑块） -->
+      <Border Margin='12,0,12,8' CornerRadius='8' Background='{DynamicResource CabinBgBrush}' BorderBrush='{DynamicResource CabinStrokeBrush}' BorderThickness='1' Padding='10,9,10,9'>
+        <StackPanel>
+          <Grid>
+            <StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
+              <TextBlock x:Name='TxtBatPct' Text='--%' FontSize='15' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}' VerticalAlignment='Center'/>
+              <Border x:Name='FlowBadgeBorder' CornerRadius='4' Background='{DynamicResource FlowNeutralBg}' Padding='6,1.5' Margin='7,0,0,0' VerticalAlignment='Center'>
+                <TextBlock x:Name='TxtFlowBadge' Text='直供 0.0W' FontSize='10.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextSecondaryBrush}'/>
               </Border>
-              <Border x:Name='TFan1' Height='1.8' CornerRadius='0.9' Background='{DynamicResource TrackBgBrush}'>
-                <Border x:Name='BFan1' Height='1.8' CornerRadius='0.9' Width='0' HorizontalAlignment='Left' Background='{DynamicResource AccentBrush}'/>
-              </Border>
+              <TextBlock x:Name='TxtPowerChain' Text='' FontSize='10.5' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' VerticalAlignment='Center' Margin='7,0,0,0'/>
             </StackPanel>
-          </StackPanel>
-        </UniformGrid>
-      </StackPanel>
+            <TextBlock x:Name='TxtEcBadge' Text='EC --' FontSize='10.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextSecondaryBrush}' HorizontalAlignment='Right' VerticalAlignment='Center'/>
+          </Grid>
 
-      <Border Height='1' Background='{DynamicResource DividerBrush}' Margin='14,10,14,10'/>
+          <Canvas x:Name='BatRailCanvas' Height='10' Margin='0,7,0,7' ClipToBounds='True'/>
 
-      <!-- 四、实时充/耗电功率流 + EC 电池护电（滑动胶囊） -->
-      <StackPanel Margin='14,0,14,0'>
-        <Grid>
-          <StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
-            <TextBlock x:Name='TxtBatIcon' FontFamily='{StaticResource IconFont}' Text='&#xEBA8;' FontSize='15' Foreground='{DynamicResource TextPrimaryBrush}' VerticalAlignment='Center' Margin='0,1,6,0'/>
-            <TextBlock x:Name='TxtBatPct' Text='--%' FontSize='13' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}' VerticalAlignment='Center'/>
-            <Border x:Name='FlowBadgeBorder' CornerRadius='4' Background='{DynamicResource FlowNeutralBg}' Padding='6,1.5' Margin='8,0,0,0' VerticalAlignment='Center'>
-              <TextBlock x:Name='TxtFlowBadge' Text='直供' FontSize='10.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextSecondaryBrush}'/>
-            </Border>
-            <TextBlock x:Name='TxtBatEta' Text='' FontSize='10.5' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' VerticalAlignment='Center' Margin='6,0,0,0'/>
-          </StackPanel>
-          <TextBlock x:Name='TxtEcRange' Text='EC --' FontSize='11' FontWeight='Medium' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextSecondaryBrush}' HorizontalAlignment='Right' VerticalAlignment='Center'/>
-        </Grid>
+          <Border CornerRadius='6' Background='{DynamicResource WellBgBrush}' Padding='2.5'>
+            <Grid x:Name='ChargeTrackGrid' Height='25'>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width='*'/>
+                <ColumnDefinition Width='*'/>
+                <ColumnDefinition Width='*'/>
+              </Grid.ColumnDefinitions>
+              <Border x:Name='ChargeSliderPill' Grid.Column='0' CornerRadius='4.5' Background='{DynamicResource ChargePillBgBrush}' BorderBrush='{DynamicResource ChargePillRimBrush}' BorderThickness='1'>
+                <Border.RenderTransform>
+                  <TranslateTransform x:Name='ChargeSliderTx' X='0'/>
+                </Border.RenderTransform>
+              </Border>
+              <Button x:Name='SegAdaptive' Grid.Column='0' Style='{StaticResource SlideSlotBtn}'>
+                <TextBlock x:Name='LblSegAdaptive' Text='智能 80+/70' FontSize='11' Foreground='{DynamicResource TextMutedBrush}'/>
+              </Button>
+              <Button x:Name='SegFull' Grid.Column='1' Style='{StaticResource SlideSlotBtn}'>
+                <TextBlock x:Name='LblSegFull' Text='满充 100%' FontSize='11' Foreground='{DynamicResource TextMutedBrush}'/>
+              </Button>
+              <Button x:Name='SegProtect' Grid.Column='2' Style='{StaticResource SlideSlotBtn}'>
+                <TextBlock x:Name='LblSegProtect' Text='护电 40–70' FontSize='11' Foreground='{DynamicResource TextMutedBrush}'/>
+              </Button>
+            </Grid>
+          </Border>
+        </StackPanel>
+      </Border>
 
-        <Canvas x:Name='BatRailCanvas' Height='10' Margin='0,7,0,7' ClipToBounds='True'/>
-
-        <Border CornerRadius='6' Background='{DynamicResource WellBgBrush}' Padding='2.5'>
-          <Grid x:Name='ChargeTrackGrid' Height='26'>
+      <!-- 二级快捷硬件矩阵（鼠标落点热区 · 3x2 克制磨砂玻璃 + 信号灯点，拒绝刺眼色块） -->
+      <UniformGrid Columns='3' Margin='9,0,9,7'>
+        <!-- 1. 麦克风 -->
+        <Button x:Name='TileMic' Style='{StaticResource ArchTileBtn}' Margin='3'>
+          <Grid>
             <Grid.ColumnDefinitions>
+              <ColumnDefinition Width='20'/>
               <ColumnDefinition Width='*'/>
-              <ColumnDefinition Width='*'/>
-              <ColumnDefinition Width='*'/>
+              <ColumnDefinition Width='Auto'/>
             </Grid.ColumnDefinitions>
-            <Border x:Name='ChargeSliderPill' Grid.Column='0' CornerRadius='4' Background='{DynamicResource PillBgBrush}' BorderBrush='{DynamicResource PillStrokeBrush}' BorderThickness='1'>
-              <Border.RenderTransform>
-                <TranslateTransform x:Name='ChargeSliderTx' X='0'/>
-              </Border.RenderTransform>
-            </Border>
-            <Button x:Name='SegAdaptive' Grid.Column='0' Style='{StaticResource SlideSegmentBtn}'>
-              <TextBlock x:Name='LblSegAdaptive' Text='智能' FontSize='11.5' Foreground='{DynamicResource TextMutedBrush}'/>
-            </Button>
-            <Button x:Name='SegFull' Grid.Column='1' Style='{StaticResource SlideSegmentBtn}'>
-              <TextBlock x:Name='LblSegFull' Text='满充' FontSize='11.5' Foreground='{DynamicResource TextMutedBrush}'/>
-            </Button>
-            <Button x:Name='SegProtect' Grid.Column='2' Style='{StaticResource SlideSegmentBtn}'>
-              <TextBlock x:Name='LblSegProtect' Text='护电' FontSize='11.5' Foreground='{DynamicResource TextMutedBrush}'/>
-            </Button>
+            <TextBlock x:Name='IcoMic' FontFamily='{StaticResource IconFont}' Text='&#xE720;' FontSize='13.5' Foreground='{DynamicResource IconOffBrush}' VerticalAlignment='Center'/>
+            <StackPanel Grid.Column='1' VerticalAlignment='Center'>
+              <TextBlock Text='麦克风' FontSize='11' FontWeight='Medium' Foreground='{DynamicResource TextPrimaryBrush}'/>
+              <TextBlock x:Name='SubMic' Text='开启' FontSize='9.5' Foreground='{DynamicResource TextMutedBrush}'/>
+            </StackPanel>
+            <Ellipse x:Name='LedMic' Grid.Column='2' Width='5' Height='5' Fill='{DynamicResource LedOffBrush}' VerticalAlignment='Center'/>
           </Grid>
-        </Border>
-      </StackPanel>
+        </Button>
 
-      <Border Height='1' Background='{DynamicResource DividerBrush}' Margin='14,10,14,10'/>
-
-      <!-- 五、人体工学落点：Win11 原生 3x2 快捷硬件控制（含 BIOS SLIV 键盘背光） -->
-      <UniformGrid Columns='3' Margin='10,0,10,6'>
-        <!-- 刷新率 -->
-        <StackPanel Margin='4,0,4,9'>
-          <ToggleButton x:Name='TileHz' Style='{StaticResource Win11QuickToggle}'>
-            <StackPanel Orientation='Horizontal' HorizontalAlignment='Center' VerticalAlignment='Center'>
-              <TextBlock FontFamily='{StaticResource IconFont}' Text='&#xE7F4;' FontSize='14' VerticalAlignment='Center' Margin='0,0,5,0'/>
-              <TextBlock x:Name='ValHz' Text='144Hz' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' VerticalAlignment='Center'/>
+        <!-- 2. 防休眠 -->
+        <Button x:Name='TileAwake' Style='{StaticResource ArchTileBtn}' Margin='3'>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width='20'/>
+              <ColumnDefinition Width='*'/>
+              <ColumnDefinition Width='Auto'/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name='IcoAwake' FontFamily='{StaticResource IconFont}' Text='&#xEC32;' FontSize='13.5' Foreground='{DynamicResource IconOffBrush}' VerticalAlignment='Center'/>
+            <StackPanel Grid.Column='1' VerticalAlignment='Center'>
+              <TextBlock Text='防休眠' FontSize='11' FontWeight='Medium' Foreground='{DynamicResource TextPrimaryBrush}'/>
+              <TextBlock x:Name='SubAwake' Text='关闭' FontSize='9.5' Foreground='{DynamicResource TextMutedBrush}'/>
             </StackPanel>
-          </ToggleButton>
-          <TextBlock Text='刷新率' FontSize='11' Foreground='{DynamicResource TextSecondaryBrush}' HorizontalAlignment='Center' Margin='0,3.5,0,0'/>
-        </StackPanel>
+            <Ellipse x:Name='LedAwake' Grid.Column='2' Width='5' Height='5' Fill='{DynamicResource LedOffBrush}' VerticalAlignment='Center'/>
+          </Grid>
+        </Button>
 
-        <!-- Fn 锁定 -->
-        <StackPanel Margin='4,0,4,9'>
-          <ToggleButton x:Name='TileFnLock' Style='{StaticResource Win11QuickToggle}'>
-            <StackPanel Orientation='Horizontal' HorizontalAlignment='Center' VerticalAlignment='Center'>
-              <TextBlock FontFamily='{StaticResource IconFont}' Text='&#xE765;' FontSize='14' VerticalAlignment='Center' Margin='0,0,5,0'/>
-              <TextBlock x:Name='ValFnLock' Text='F1–12' FontSize='12' FontWeight='SemiBold' VerticalAlignment='Center'/>
+        <!-- 3. 内屏刷新率 -->
+        <Button x:Name='TileHz' Style='{StaticResource ArchTileBtn}' Margin='3'>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width='20'/>
+              <ColumnDefinition Width='*'/>
+              <ColumnDefinition Width='Auto'/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name='IcoHz' FontFamily='{StaticResource IconFont}' Text='&#xE7F4;' FontSize='13.5' Foreground='{DynamicResource IconOffBrush}' VerticalAlignment='Center'/>
+            <StackPanel Grid.Column='1' VerticalAlignment='Center'>
+              <TextBlock Text='刷新率' FontSize='11' FontWeight='Medium' Foreground='{DynamicResource TextPrimaryBrush}'/>
+              <TextBlock x:Name='SubHz' Text='144 Hz' FontSize='9.5' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}'/>
             </StackPanel>
-          </ToggleButton>
-          <TextBlock Text='Fn 锁定' FontSize='11' Foreground='{DynamicResource TextSecondaryBrush}' HorizontalAlignment='Center' Margin='0,3.5,0,0'/>
-        </StackPanel>
+            <Ellipse x:Name='LedHz' Grid.Column='2' Width='5' Height='5' Fill='{DynamicResource LedOffBrush}' VerticalAlignment='Center'/>
+          </Grid>
+        </Button>
 
-        <!-- 键盘背光 (BIOS SLIV 02 07) -->
-        <StackPanel Margin='4,0,4,9'>
-          <Button x:Name='TileKbd' Style='{StaticResource Win11QuickCycle}'>
-            <Grid Width='100' Height='40'>
-              <StackPanel Orientation='Horizontal' HorizontalAlignment='Center' VerticalAlignment='Center' Margin='0,0,0,3'>
-                <TextBlock FontFamily='{StaticResource IconFont}' Text='&#xE706;' FontSize='13.5' VerticalAlignment='Center' Margin='0,0,5,0'/>
-                <TextBlock x:Name='ValKbd' Text='关' FontSize='12' FontWeight='SemiBold' VerticalAlignment='Center'/>
-              </StackPanel>
-              <StackPanel Orientation='Horizontal' HorizontalAlignment='Center' VerticalAlignment='Bottom' Margin='0,0,0,4'>
-                <Border x:Name='PipK1' Width='10' Height='2' CornerRadius='1' Background='{DynamicResource PipOffBrush}' Margin='1.5,0'/>
-                <Border x:Name='PipK2' Width='10' Height='2' CornerRadius='1' Background='{DynamicResource PipOffBrush}' Margin='1.5,0'/>
-              </StackPanel>
-            </Grid>
-          </Button>
-          <TextBlock Text='键盘背光' FontSize='11' Foreground='{DynamicResource TextSecondaryBrush}' HorizontalAlignment='Center' Margin='0,3.5,0,0'/>
-        </StackPanel>
-
-        <!-- 麦克风 -->
-        <StackPanel Margin='4,0,4,4'>
-          <ToggleButton x:Name='TileMic' Style='{StaticResource Win11QuickCriticalToggle}'>
-            <StackPanel Orientation='Horizontal' HorizontalAlignment='Center' VerticalAlignment='Center'>
-              <TextBlock x:Name='IcoMic' FontFamily='{StaticResource IconFont}' Text='&#xE720;' FontSize='14' VerticalAlignment='Center' Margin='0,0,5,0'/>
-              <TextBlock x:Name='ValMic' Text='开启' FontSize='12' FontWeight='SemiBold' VerticalAlignment='Center'/>
+        <!-- 4. Nahimic 音效 -->
+        <Button x:Name='TileAudio' Style='{StaticResource ArchTileBtn}' Margin='3'>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width='20'/>
+              <ColumnDefinition Width='*'/>
+              <ColumnDefinition Width='Auto'/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name='IcoAudio' FontFamily='{StaticResource IconFont}' Text='&#xE7F6;' FontSize='13.5' Foreground='{DynamicResource AccentBrush}' VerticalAlignment='Center'/>
+            <StackPanel Grid.Column='1' VerticalAlignment='Center'>
+              <TextBlock Text='Nahimic' FontSize='11' FontWeight='Medium' Foreground='{DynamicResource TextPrimaryBrush}'/>
+              <TextBlock x:Name='SubAudio' Text='智能' FontSize='9.5' Foreground='{DynamicResource TextMutedBrush}'/>
             </StackPanel>
-          </ToggleButton>
-          <TextBlock Text='麦克风' FontSize='11' Foreground='{DynamicResource TextSecondaryBrush}' HorizontalAlignment='Center' Margin='0,3.5,0,0'/>
-        </StackPanel>
-
-        <!-- 防休眠 -->
-        <StackPanel Margin='4,0,4,4'>
-          <ToggleButton x:Name='TileAwake' Style='{StaticResource Win11QuickToggle}'>
-            <StackPanel Orientation='Horizontal' HorizontalAlignment='Center' VerticalAlignment='Center'>
-              <TextBlock FontFamily='{StaticResource IconFont}' Text='&#xEC32;' FontSize='14' VerticalAlignment='Center' Margin='0,0,5,0'/>
-              <TextBlock x:Name='ValAwake' Text='关闭' FontSize='12' FontWeight='SemiBold' VerticalAlignment='Center'/>
+            <StackPanel Grid.Column='2' VerticalAlignment='Center'>
+              <Border x:Name='PipA1' Width='4' Height='2.5' CornerRadius='1' Background='{DynamicResource AccentBrush}' Margin='0,0.8'/>
+              <Border x:Name='PipA2' Width='4' Height='2.5' CornerRadius='1' Background='{DynamicResource LedOffBrush}' Margin='0,0.8'/>
+              <Border x:Name='PipA3' Width='4' Height='2.5' CornerRadius='1' Background='{DynamicResource LedOffBrush}' Margin='0,0.8'/>
+              <Border x:Name='PipA4' Width='4' Height='2.5' CornerRadius='1' Background='{DynamicResource LedOffBrush}' Margin='0,0.8'/>
             </StackPanel>
-          </ToggleButton>
-          <TextBlock Text='防休眠' FontSize='11' Foreground='{DynamicResource TextSecondaryBrush}' HorizontalAlignment='Center' Margin='0,3.5,0,0'/>
-        </StackPanel>
+          </Grid>
+        </Button>
 
-        <!-- Nahimic -->
-        <StackPanel Margin='4,0,4,4'>
-          <Button x:Name='TileAudio' Style='{StaticResource Win11QuickCycle}'>
-            <Grid Width='100' Height='40'>
-              <StackPanel Orientation='Horizontal' HorizontalAlignment='Center' VerticalAlignment='Center' Margin='0,0,0,3'>
-                <TextBlock FontFamily='{StaticResource IconFont}' Text='&#xE7F6;' FontSize='14' VerticalAlignment='Center' Margin='0,0,5,0'/>
-                <TextBlock x:Name='ValAudio' Text='智能' FontSize='12' FontWeight='SemiBold' VerticalAlignment='Center'/>
-              </StackPanel>
-              <StackPanel Orientation='Horizontal' HorizontalAlignment='Center' VerticalAlignment='Bottom' Margin='0,0,0,4'>
-                <Border x:Name='PipA1' Width='6' Height='2' CornerRadius='1' Background='{DynamicResource AccentBrush}' Margin='1.5,0'/>
-                <Border x:Name='PipA2' Width='6' Height='2' CornerRadius='1' Background='{DynamicResource PipOffBrush}' Margin='1.5,0'/>
-                <Border x:Name='PipA3' Width='6' Height='2' CornerRadius='1' Background='{DynamicResource PipOffBrush}' Margin='1.5,0'/>
-                <Border x:Name='PipA4' Width='6' Height='2' CornerRadius='1' Background='{DynamicResource PipOffBrush}' Margin='1.5,0'/>
-              </StackPanel>
-            </Grid>
-          </Button>
-          <TextBlock Text='Nahimic' FontSize='11' Foreground='{DynamicResource TextSecondaryBrush}' HorizontalAlignment='Center' Margin='0,3.5,0,0'/>
-        </StackPanel>
+        <!-- 5. 键盘背光 (BIOS SLIV) -->
+        <Button x:Name='TileKbd' Style='{StaticResource ArchTileBtn}' Margin='3'>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width='20'/>
+              <ColumnDefinition Width='*'/>
+              <ColumnDefinition Width='Auto'/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name='IcoKbd' FontFamily='{StaticResource IconFont}' Text='&#xE706;' FontSize='13.5' Foreground='{DynamicResource IconOffBrush}' VerticalAlignment='Center'/>
+            <StackPanel Grid.Column='1' VerticalAlignment='Center'>
+              <TextBlock Text='背光' FontSize='11' FontWeight='Medium' Foreground='{DynamicResource TextPrimaryBrush}'/>
+              <TextBlock x:Name='SubKbd' Text='关闭' FontSize='9.5' Foreground='{DynamicResource TextMutedBrush}'/>
+            </StackPanel>
+            <StackPanel Grid.Column='2' VerticalAlignment='Center'>
+              <Border x:Name='PipK2' Width='4' Height='4.5' CornerRadius='1' Background='{DynamicResource LedOffBrush}' Margin='0,1'/>
+              <Border x:Name='PipK1' Width='4' Height='4.5' CornerRadius='1' Background='{DynamicResource LedOffBrush}' Margin='0,1'/>
+            </StackPanel>
+          </Grid>
+        </Button>
+
+        <!-- 6. Fn 键锁 -->
+        <Button x:Name='TileFnLock' Style='{StaticResource ArchTileBtn}' Margin='3'>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width='20'/>
+              <ColumnDefinition Width='*'/>
+              <ColumnDefinition Width='Auto'/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name='IcoFnLock' FontFamily='{StaticResource IconFont}' Text='&#xE765;' FontSize='13.5' Foreground='{DynamicResource IconOffBrush}' VerticalAlignment='Center'/>
+            <StackPanel Grid.Column='1' VerticalAlignment='Center'>
+              <TextBlock Text='Fn 锁' FontSize='11' FontWeight='Medium' Foreground='{DynamicResource TextPrimaryBrush}'/>
+              <TextBlock x:Name='SubFnLock' Text='F1–F12' FontSize='9.5' Foreground='{DynamicResource TextMutedBrush}'/>
+            </StackPanel>
+            <Ellipse x:Name='LedFnLock' Grid.Column='2' Width='5' Height='5' Fill='{DynamicResource LedOffBrush}' VerticalAlignment='Center'/>
+          </Grid>
+        </Button>
       </UniformGrid>
 
-      <!-- 六、底栏 -->
-      <Border BorderThickness='0,1,0,0' BorderBrush='{DynamicResource DividerBrush}' Background='{DynamicResource FooterTintBrush}' CornerRadius='0,0,7,7' Padding='14,5,8,5'>
+      <!-- 底栏：电芯寿命摘要 + 刷新 / 三级设置与传感器入口 -->
+      <Border BorderThickness='0,1,0,0' BorderBrush='{DynamicResource DividerBrush}' Background='{DynamicResource FooterTintBrush}' Padding='14,5,8,5'>
         <Grid>
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width='*'/>
             <ColumnDefinition Width='Auto'/>
           </Grid.ColumnDefinitions>
-          <TextBlock x:Name='TxtFooterSpec' Grid.Column='0' Text='HYM-WXX · BIOS 2.12' FontSize='11' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/>
+          <TextBlock x:Name='TxtFooterSpec' Grid.Column='0' Text='HYM-WXX · BIOS 2.12' FontSize='10.5' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/>
           <StackPanel Grid.Column='1' Orientation='Horizontal' VerticalAlignment='Center'>
-            <Button x:Name='BtnRefresh' Style='{StaticResource Win11GhostIconBtn}'>
-              <TextBlock FontFamily='{StaticResource IconFont}' Text='&#xE72C;' FontSize='12.5'/>
+            <Button x:Name='BtnRefresh' Style='{StaticResource GhostIconBtn}' ToolTip='刷新'>
+              <TextBlock FontFamily='{StaticResource IconFont}' Text='&#xE72C;' FontSize='12'/>
             </Button>
-            <Button x:Name='BtnOpenSettings' Style='{StaticResource Win11GhostIconBtn}'>
-              <TextBlock FontFamily='{StaticResource IconFont}' Text='&#xE713;' FontSize='13.5'/>
+            <Button x:Name='BtnOpenSettings' Style='{StaticResource GhostIconBtn}' ToolTip='设置与传感器档案'>
+              <TextBlock FontFamily='{StaticResource IconFont}' Text='&#xE713;' FontSize='13'/>
             </Button>
           </StackPanel>
         </Grid>
       </Border>
     </StackPanel>
 
-    <!-- ==================== 设置子页 ==================== -->
+    <!-- ==================== 三级：自动化设置与全主板 EC 传感器档案 ==================== -->
     <StackPanel x:Name='SettingsView' Visibility='Collapsed'>
-      <Grid Margin='8,10,14,8'>
+      <Grid Margin='8,8,12,6'>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width='Auto'/>
           <ColumnDefinition Width='*'/>
+          <ColumnDefinition Width='Auto'/>
         </Grid.ColumnDefinitions>
-        <Button x:Name='BtnBack' Grid.Column='0' Style='{StaticResource Win11GhostIconBtn}'>
-          <TextBlock FontFamily='{StaticResource IconFont}' Text='&#xE72B;' FontSize='13'/>
+        <Button x:Name='BtnBack' Grid.Column='0' Style='{StaticResource GhostIconBtn}'>
+          <TextBlock FontFamily='{StaticResource IconFont}' Text='&#xE72B;' FontSize='12.5'/>
         </Button>
-        <TextBlock Grid.Column='1' Text='设置' FontSize='14' FontWeight='SemiBold' Foreground='{DynamicResource TextPrimaryBrush}' VerticalAlignment='Center' Margin='6,0,0,0'/>
+        <TextBlock Grid.Column='1' Text='设置与硬件传感器' FontSize='13' FontWeight='SemiBold' Foreground='{DynamicResource TextPrimaryBrush}' VerticalAlignment='Center' Margin='6,0,0,0'/>
+        <TextBlock Grid.Column='2' Text='HYM-WXX · 2.12' FontSize='10.5' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' VerticalAlignment='Center'/>
       </Grid>
 
-      <Border Height='1' Background='{DynamicResource DividerBrush}'/>
+      <!-- 1. 自动化与外设参数 -->
+      <Border Margin='12,2,12,8' CornerRadius='8' Background='{DynamicResource CabinBgBrush}' BorderBrush='{DynamicResource CabinStrokeBrush}' BorderThickness='1' Padding='12,10'>
+        <StackPanel>
+          <CheckBox x:Name='ChkAutoStart' Style='{StaticResource Win11Switch}' Content='开机静默自启' Margin='0,0,0,10'/>
+          <CheckBox x:Name='ChkMeetingAuto' Style='{StaticResource Win11Switch}' Content='离电省电联动（72Hz · 平衡 · 降亮度）' Margin='0,0,0,8'/>
+          <Grid Margin='0,0,0,8'>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width='Auto'/>
+              <ColumnDefinition Width='*'/>
+              <ColumnDefinition Width='36'/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column='0' Text='离电亮度' FontSize='11.5' Foreground='{DynamicResource TextMutedBrush}' VerticalAlignment='Center' Margin='0,0,10,0'/>
+            <Slider x:Name='MeetTargetSlider' Grid.Column='1' Style='{StaticResource Win11Slider}' Minimum='25' Maximum='75' Value='50'/>
+            <TextBlock x:Name='TxtMeetTargetPct' Grid.Column='2' Text='50%' FontSize='11.5' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextSecondaryBrush}' VerticalAlignment='Center' HorizontalAlignment='Right'/>
+          </Grid>
+          <Grid>
+            <TextBlock Text='键盘背光自动熄灭' FontSize='11.5' Foreground='{DynamicResource TextMutedBrush}' VerticalAlignment='Center'/>
+            <StackPanel Orientation='Horizontal' HorizontalAlignment='Right'>
+              <Button x:Name='BtnKbdTimeout' Style='{StaticResource StdPillBtn}' Content='15s' Margin='0,0,6,0'/>
+              <Button x:Name='BtnNahimic' Style='{StaticResource StdPillBtn}' Content='Nahimic 面板'/>
+            </StackPanel>
+          </Grid>
+        </StackPanel>
+      </Border>
 
-      <StackPanel Margin='16,14,16,12'>
-        <CheckBox x:Name='ChkAutoStart' Style='{StaticResource Win11ToggleSwitch}' Content='开机自启' Margin='0,0,0,12'/>
-        <CheckBox x:Name='ChkMeetingAuto' Style='{StaticResource Win11ToggleSwitch}' Content='离电省电' Margin='0,0,0,10'/>
+      <!-- 2. EC 自定义限充区间 -->
+      <Border Margin='12,0,12,8' CornerRadius='8' Background='{DynamicResource CabinBgBrush}' BorderBrush='{DynamicResource CabinStrokeBrush}' BorderThickness='1' Padding='12,10'>
+        <StackPanel>
+          <Grid Margin='0,0,0,8'>
+            <TextBlock Text='EC 充电阈值区间' FontSize='12' FontWeight='SemiBold' Foreground='{DynamicResource TextPrimaryBrush}' VerticalAlignment='Center'/>
+            <Button x:Name='BtnApplyCustom' Style='{StaticResource PrimaryPillBtn}' Content='应用区间' Height='24' Padding='10,0' HorizontalAlignment='Right'/>
+          </Grid>
+          <UniformGrid Columns='2'>
+            <StackPanel Orientation='Horizontal' HorizontalAlignment='Left'>
+              <TextBlock Text='起充' FontSize='11' Foreground='{DynamicResource TextMutedBrush}' VerticalAlignment='Center' Margin='0,0,6,0'/>
+              <Button x:Name='BtnLowMinus' Style='{StaticResource StdPillBtn}' Content='−' Padding='8,0' Height='24'/>
+              <TextBlock x:Name='TxtCustomLower' Text='60%' FontSize='12' Typography.NumeralAlignment='Tabular' Width='36' TextAlignment='Center' VerticalAlignment='Center' Foreground='{DynamicResource TextPrimaryBrush}'/>
+              <Button x:Name='BtnLowPlus' Style='{StaticResource StdPillBtn}' Content='+' Padding='8,0' Height='24'/>
+            </StackPanel>
+            <StackPanel Orientation='Horizontal' HorizontalAlignment='Right'>
+              <TextBlock Text='停充' FontSize='11' Foreground='{DynamicResource TextMutedBrush}' VerticalAlignment='Center' Margin='0,0,6,0'/>
+              <Button x:Name='BtnUpMinus' Style='{StaticResource StdPillBtn}' Content='−' Padding='8,0' Height='24'/>
+              <TextBlock x:Name='TxtCustomUpper' Text='80%' FontSize='12' Typography.NumeralAlignment='Tabular' Width='38' TextAlignment='Center' VerticalAlignment='Center' Foreground='{DynamicResource TextPrimaryBrush}'/>
+              <Button x:Name='BtnUpPlus' Style='{StaticResource StdPillBtn}' Content='+' Padding='8,0' Height='24'/>
+            </StackPanel>
+          </UniformGrid>
+          <TextBlock x:Name='TxtScheduleRule' Text='智能时段：工作日 07:30–18:00 78–85% · 其余 40–70%' FontSize='10.5' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' Margin='0,7,0,0'/>
+        </StackPanel>
+      </Border>
+
+      <!-- 3. 主板 BIOS 2.12 EC 全传感器实时矩阵 -->
+      <Border Margin='12,0,12,8' CornerRadius='8' Background='{DynamicResource CabinBgBrush}' BorderBrush='{DynamicResource CabinStrokeBrush}' BorderThickness='1' Padding='12,9'>
+        <StackPanel>
+          <TextBlock Text='主板 EC 传感器实时读数' FontSize='11.5' FontWeight='SemiBold' Foreground='{DynamicResource TextPrimaryBrush}' Margin='0,0,0,7'/>
+          <UniformGrid Columns='3'>
+            <StackPanel Margin='0,0,4,6'>
+              <TextBlock Text='CPU (TP00)' FontSize='9.5' Foreground='{DynamicResource TextMutedBrush}'/>
+              <TextBlock x:Name='InsCpuT' Text='--' FontSize='11.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+            </StackPanel>
+            <StackPanel Margin='2,0,2,6'>
+              <TextBlock Text='核显 (TP01)' FontSize='9.5' Foreground='{DynamicResource TextMutedBrush}'/>
+              <TextBlock x:Name='InsGpuT' Text='--' FontSize='11.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+            </StackPanel>
+            <StackPanel Margin='4,0,0,6'>
+              <TextBlock Text='供电 (TP04)' FontSize='9.5' Foreground='{DynamicResource TextMutedBrush}'/>
+              <TextBlock x:Name='InsSocT' Text='--' FontSize='11.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+            </StackPanel>
+            <StackPanel Margin='0,0,4,6'>
+              <TextBlock Text='内存 (TP05)' FontSize='9.5' Foreground='{DynamicResource TextMutedBrush}'/>
+              <TextBlock x:Name='InsMemT' Text='--' FontSize='11.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+            </StackPanel>
+            <StackPanel Margin='2,0,2,6'>
+              <TextBlock Text='充电IC (TP03)' FontSize='9.5' Foreground='{DynamicResource TextMutedBrush}'/>
+              <TextBlock x:Name='InsChgT' Text='--' FontSize='11.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+            </StackPanel>
+            <StackPanel Margin='4,0,0,6'>
+              <TextBlock Text='掌托 / 电芯' FontSize='9.5' Foreground='{DynamicResource TextMutedBrush}'/>
+              <TextBlock x:Name='InsPalmT' Text='--' FontSize='11.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+            </StackPanel>
+            <StackPanel Margin='0,0,4,0'>
+              <TextBlock Text='双风扇 (GFNS)' FontSize='9.5' Foreground='{DynamicResource TextMutedBrush}'/>
+              <TextBlock x:Name='InsFans' Text='--' FontSize='11' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+            </StackPanel>
+            <StackPanel Margin='2,0,2,0'>
+              <TextBlock Text='电芯电气 (GCVA)' FontSize='9.5' Foreground='{DynamicResource TextMutedBrush}'/>
+              <TextBlock x:Name='InsBatElec' Text='--' FontSize='11' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+            </StackPanel>
+            <StackPanel Margin='4,0,0,0'>
+              <TextBlock Text='功耗墙 / PD' FontSize='9.5' Foreground='{DynamicResource TextMutedBrush}'/>
+              <TextBlock x:Name='InsPowerWall' Text='--' FontSize='11' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+            </StackPanel>
+          </UniformGrid>
+        </StackPanel>
+      </Border>
+
+      <Border BorderThickness='0,1,0,0' BorderBrush='{DynamicResource DividerBrush}' Background='{DynamicResource FooterTintBrush}' Padding='14,6'>
         <Grid>
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width='Auto'/>
-            <ColumnDefinition Width='*'/>
-            <ColumnDefinition Width='36'/>
-          </Grid.ColumnDefinitions>
-          <TextBlock Grid.Column='0' Text='离电亮度' FontSize='12' Foreground='{DynamicResource TextSecondaryBrush}' VerticalAlignment='Center' Margin='0,0,10,0'/>
-          <Slider x:Name='MeetTargetSlider' Grid.Column='1' Style='{StaticResource Win11Slider}' Minimum='25' Maximum='75' Value='50'/>
-          <TextBlock x:Name='TxtMeetTargetPct' Grid.Column='2' Text='50%' FontSize='12' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextSecondaryBrush}' VerticalAlignment='Center' HorizontalAlignment='Right'/>
-        </Grid>
-      </StackPanel>
-
-      <Border Height='1' Background='{DynamicResource DividerBrush}' Margin='16,0,16,12'/>
-
-      <StackPanel Margin='16,0,16,12'>
-        <Grid Margin='0,0,0,10'>
-          <TextBlock Text='EC 区间' FontSize='12.5' FontWeight='SemiBold' Foreground='{DynamicResource TextPrimaryBrush}' VerticalAlignment='Center'/>
-          <Button x:Name='BtnApplyCustom' Style='{StaticResource Win11AccentBtn}' Content='应用' Height='26' Padding='12,0' HorizontalAlignment='Right'/>
-        </Grid>
-        <UniformGrid Columns='2'>
-          <StackPanel Orientation='Horizontal' HorizontalAlignment='Left'>
-            <TextBlock Text='下限' FontSize='11.5' Foreground='{DynamicResource TextMutedBrush}' VerticalAlignment='Center' Margin='0,0,6,0'/>
-            <Button x:Name='BtnLowMinus' Style='{StaticResource Win11StdBtn}' Content='−' Padding='8,0' Height='26'/>
-            <TextBlock x:Name='TxtCustomLower' Text='60%' FontSize='12' Typography.NumeralAlignment='Tabular' Width='36' TextAlignment='Center' VerticalAlignment='Center' Foreground='{DynamicResource TextPrimaryBrush}'/>
-            <Button x:Name='BtnLowPlus' Style='{StaticResource Win11StdBtn}' Content='+' Padding='8,0' Height='26'/>
-          </StackPanel>
-          <StackPanel Orientation='Horizontal' HorizontalAlignment='Right'>
-            <TextBlock Text='上限' FontSize='11.5' Foreground='{DynamicResource TextMutedBrush}' VerticalAlignment='Center' Margin='0,0,6,0'/>
-            <Button x:Name='BtnUpMinus' Style='{StaticResource Win11StdBtn}' Content='−' Padding='8,0' Height='26'/>
-            <TextBlock x:Name='TxtCustomUpper' Text='80%' FontSize='12' Typography.NumeralAlignment='Tabular' Width='38' TextAlignment='Center' VerticalAlignment='Center' Foreground='{DynamicResource TextPrimaryBrush}'/>
-            <Button x:Name='BtnUpPlus' Style='{StaticResource Win11StdBtn}' Content='+' Padding='8,0' Height='26'/>
-          </StackPanel>
-        </UniformGrid>
-        <TextBlock x:Name='TxtSettingsStatus' Text='07:30–18:00  78–85% · 其余 40–70%'
-                   FontSize='11' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextMutedBrush}' Margin='0,10,0,0'/>
-      </StackPanel>
-
-      <Border BorderThickness='0,1,0,0' BorderBrush='{DynamicResource DividerBrush}' Background='{DynamicResource FooterTintBrush}' CornerRadius='0,0,7,7' Padding='14,8'>
-        <Grid>
-          <StackPanel Orientation='Horizontal' HorizontalAlignment='Left'>
-            <Button x:Name='BtnKbdTimeout' Style='{StaticResource Win11StdBtn}' Content='背光超时 15s' Margin='0,0,6,0'/>
-            <Button x:Name='BtnNahimic' Style='{StaticResource Win11StdBtn}' Content='Nahimic'/>
-          </StackPanel>
-          <Button x:Name='BtnExit' Style='{StaticResource Win11DangerBtn}' Content='退出' HorizontalAlignment='Right'/>
+          <TextBlock Text='MagicHub · Native Win32 / ACPI-WMI' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}' VerticalAlignment='Center'/>
+          <Button x:Name='BtnExit' Style='{StaticResource DangerPillBtn}' Content='退出程序' HorizontalAlignment='Right'/>
         </Grid>
       </Border>
     </StackPanel>
@@ -999,68 +1010,59 @@ namespace HwCharge
             _mainView        = (FrameworkElement)_rootBorder.FindName("MainView");
             _settingsView    = (FrameworkElement)_rootBorder.FindName("SettingsView");
             _modeTopRibbon   = (Border)_rootBorder.FindName("ModeTopRibbon");
-            _modeAmbientGlow = (Border)_rootBorder.FindName("ModeAmbientGlow");
+            _modeAmbientWash = (Border)_rootBorder.FindName("ModeAmbientWash");
 
-            Color initAcc = (Color)Resources["AccentColor"];
-            _modeRibbonBrush = new SolidColorBrush(initAcc);
-            _modeGlowBrush   = new SolidColorBrush(initAcc);
-            _perfPillBrush   = new SolidColorBrush(initAcc);
+            Color initCol = (Color)Resources["AccentColor"];
+            _modeRibbonBrush     = new SolidColorBrush(initCol);
+            _modeWashBrush       = new SolidColorBrush(initCol);
+            _perfPillBrush       = new SolidColorBrush(Color.FromArgb(40, initCol.R, initCol.G, initCol.B));
+            _perfPillBorderBrush = new SolidColorBrush(Color.FromArgb(95, initCol.R, initCol.G, initCol.B));
             _modeTopRibbon.Background   = _modeRibbonBrush;
-            _modeAmbientGlow.Background = _modeGlowBrush;
+            _modeAmbientWash.Background = _modeWashBrush;
 
             _perfTrackGrid  = (Grid)_rootBorder.FindName("PerfTrackGrid");
             _perfSliderPill = (Border)_rootBorder.FindName("PerfSliderPill");
             _perfSliderTx   = (TranslateTransform)_rootBorder.FindName("PerfSliderTx");
-            _perfSliderPill.Background = _perfPillBrush;
-            _btnModeEco     = (Button)_rootBorder.FindName("BtnModeEco");
-            _btnModeBal     = (Button)_rootBorder.FindName("BtnModeBal");
-            _btnModeTurbo   = (Button)_rootBorder.FindName("BtnModeTurbo");
-            _lblModeEco     = (TextBlock)_rootBorder.FindName("LblModeEco");
-            _lblModeBal     = (TextBlock)_rootBorder.FindName("LblModeBal");
-            _lblModeTurbo   = (TextBlock)_rootBorder.FindName("LblModeTurbo");
+            _perfSliderPill.Background  = _perfPillBrush;
+            _perfSliderPill.BorderBrush = _perfPillBorderBrush;
 
-            _tabCpu          = (RadioButton)_rootBorder.FindName("TabCpu");
-            _tabPower        = (RadioButton)_rootBorder.FindName("TabPower");
-            _tabNet          = (RadioButton)_rootBorder.FindName("TabNet");
-            _tabTemp         = (RadioButton)_rootBorder.FindName("TabTemp");
-            _txtGraphPrimary = (TextBlock)_rootBorder.FindName("TxtGraphPrimary");
-            _txtGraphAxisTop = (TextBlock)_rootBorder.FindName("TxtGraphAxisTop");
+            _btnModeEco   = (Button)_rootBorder.FindName("BtnModeEco");
+            _btnModeBal   = (Button)_rootBorder.FindName("BtnModeBal");
+            _btnModeTurbo = (Button)_rootBorder.FindName("BtnModeTurbo");
+            _lblModeEco   = (TextBlock)_rootBorder.FindName("LblModeEco");
+            _lblModeBal   = (TextBlock)_rootBorder.FindName("LblModeBal");
+            _lblModeTurbo = (TextBlock)_rootBorder.FindName("LblModeTurbo");
+
+            _domBtnCpu   = (Button)_rootBorder.FindName("DomBtnCpu");
+            _domBtnTherm = (Button)_rootBorder.FindName("DomBtnTherm");
+            _domBtnStore = (Button)_rootBorder.FindName("DomBtnStore");
+            _domBtnNet   = (Button)_rootBorder.FindName("DomBtnNet");
+
+            _domCpuVal   = (TextBlock)_rootBorder.FindName("DomCpuVal");
+            _domCpuSub   = (TextBlock)_rootBorder.FindName("DomCpuSub");
+            _domThermVal = (TextBlock)_rootBorder.FindName("DomThermVal");
+            _domThermSub = (TextBlock)_rootBorder.FindName("DomThermSub");
+            _domStoreVal = (TextBlock)_rootBorder.FindName("DomStoreVal");
+            _domStoreSub = (TextBlock)_rootBorder.FindName("DomStoreSub");
+            _domNetVal   = (TextBlock)_rootBorder.FindName("DomNetVal");
+            _domNetSub   = (TextBlock)_rootBorder.FindName("DomNetSub");
+
+            _domTrkCpu   = (Border)_rootBorder.FindName("DomTrkCpu");
+            _domBarCpu   = (Border)_rootBorder.FindName("DomBarCpu");
+            _domBarTherm = (Border)_rootBorder.FindName("DomBarTherm");
+            _domBarStore = (Border)_rootBorder.FindName("DomBarStore");
+            _domBarNet   = (Border)_rootBorder.FindName("DomBarNet");
+
             _graphCanvas     = (Canvas)_rootBorder.FindName("GraphCanvas");
+            _txtGraphScale   = (TextBlock)_rootBorder.FindName("TxtGraphScale");
+            _txtGraphPeak    = (TextBlock)_rootBorder.FindName("TxtGraphPeak");
+            _txtDomainDetail = (TextBlock)_rootBorder.FindName("TxtDomainDetail");
 
-            _mCpuVal = (TextBlock)_rootBorder.FindName("MCpuVal");
-            _mCpuSub = (TextBlock)_rootBorder.FindName("MCpuSub");
-            _mRamVal = (TextBlock)_rootBorder.FindName("MRamVal");
-            _mRamSub = (TextBlock)_rootBorder.FindName("MRamSub");
-            _mDskVal = (TextBlock)_rootBorder.FindName("MDskVal");
-            _mDskSub = (TextBlock)_rootBorder.FindName("MDskSub");
-            _mNetVal = (TextBlock)_rootBorder.FindName("MNetVal");
-            _mNetSub = (TextBlock)_rootBorder.FindName("MNetSub");
-            _mTmpVal = (TextBlock)_rootBorder.FindName("MTmpVal");
-            _mTmpSub = (TextBlock)_rootBorder.FindName("MTmpSub");
-            _mFanVal = (TextBlock)_rootBorder.FindName("MFanVal");
-            _mFanSub = (TextBlock)_rootBorder.FindName("MFanSub");
-
-            _bCpu  = (Border)_rootBorder.FindName("BCpu");
-            _bRam  = (Border)_rootBorder.FindName("BRam");
-            _bDsk  = (Border)_rootBorder.FindName("BDsk");
-            _bNet  = (Border)_rootBorder.FindName("BNet");
-            _bTmp  = (Border)_rootBorder.FindName("BTmp");
-            _bFan0 = (Border)_rootBorder.FindName("BFan0");
-            _bFan1 = (Border)_rootBorder.FindName("BFan1");
-            _tCpu  = (Border)_rootBorder.FindName("TCpu");
-            _tRam  = (Border)_rootBorder.FindName("TRam");
-            _tDsk  = (Border)_rootBorder.FindName("TDsk");
-            _tNet  = (Border)_rootBorder.FindName("TNet");
-            _tTmp  = (Border)_rootBorder.FindName("TTmp");
-            _tFan0 = (Border)_rootBorder.FindName("TFan0");
-            _tFan1 = (Border)_rootBorder.FindName("TFan1");
-
-            _txtBatIcon      = (TextBlock)_rootBorder.FindName("TxtBatIcon");
             _txtBatPct       = (TextBlock)_rootBorder.FindName("TxtBatPct");
             _flowBadgeBorder = (Border)_rootBorder.FindName("FlowBadgeBorder");
             _txtFlowBadge    = (TextBlock)_rootBorder.FindName("TxtFlowBadge");
-            _txtBatEta       = (TextBlock)_rootBorder.FindName("TxtBatEta");
-            _txtEcRange      = (TextBlock)_rootBorder.FindName("TxtEcRange");
+            _txtPowerChain   = (TextBlock)_rootBorder.FindName("TxtPowerChain");
+            _txtEcBadge      = (TextBlock)_rootBorder.FindName("TxtEcBadge");
             _batRailCanvas   = (Canvas)_rootBorder.FindName("BatRailCanvas");
 
             _chargeTrackGrid  = (Grid)_rootBorder.FindName("ChargeTrackGrid");
@@ -1073,46 +1075,69 @@ namespace HwCharge
             _lblSegFull       = (TextBlock)_rootBorder.FindName("LblSegFull");
             _lblSegProtect    = (TextBlock)_rootBorder.FindName("LblSegProtect");
 
-            _tileHz     = (ToggleButton)_rootBorder.FindName("TileHz");
-            _valHz      = (TextBlock)_rootBorder.FindName("ValHz");
-            _tileFnLock = (ToggleButton)_rootBorder.FindName("TileFnLock");
-            _valFnLock  = (TextBlock)_rootBorder.FindName("ValFnLock");
-            _tileKbd    = (Button)_rootBorder.FindName("TileKbd");
-            _valKbd     = (TextBlock)_rootBorder.FindName("ValKbd");
-            _pipK1      = (Border)_rootBorder.FindName("PipK1");
-            _pipK2      = (Border)_rootBorder.FindName("PipK2");
-
-            _tileMic    = (ToggleButton)_rootBorder.FindName("TileMic");
+            _tileMic    = (Button)_rootBorder.FindName("TileMic");
             _icoMic     = (TextBlock)_rootBorder.FindName("IcoMic");
-            _valMic     = (TextBlock)_rootBorder.FindName("ValMic");
-            _tileAwake  = (ToggleButton)_rootBorder.FindName("TileAwake");
-            _valAwake   = (TextBlock)_rootBorder.FindName("ValAwake");
+            _subMic     = (TextBlock)_rootBorder.FindName("SubMic");
+            _ledMic     = (Ellipse)_rootBorder.FindName("LedMic");
+
+            _tileAwake  = (Button)_rootBorder.FindName("TileAwake");
+            _icoAwake   = (TextBlock)_rootBorder.FindName("IcoAwake");
+            _subAwake   = (TextBlock)_rootBorder.FindName("SubAwake");
+            _ledAwake   = (Ellipse)_rootBorder.FindName("LedAwake");
+
+            _tileHz     = (Button)_rootBorder.FindName("TileHz");
+            _icoHz      = (TextBlock)_rootBorder.FindName("IcoHz");
+            _subHz      = (TextBlock)_rootBorder.FindName("SubHz");
+            _ledHz      = (Ellipse)_rootBorder.FindName("LedHz");
+
             _tileAudio  = (Button)_rootBorder.FindName("TileAudio");
-            _valAudio   = (TextBlock)_rootBorder.FindName("ValAudio");
+            _icoAudio   = (TextBlock)_rootBorder.FindName("IcoAudio");
+            _subAudio   = (TextBlock)_rootBorder.FindName("SubAudio");
             _pipA1      = (Border)_rootBorder.FindName("PipA1");
             _pipA2      = (Border)_rootBorder.FindName("PipA2");
             _pipA3      = (Border)_rootBorder.FindName("PipA3");
             _pipA4      = (Border)_rootBorder.FindName("PipA4");
 
-            _txtFooterSpec     = (TextBlock)_rootBorder.FindName("TxtFooterSpec");
-            _chkAutoStart      = (CheckBox)_rootBorder.FindName("ChkAutoStart");
-            _chkMeetingAuto    = (CheckBox)_rootBorder.FindName("ChkMeetingAuto");
-            _btnKbdTimeout     = (Button)_rootBorder.FindName("BtnKbdTimeout");
-            _meetTargetSlider  = (Slider)_rootBorder.FindName("MeetTargetSlider");
-            _txtMeetTargetPct  = (TextBlock)_rootBorder.FindName("TxtMeetTargetPct");
-            _txtCustomLower    = (TextBlock)_rootBorder.FindName("TxtCustomLower");
-            _txtCustomUpper    = (TextBlock)_rootBorder.FindName("TxtCustomUpper");
-            _txtSettingsStatus = (TextBlock)_rootBorder.FindName("TxtSettingsStatus");
+            _tileKbd    = (Button)_rootBorder.FindName("TileKbd");
+            _icoKbd     = (TextBlock)_rootBorder.FindName("IcoKbd");
+            _subKbd     = (TextBlock)_rootBorder.FindName("SubKbd");
+            _pipK1      = (Border)_rootBorder.FindName("PipK1");
+            _pipK2      = (Border)_rootBorder.FindName("PipK2");
+
+            _tileFnLock = (Button)_rootBorder.FindName("TileFnLock");
+            _icoFnLock  = (TextBlock)_rootBorder.FindName("IcoFnLock");
+            _subFnLock  = (TextBlock)_rootBorder.FindName("SubFnLock");
+            _ledFnLock  = (Ellipse)_rootBorder.FindName("LedFnLock");
+
+            _txtFooterSpec    = (TextBlock)_rootBorder.FindName("TxtFooterSpec");
+            _chkAutoStart     = (CheckBox)_rootBorder.FindName("ChkAutoStart");
+            _chkMeetingAuto   = (CheckBox)_rootBorder.FindName("ChkMeetingAuto");
+            _btnKbdTimeout    = (Button)_rootBorder.FindName("BtnKbdTimeout");
+            _meetTargetSlider = (Slider)_rootBorder.FindName("MeetTargetSlider");
+            _txtMeetTargetPct = (TextBlock)_rootBorder.FindName("TxtMeetTargetPct");
+            _txtCustomLower   = (TextBlock)_rootBorder.FindName("TxtCustomLower");
+            _txtCustomUpper   = (TextBlock)_rootBorder.FindName("TxtCustomUpper");
+            _txtScheduleRule  = (TextBlock)_rootBorder.FindName("TxtScheduleRule");
+
+            _insCpuT      = (TextBlock)_rootBorder.FindName("InsCpuT");
+            _insGpuT      = (TextBlock)_rootBorder.FindName("InsGpuT");
+            _insSocT      = (TextBlock)_rootBorder.FindName("InsSocT");
+            _insMemT      = (TextBlock)_rootBorder.FindName("InsMemT");
+            _insChgT      = (TextBlock)_rootBorder.FindName("InsChgT");
+            _insPalmT     = (TextBlock)_rootBorder.FindName("InsPalmT");
+            _insFans      = (TextBlock)_rootBorder.FindName("InsFans");
+            _insBatElec   = (TextBlock)_rootBorder.FindName("InsBatElec");
+            _insPowerWall = (TextBlock)_rootBorder.FindName("InsPowerWall");
 
             _graphCanvas.SizeChanged     += delegate { RenderGraph(); };
             _batRailCanvas.SizeChanged   += delegate { RenderBatteryRail(); };
             _perfTrackGrid.SizeChanged   += delegate { UpdatePerfSliderVisual((int)_host.CurrentPerfTier, false); };
             _chargeTrackGrid.SizeChanged += delegate { UpdateChargeSliderVisual(GetChargeIndex(), false); };
 
-            _tabCpu.Checked   += delegate { _graphChannel = 0; RenderFromHostSnapshot(); };
-            _tabPower.Checked += delegate { _graphChannel = 1; RenderFromHostSnapshot(); };
-            _tabNet.Checked   += delegate { _graphChannel = 2; RenderFromHostSnapshot(); };
-            _tabTemp.Checked  += delegate { _graphChannel = 3; RenderFromHostSnapshot(); };
+            _domBtnCpu.Click   += delegate { _activeDomain = 0; RenderFromHostSnapshot(); };
+            _domBtnTherm.Click += delegate { _activeDomain = 1; RenderFromHostSnapshot(); };
+            _domBtnStore.Click += delegate { _activeDomain = 2; RenderFromHostSnapshot(); };
+            _domBtnNet.Click   += delegate { _activeDomain = 3; RenderFromHostSnapshot(); };
 
             _btnModeEco.Click   += delegate { _host.SetPerfTierAsync(PerfTier.QuietMeeting); };
             _btnModeBal.Click   += delegate { _host.SetPerfTierAsync(PerfTier.BalancedOffice); };
@@ -1128,12 +1153,12 @@ namespace HwCharge
             _segFull.Click     += delegate { if (SettingsStore.GetMode() != ChargeControlMode.FullOnce) _host.SwitchChargeModeAsync(ChargeControlMode.FullOnce); };
             _segProtect.Click  += delegate { if (SettingsStore.GetMode() != ChargeControlMode.Protect70) _host.SwitchChargeModeAsync(ChargeControlMode.Protect70); };
 
-            _tileHz.Click        += delegate { _ignoreDeactivateUntil = DateTime.UtcNow.AddMilliseconds(700); _host.ToggleRefreshRateAsync(); };
-            _tileFnLock.Click    += delegate { _host.ToggleFnLockAsync(); };
-            _tileKbd.Click       += delegate { _host.CycleKeyboardBacklightLevelAsync(); };
             _tileMic.Click       += delegate { _host.ToggleMicMuteAsync(); };
             _tileAwake.Click     += delegate { _host.ToggleKeepAwake(); };
+            _tileHz.Click        += delegate { _ignoreDeactivateUntil = DateTime.UtcNow.AddMilliseconds(700); _host.ToggleRefreshRateAsync(); };
             _tileAudio.Click     += delegate { _host.CycleAudioModeAsync(); };
+            _tileKbd.Click       += delegate { _host.CycleKeyboardBacklightLevelAsync(); };
+            _tileFnLock.Click    += delegate { _host.ToggleFnLockAsync(); };
             _btnKbdTimeout.Click += delegate { _host.CycleKeyboardTimeoutAsync(); };
 
             _chkMeetingAuto.Click += delegate { _host.SetMeetingAutoEnabledAsync(_chkMeetingAuto.IsChecked == true); };
@@ -1146,14 +1171,14 @@ namespace HwCharge
                     try
                     {
                         TaskSchedulerHelper.SetAutoStart(target, Forms.Application.ExecutablePath);
-                        Dispatcher.BeginInvoke((Action)delegate { _txtSettingsStatus.Text = target ? "已启用开机自启" : "已关闭开机自启"; });
+                        Dispatcher.BeginInvoke((Action)delegate { _txtScheduleRule.Text = target ? "已启用开机自启" : "已关闭开机自启"; });
                     }
                     catch (Exception ex)
                     {
                         Dispatcher.BeginInvoke((Action)delegate
                         {
                             _chkAutoStart.IsChecked = !target;
-                            _txtSettingsStatus.Text = ex.Message;
+                            _txtScheduleRule.Text = ex.Message;
                         });
                     }
                 });
@@ -1219,7 +1244,7 @@ namespace HwCharge
             double waBottom = screen.WorkingArea.Bottom / dpiScale;
 
             Measure(new Size(Width, double.PositiveInfinity));
-            double measuredH = DesiredSize.Height > 40 ? DesiredSize.Height : 540;
+            double measuredH = DesiredSize.Height > 40 ? DesiredSize.Height : 510;
 
             double margin = 12.0;
             _anchorRightDip  = waRight - margin;
@@ -1310,11 +1335,11 @@ namespace HwCharge
 
             if (IsVisible)
             {
-                TranslateTransform tt = new TranslateTransform(showSettings ? 12 : -12, 0);
+                TranslateTransform tt = new TranslateTransform(showSettings ? 10 : -10, 0);
                 target.RenderTransform = tt;
                 target.Opacity = 0;
                 CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-                tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(showSettings ? 12 : -12, 0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
+                tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(showSettings ? 10 : -10, 0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
                 target.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
             }
 
@@ -1371,37 +1396,36 @@ namespace HwCharge
 
         private void UpdatePerfSliderVisual(int perfIdx, bool animate)
         {
-            double trackW = (_perfTrackGrid.ActualWidth > 60) ? _perfTrackGrid.ActualWidth : 342.0;
-            double segW = trackW / 3.0;
-            double targetX = segW * perfIdx;
+            double trackW = (_perfTrackGrid.ActualWidth > 60) ? _perfTrackGrid.ActualWidth : 329.0;
+            double targetX = (trackW / 3.0) * perfIdx;
 
-            Color modeCol = GetModeColor(perfIdx);
-            Color pillCol = _isDarkTheme
-                ? Color.FromArgb(62, modeCol.R, modeCol.G, modeCol.B)
-                : Color.FromArgb(46, modeCol.R, modeCol.G, modeCol.B);
+            Color mc = GetModeColor(perfIdx);
+            Color pillFill = _isDarkTheme
+                ? Color.FromArgb(42, mc.R, mc.G, mc.B)
+                : Color.FromArgb(30, mc.R, mc.G, mc.B);
+            Color pillRim = Color.FromArgb(_isDarkTheme ? (byte)105 : (byte)85, mc.R, mc.G, mc.B);
 
             if (animate && IsVisible)
             {
                 CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-                _perfSliderTx.BeginAnimation(TranslateTransform.XProperty,
-                    new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
-                _modeRibbonBrush.BeginAnimation(SolidColorBrush.ColorProperty,
-                    new ColorAnimation(modeCol, TimeSpan.FromMilliseconds(260)));
-                _modeGlowBrush.BeginAnimation(SolidColorBrush.ColorProperty,
-                    new ColorAnimation(modeCol, TimeSpan.FromMilliseconds(260)));
-                _perfPillBrush.BeginAnimation(SolidColorBrush.ColorProperty,
-                    new ColorAnimation(pillCol, TimeSpan.FromMilliseconds(220)));
+                _perfSliderTx.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(190)) { EasingFunction = ease });
+                _modeRibbonBrush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(mc, TimeSpan.FromMilliseconds(240)));
+                _modeWashBrush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(mc, TimeSpan.FromMilliseconds(240)));
+                _perfPillBrush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(pillFill, TimeSpan.FromMilliseconds(200)));
+                _perfPillBorderBrush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(pillRim, TimeSpan.FromMilliseconds(200)));
             }
             else
             {
                 _perfSliderTx.BeginAnimation(TranslateTransform.XProperty, null);
                 _perfSliderTx.X = targetX;
                 _modeRibbonBrush.BeginAnimation(SolidColorBrush.ColorProperty, null);
-                _modeRibbonBrush.Color = modeCol;
-                _modeGlowBrush.BeginAnimation(SolidColorBrush.ColorProperty, null);
-                _modeGlowBrush.Color = modeCol;
+                _modeRibbonBrush.Color = mc;
+                _modeWashBrush.BeginAnimation(SolidColorBrush.ColorProperty, null);
+                _modeWashBrush.Color = mc;
                 _perfPillBrush.BeginAnimation(SolidColorBrush.ColorProperty, null);
-                _perfPillBrush.Color = pillCol;
+                _perfPillBrush.Color = pillFill;
+                _perfPillBorderBrush.BeginAnimation(SolidColorBrush.ColorProperty, null);
+                _perfPillBorderBrush.Color = pillRim;
             }
 
             Brush pri = (Brush)Resources["TextPrimaryBrush"];
@@ -1424,13 +1448,12 @@ namespace HwCharge
             else
             {
                 _chargeSliderPill.Visibility = Visibility.Visible;
-                double trackW = (_chargeTrackGrid.ActualWidth > 60) ? _chargeTrackGrid.ActualWidth : 342.0;
+                double trackW = (_chargeTrackGrid.ActualWidth > 60) ? _chargeTrackGrid.ActualWidth : 329.0;
                 double targetX = (trackW / 3.0) * idx;
                 if (animate && IsVisible)
                 {
                     CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-                    _chargeSliderTx.BeginAnimation(TranslateTransform.XProperty,
-                        new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(190)) { EasingFunction = ease });
+                    _chargeSliderTx.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(185)) { EasingFunction = ease });
                 }
                 else
                 {
@@ -1455,183 +1478,141 @@ namespace HwCharge
             BatteryPowerStatus p = _host.LastPower;
             DisplayTopologyInfo d = _host.LastDisplay;
 
-            Brush accent     = (Brush)Resources["AccentBrush"];
-            Brush accentTxt  = (Brush)Resources["AccentTextBrush"];
-            Brush accentDim  = (Brush)Resources["AccentTextDimBrush"];
-            Brush ctrlBg     = (Brush)Resources["ControlBgBrush"];
-            Brush ctrlStroke = (Brush)Resources["ControlStrokeBrush"];
-            Brush txtPri     = (Brush)Resources["TextPrimaryBrush"];
-            Brush pipOff     = (Brush)Resources["PipOffBrush"];
-            Brush eco        = (Brush)Resources["EcoBrush"];
-            Brush turbo      = (Brush)Resources["TurboBrush"];
-            Brush warn       = (Brush)Resources["WarnBrush"];
-            Brush crit       = (Brush)Resources["CriticalBrush"];
+            Brush accent   = (Brush)Resources["AccentBrush"];
+            Brush eco      = (Brush)Resources["EcoBrush"];
+            Brush turbo    = (Brush)Resources["TurboBrush"];
+            Brush warn     = (Brush)Resources["WarnBrush"];
+            Brush crit     = (Brush)Resources["CriticalBrush"];
+            Brush iconOff  = (Brush)Resources["IconOffBrush"];
+            Brush ledOff   = (Brush)Resources["LedOffBrush"];
 
-            // 1. 顶部三档模式切换（带状态差异与平滑动效）
+            // 1. 顶部三档功耗策略
             int pIdx = (int)_host.CurrentPerfTier;
-            _lblModeEco.Text   = "省电";
-            _lblModeBal.Text   = p.OnAc ? "智能 35W" : "智能";
-            _lblModeTurbo.Text = p.OnAc ? "高能 50W" : "释放 35W";
+            _lblModeEco.Text   = "省电 2.4G";
+            _lblModeBal.Text   = p.OnAc ? "平衡 35W" : "均衡 3.5G";
+            _lblModeTurbo.Text = p.OnAc ? "高能 50W" : "全速 35W";
             bool perfChanged = (_lastPerfIndex >= 0 && _lastPerfIndex != pIdx);
             _lastPerfIndex = pIdx;
             UpdatePerfSliderVisual(pIdx, perfChanged);
 
-            // 2. 四通道波形主读数
-            if (_graphChannel == 0)
-            {
-                _txtGraphPrimary.Text = (t.CpuFreqGhz > 0)
-                    ? string.Format("{0}% · {1:F2} GHz", t.CpuLoadPct, t.CpuFreqGhz)
-                    : (t.CpuLoadPct + "%");
-            }
-            else if (_graphChannel == 1)
-            {
-                if (!t.OnAc && t.SystemWatts > 0.2)
-                    _txtGraphPrimary.Text = (t.CpuPackageWatts > 0.1)
-                        ? string.Format("耗电 -{0:F1}W · CPU {1:F1}W", t.SystemWatts, t.CpuPackageWatts)
-                        : string.Format("耗电 -{0:F1}W", t.SystemWatts);
-                else if (t.OnAc && t.PowerWatts > 0.5)
-                    _txtGraphPrimary.Text = (t.CpuPackageWatts > 0.1)
-                        ? string.Format("充电 +{0:F1}W · CPU {1:F1}W", t.PowerWatts, t.CpuPackageWatts)
-                        : string.Format("充电 +{0:F1}W", t.PowerWatts);
-                else if (t.CpuPackageWatts > 0.1)
-                    _txtGraphPrimary.Text = (t.SystemWatts > 1.0)
-                        ? string.Format("CPU {0:F1}W · 整机 {1:F0}W", t.CpuPackageWatts, t.SystemWatts)
-                        : string.Format("CPU {0:F1}W · 直供", t.CpuPackageWatts);
-                else
-                    _txtGraphPrimary.Text = "STAPM " + t.StapmLimitW + "W";
-            }
-            else if (_graphChannel == 2)
-            {
-                _txtGraphPrimary.Text = t.NetConnected
-                    ? string.Format("↓{0}  ↑{1}", FormatSpeed(t.NetDownKBs), FormatSpeed(t.NetUpKBs))
-                    : "未连接";
-            }
-            else
-            {
-                int tc = (t.CpuTempC > 0) ? t.CpuTempC : t.BatteryTempC;
-                string fStr = (t.Fan0Rpm >= 0 || t.Fan1Rpm >= 0) ? string.Format(" · {0} RPM", (Math.Max(0, t.Fan0Rpm) + Math.Max(0, t.Fan1Rpm)) / 2) : "";
-                _txtGraphPrimary.Text = (tc > 0) ? (tc + "°C" + fStr) : "--°C";
-            }
+            // 2. 四大硬件域主从卡片与微进度条
+            SetDomainSelectionVisual(_domBtnCpu,   _activeDomain == 0);
+            SetDomainSelectionVisual(_domBtnTherm, _activeDomain == 1);
+            SetDomainSelectionVisual(_domBtnStore, _activeDomain == 2);
+            SetDomainSelectionVisual(_domBtnNet,   _activeDomain == 3);
 
-            RenderGraph();
+            double domBarW = (_domTrkCpu.ActualWidth > 16) ? _domTrkCpu.ActualWidth : 66.0;
 
-            // 3. 3x2 全量硬件监测矩阵（平滑宽度动画）
-            double colW = (_tCpu.ActualWidth > 20) ? _tCpu.ActualWidth : 106.0;
+            // Domain 0: 处理器
+            _domCpuVal.Text = t.CpuLoadPct + "%";
+            _domCpuSub.Text = (t.CpuFreqGhz > 0) ? (t.CpuFreqGhz.ToString("F1") + "G") : "--";
+            AnimateBar(_domBarCpu, domBarW, t.CpuLoadPct / 100.0, t.CpuLoadPct >= 85 ? turbo : accent);
 
-            _mCpuVal.Text = t.CpuLoadPct + "%";
-            _mCpuSub.Text = t.CpuFreqGhz > 0 ? (t.CpuFreqGhz.ToString("F2") + " GHz") : "--";
-            AnimateBar(_bCpu, colW, t.CpuLoadPct / 100.0, t.CpuLoadPct >= 85 ? turbo : accent);
-
-            _mRamVal.Text = t.RamLoadPct + "%";
-            _mRamSub.Text = t.RamTotalGb > 0 ? string.Format("{0:F1} / {1:F0}G", t.RamUsedGb, t.RamTotalGb) : "--";
-            AnimateBar(_bRam, colW, t.RamLoadPct / 100.0, t.RamLoadPct >= 85 ? warn : accent);
-
-            _mDskVal.Text = (t.DiskActivePct > 0) ? (t.DiskActivePct + "%") : (t.DiskCUsedPct + "%");
-            double rwSum = t.DiskReadMBs + t.DiskWriteMBs;
-            _mDskSub.Text = (rwSum >= 1.0)
-                ? string.Format("R{0:F0} W{1:F0} MB/s", t.DiskReadMBs, t.DiskWriteMBs)
-                : (t.DiskCFreeGb > 0 ? string.Format("C: 余 {0:F0}G", t.DiskCFreeGb) : "--");
-            double dskRatio = (rwSum >= 1.0) ? Math.Min(1.0, t.DiskActivePct / 100.0) : (t.DiskCUsedPct / 100.0);
-            AnimateBar(_bDsk, colW, dskRatio, t.DiskCUsedPct >= 90 ? warn : accent);
-
-            if (t.NetConnected)
-            {
-                string linkStr = (t.NetLinkMbps >= 1000)
-                    ? string.Format("{0:F1}G", t.NetLinkMbps / 1000.0)
-                    : (t.NetLinkMbps > 0 ? (t.NetLinkMbps + "M") : "");
-                _mNetVal.Text = string.IsNullOrEmpty(linkStr) ? t.NetKind : (t.NetKind + " " + linkStr);
-                _mNetSub.Text = string.Format("↓{0} ↑{1}", FormatSpeed(t.NetDownKBs), FormatSpeed(t.NetUpKBs));
-                double netTotalMB = (t.NetDownKBs + t.NetUpKBs) / 1024.0;
-                double netRatio = Math.Max(0.06, Math.Min(1.0, Math.Log10(1.0 + netTotalMB * 4.0) / 1.8));
-                AnimateBar(_bNet, colW, netRatio, accent);
-            }
-            else
-            {
-                _mNetVal.Text = "离线";
-                _mNetSub.Text = "--";
-                AnimateBar(_bNet, colW, 0, accent);
-            }
-
+            // Domain 1: 散热
             int mainT = (t.CpuTempC > 0) ? t.CpuTempC : t.BatteryTempC;
-            _mTmpVal.Text = (mainT > 0) ? (mainT + "°C") : "--";
-            _mTmpSub.Text = (t.BatteryTempC > 0) ? ("芯 " + t.BatteryTempC + "°") : "ACPI";
-            double tmpRatio = (mainT > 0) ? Math.Max(0.06, Math.Min(1.0, (mainT - 25.0) / 70.0)) : 0.0;
-            AnimateBar(_bTmp, colW, tmpRatio, mainT >= 80 ? crit : (mainT >= 68 ? turbo : eco));
-
+            _domThermVal.Text = (mainT > 0) ? (mainT + "°C") : "--°";
             if (t.Fan0Rpm >= 0 || t.Fan1Rpm >= 0)
             {
-                int f0 = Math.Max(0, t.Fan0Rpm);
-                int f1 = Math.Max(0, t.Fan1Rpm);
-                int avg = (f0 + f1) / 2;
-                _mFanVal.Text = (avg == 0) ? "0" : ((avg >= 1000) ? ((avg / 1000.0).ToString("F1") + "k") : avg.ToString());
-                _mFanSub.Text = (avg == 0) ? "停转"
-                    : ((f0 >= 1000 || f1 >= 1000) ? string.Format("{0:F1} / {1:F1}k", f0 / 1000.0, f1 / 1000.0) : string.Format("{0} / {1}", f0, f1));
-                AnimateBar(_bFan0, colW, f0 / 5500.0, f0 >= 4200 ? turbo : accent);
-                AnimateBar(_bFan1, colW, f1 / 5500.0, f1 >= 4200 ? turbo : accent);
+                int avgRpm = (Math.Max(0, t.Fan0Rpm) + Math.Max(0, t.Fan1Rpm)) / 2;
+                _domThermSub.Text = (avgRpm == 0) ? "停转" : ((avgRpm >= 1000) ? ((avgRpm / 1000.0).ToString("F1") + "k") : avgRpm.ToString());
             }
             else
             {
-                _mFanVal.Text = "--";
-                _mFanSub.Text = "RPM";
-                AnimateBar(_bFan0, colW, 0, accent);
-                AnimateBar(_bFan1, colW, 0, accent);
+                _domThermSub.Text = (t.BatteryTempC > 0) ? ("芯" + t.BatteryTempC + "°") : "ACPI";
+            }
+            double thRatio = (mainT > 0) ? Math.Max(0.06, Math.Min(1.0, (mainT - 25.0) / 70.0)) : 0.0;
+            AnimateBar(_domBarTherm, domBarW, thRatio, mainT >= 80 ? crit : (mainT >= 68 ? turbo : eco));
+
+            // Domain 2: 存储
+            _domStoreVal.Text = t.RamLoadPct + "%";
+            _domStoreSub.Text = (t.DiskCFreeGb > 0) ? ("余" + t.DiskCFreeGb.ToString("F0") + "G") : "--";
+            AnimateBar(_domBarStore, domBarW, t.RamLoadPct / 100.0, t.RamLoadPct >= 88 ? warn : accent);
+
+            // Domain 3: 网络
+            if (t.NetConnected)
+            {
+                _domNetVal.Text = "↓" + FormatSpeed(t.NetDownKBs);
+                _domNetSub.Text = (t.NetLinkMbps >= 1000)
+                    ? string.Format("{0:F1}G", t.NetLinkMbps / 1000.0)
+                    : (t.NetLinkMbps > 0 ? (t.NetLinkMbps + "M") : t.NetKind);
+                double netMB = (t.NetDownKBs + t.NetUpKBs) / 1024.0;
+                double netRatio = Math.Max(0.08, Math.Min(1.0, Math.Log10(1.0 + netMB * 4.0) / 1.8));
+                AnimateBar(_domBarNet, domBarW, netRatio, accent);
+            }
+            else
+            {
+                _domNetVal.Text = "离线";
+                _domNetSub.Text = "--";
+                AnimateBar(_domBarNet, domBarW, 0, accent);
             }
 
-            // 4. 实时充/耗电功率流 + EC 护电
+            // 统一波形 + 选中域深度传感器行
+            RenderGraph();
+            _txtDomainDetail.Text = BuildDomainDetailLine(t);
+
+            // 3. 供电物理链路（清晰区分 供电来源 / 整机或封装负载 / 电芯净流）
             int pct = p.Percent >= 0 ? p.Percent : t.BatteryPercent;
             _txtBatPct.Text = pct + "%";
-            _txtBatIcon.Text = GetBatteryGlyph(pct, p.IsCharging);
 
-            if (p.OnAc && t.PowerWatts > 0.3)
+            if (t.FlowKind == PowerFlowKind.AcCharging)
             {
                 _flowBadgeBorder.Background = (Brush)Resources["FlowChgBg"];
                 _txtFlowBadge.Foreground    = eco;
-                _txtFlowBadge.Text          = string.Format("充电 +{0:F1}W", t.PowerWatts);
-                _txtBatEta.Text             = !string.IsNullOrEmpty(t.EtaText) ? t.EtaText : (t.PdVolts > 1 ? string.Format("PD {0:F0}V", t.PdVolts) : "");
+                _txtFlowBadge.Text          = (t.PowerWatts > 0.2) ? string.Format("⚡ 充电 +{0:F1}W", t.PowerWatts) : "⚡ 充电中";
+
+                var parts = new List<string>();
+                if (!string.IsNullOrEmpty(t.EtaText)) parts.Add(t.EtaText);
+                if (t.AcInputWatts > 1.0) parts.Add("适配器 " + t.AcInputWatts.ToString("F0") + "W");
+                else if (t.PdVolts > 1.0) parts.Add("PD " + t.PdVolts.ToString("F0") + "V");
+                _txtPowerChain.Text = string.Join(" · ", parts.ToArray());
             }
-            else if (!p.OnAc && t.PowerWatts < -0.3)
+            else if (t.FlowKind == PowerFlowKind.DcDischarging)
             {
                 _flowBadgeBorder.Background = (Brush)Resources["FlowDisBg"];
                 _txtFlowBadge.Foreground    = turbo;
-                _txtFlowBadge.Text          = string.Format("耗电 -{0:F1}W", Math.Abs(t.PowerWatts));
-                _txtBatEta.Text             = !string.IsNullOrEmpty(t.EtaText) ? t.EtaText : "";
-            }
-            else if (p.OnAc)
-            {
-                _flowBadgeBorder.Background = (Brush)Resources["FlowNeutralBg"];
-                _txtFlowBadge.Foreground    = (Brush)Resources["TextSecondaryBrush"];
-                _txtFlowBadge.Text          = "直供 0.0W";
-                _txtBatEta.Text             = (t.PdVolts > 1.0) ? string.Format("PD {0:F0}V", t.PdVolts) : "";
+                double drawW = (t.SystemWatts > 0.2) ? t.SystemWatts : Math.Abs(t.PowerWatts);
+                _txtFlowBadge.Text = (drawW > 0.2) ? string.Format("耗电 −{0:F1}W", drawW) : "离电供电";
+
+                var parts = new List<string>();
+                if (!string.IsNullOrEmpty(t.EtaText)) parts.Add("续航 " + t.EtaText);
+                if (t.CpuPackageWatts > 0.1) parts.Add("CPU " + t.CpuPackageWatts.ToString("F1") + "W");
+                _txtPowerChain.Text = string.Join(" · ", parts.ToArray());
             }
             else
             {
+                // AcBypass: 插电已达护电区间，电芯 0 净流零磨损
                 _flowBadgeBorder.Background = (Brush)Resources["FlowNeutralBg"];
                 _txtFlowBadge.Foreground    = (Brush)Resources["TextSecondaryBrush"];
-                _txtFlowBadge.Text          = "离电";
-                _txtBatEta.Text             = !string.IsNullOrEmpty(t.EtaText) ? t.EtaText : "";
+                _txtFlowBadge.Text          = "停充直供";
+
+                var parts = new List<string>();
+                if (t.PdVolts > 1.0) parts.Add("PD " + t.PdVolts.ToString("F0") + "V");
+                if (t.SystemWatts > 1.5) parts.Add("整机 " + t.SystemWatts.ToString("F0") + "W");
+                else if (t.CpuPackageWatts > 0.1) parts.Add("CPU " + t.CpuPackageWatts.ToString("F1") + "W");
+                _txtPowerChain.Text = string.Join(" · ", parts.ToArray());
             }
 
             if (!string.IsNullOrEmpty(_host.EcErrorText))
             {
-                _txtEcRange.Text = "需管理员";
-                _txtEcRange.Foreground = warn;
+                _txtEcBadge.Text = "需管理员";
+                _txtEcBadge.Foreground = warn;
             }
             else if (!string.IsNullOrEmpty(_host.StandbyAuditNote))
             {
-                _txtEcRange.Text = _host.StandbyAuditNote;
-                _txtEcRange.Foreground = warn;
+                _txtEcBadge.Text = _host.StandbyAuditNote;
+                _txtEcBadge.Foreground = warn;
             }
             else if (_host.HasLimit)
             {
-                _txtEcRange.Text = (_host.LastLimit.Upper == 100 && _host.LastLimit.Lower == 0)
+                _txtEcBadge.Text = (_host.LastLimit.Upper == 100 && _host.LastLimit.Lower == 0)
                     ? "EC 100%"
                     : string.Format("EC {0}–{1}%", _host.LastLimit.Lower, _host.LastLimit.Upper);
-                _txtEcRange.Foreground = (Brush)Resources["TextSecondaryBrush"];
+                _txtEcBadge.Foreground = (Brush)Resources["TextSecondaryBrush"];
             }
             else
             {
-                _txtEcRange.Text = "EC --";
-                _txtEcRange.Foreground = (Brush)Resources["TextMutedBrush"];
+                _txtEcBadge.Text = "EC --";
+                _txtEcBadge.Foreground = (Brush)Resources["TextMutedBrush"];
             }
 
             RenderBatteryRail();
@@ -1645,7 +1626,7 @@ namespace HwCharge
             }
             else
             {
-                _lblSegFull.Text = "满充";
+                _lblSegFull.Text = "满充 100%";
             }
 
             int cIdx = GetChargeIndex();
@@ -1653,55 +1634,149 @@ namespace HwCharge
             _lastChargeIndex = cIdx;
             UpdateChargeSliderVisual(cIdx, chargeChanged);
 
-            // 5. 3x2 Win11 Quick Settings 快捷磁贴
-            _tileHz.IsChecked = (d.CurrentHz > d.MinHz && d.MaxHz > d.MinHz);
-            _valHz.Text = d.CurrentHz + "Hz";
-
-            _tileFnLock.IsChecked = _host.FnLockOn;
-            _valFnLock.Text = _host.FnLockOn ? "F1–12" : "媒体键";
-
-            int kLv = _host.KbdBacklightLevel;
-            bool kOn = (kLv > 0);
-            _valKbd.Text = (kLv == 0) ? "关" : (kLv == 1 ? "低" : "高");
-            _tileKbd.Background  = kOn ? accent : ctrlBg;
-            _tileKbd.BorderBrush = kOn ? Brushes.Transparent : ctrlStroke;
-            _tileKbd.Foreground  = kOn ? accentTxt : txtPri;
-            _pipK1.Background = (kLv >= 1) ? accentTxt : pipOff;
-            _pipK2.Background = (kLv >= 2) ? accentTxt : (kOn ? accentDim : pipOff);
-
-            _tileMic.IsChecked = _host.MicMuted;
+            // 4. 二级克制建筑感快捷矩阵
+            // 麦克风（唯一使用警示红玻璃的关键隐私开关）
             _icoMic.Text = _host.MicMuted ? "\uEC54" : "\uE720";
-            _valMic.Text = _host.MicMuted ? "已静音" : "开启";
+            _subMic.Text = _host.MicMuted ? "已静音" : "开启";
+            SetArchTileState(_tileMic, _icoMic, _ledMic, _host.MicMuted, true);
 
-            _tileAwake.IsChecked = _host.KeepAwakeOn;
-            _valAwake.Text = _host.KeepAwakeOn ? "常亮" : "关闭";
+            // 防休眠
+            _subAwake.Text = _host.KeepAwakeOn ? "常亮" : "关闭";
+            SetArchTileState(_tileAwake, _icoAwake, _ledAwake, _host.KeepAwakeOn, false);
 
+            // 刷新率
+            bool highHz = (d.CurrentHz > d.MinHz && d.MaxHz > d.MinHz);
+            _subHz.Text = d.CurrentHz + " Hz";
+            SetArchTileState(_tileHz, _icoHz, _ledHz, highHz, false);
+
+            // Nahimic
             NahimicAudioMode am = _host.AudioMode;
-            _valAudio.Text = TrayHost.FormatAudioMode(am);
-            bool audioActive = (am != NahimicAudioMode.Unavailable && am != NahimicAudioMode.PureOff);
-            _tileAudio.Background  = audioActive ? accent : ctrlBg;
-            _tileAudio.BorderBrush = audioActive ? Brushes.Transparent : ctrlStroke;
-            _tileAudio.Foreground  = audioActive ? accentTxt : txtPri;
-            Brush pipOnA  = audioActive ? accentTxt : accent;
-            Brush pipOffA = audioActive ? accentDim : pipOff;
+            _subAudio.Text = TrayHost.FormatAudioMode(am);
+            bool audioOn = (am != NahimicAudioMode.Unavailable && am != NahimicAudioMode.PureOff);
+            SetArchTileBorderOnly(_tileAudio, _icoAudio, audioOn);
             int aIdx = (am == NahimicAudioMode.Unavailable) ? 0 : ((int)am + 1);
-            _pipA1.Background = (aIdx == 1) ? pipOnA : pipOffA;
-            _pipA2.Background = (aIdx == 2) ? pipOnA : pipOffA;
-            _pipA3.Background = (aIdx == 3) ? pipOnA : pipOffA;
-            _pipA4.Background = (aIdx == 4) ? pipOnA : pipOffA;
+            _pipA1.Background = (aIdx == 1) ? accent : ledOff;
+            _pipA2.Background = (aIdx == 2) ? accent : ledOff;
+            _pipA3.Background = (aIdx == 3) ? accent : ledOff;
+            _pipA4.Background = (aIdx == 4) ? accent : ledOff;
 
-            int kSec = _host.KbdTimeoutSec;
-            _btnKbdTimeout.Content = "背光超时 " + ((kSec == 0) ? "常亮" : ((kSec >= 60 && kSec % 60 == 0) ? ((kSec / 60) + "m") : (kSec + "s")));
+            // 键盘背光 (BIOS SLIV)
+            int kLv = _host.KbdBacklightLevel;
+            _subKbd.Text = (kLv == 0) ? "关闭" : (kLv == 1 ? "低亮" : "高亮");
+            SetArchTileBorderOnly(_tileKbd, _icoKbd, kLv > 0);
+            _pipK1.Background = (kLv >= 1) ? accent : ledOff;
+            _pipK2.Background = (kLv >= 2) ? accent : ledOff;
 
+            // Fn 锁
+            _subFnLock.Text = _host.FnLockOn ? "F1–F12" : "媒体键";
+            SetArchTileState(_tileFnLock, _icoFnLock, _ledFnLock, _host.FnLockOn, false);
+
+            // 5. 底栏与三级 EC 传感器全矩阵
             if (t.FullCapMwh > 0 && t.DesignCapMwh > 0)
             {
-                _txtFooterSpec.Text = string.Format("{0:F1} / {1:F1} Wh · {2:F1}% · {3} 次",
-                    t.FullCapMwh / 1000.0, t.DesignCapMwh / 1000.0, t.HealthPercent, t.CycleCount);
+                string extraElec = (t.BatteryVolts > 5.0) ? string.Format(" · {0:F2}V", t.BatteryVolts) : "";
+                string extraTemp = (t.BatteryTempC > 0) ? string.Format(" · {0}°C", t.BatteryTempC) : "";
+                _txtFooterSpec.Text = string.Format("{0:F1}/{1:F1}Wh ({2:F1}%) · {3}次{4}{5}",
+                    t.FullCapMwh / 1000.0, t.DesignCapMwh / 1000.0, t.HealthPercent, t.CycleCount, extraElec, extraTemp);
             }
-            else if (t.FullCapMwh > 0)
+
+            int kSec = _host.KbdTimeoutSec;
+            _btnKbdTimeout.Content = (kSec == 0) ? "常亮" : ((kSec >= 60 && kSec % 60 == 0) ? ((kSec / 60) + "m") : (kSec + "s"));
+
+            // 三级全主板传感器读数填充
+            _insCpuT.Text  = FormatTemp(t.CpuTempC);
+            _insGpuT.Text  = FormatTemp(t.GpuTempC);
+            _insSocT.Text  = FormatTemp(t.SocTempC);
+            _insMemT.Text  = FormatTemp(t.MemTempC);
+            _insChgT.Text  = FormatTemp(t.ChargerTempC);
+            _insPalmT.Text = string.Format("{0} / {1}", FormatTemp(t.PalmTempC), FormatTemp(t.BatteryTempC));
+            _insFans.Text  = (t.Fan0Rpm >= 0 || t.Fan1Rpm >= 0)
+                ? string.Format("{0} / {1}", Math.Max(0, t.Fan0Rpm), Math.Max(0, t.Fan1Rpm))
+                : "需管理员";
+            _insBatElec.Text = (t.BatteryVolts > 5.0)
+                ? string.Format("{0:F2}V {1:+#;-#;0}mA", t.BatteryVolts, t.BatteryCurrentMa)
+                : ((t.FullCapMwh > 0) ? ((t.FullCapMwh / 1000.0).ToString("F1") + " Wh") : "--");
+            _insPowerWall.Text = (t.PdVolts > 1.0)
+                ? string.Format("STAPM {0}W · {1:F0}V", t.StapmLimitW, t.PdVolts)
+                : string.Format("STAPM {0}W", t.StapmLimitW);
+        }
+
+        private static string FormatTemp(int c)
+        {
+            return (c > 0) ? (c + " °C") : "--";
+        }
+
+        private string BuildDomainDetailLine(HardwareTelemetry t)
+        {
+            if (_activeDomain == 0)
             {
-                _txtFooterSpec.Text = string.Format("{0:F1} Wh · {1} 次", t.FullCapMwh / 1000.0, t.CycleCount);
+                string pkg = (t.CpuPackageWatts > 0.1) ? string.Format("CPU 封装 {0:F1} W", t.CpuPackageWatts) : "5800H";
+                string sys = (t.SystemWatts > 1.5) ? string.Format(" · 整机 {0:F1} W", t.SystemWatts) : "";
+                return string.Format("{0}{1} · STAPM 墙 {2} W · 主频 {3:F2} GHz", pkg, sys, t.StapmLimitW, t.CpuFreqGhz);
             }
+            if (_activeDomain == 1)
+            {
+                var zones = new List<string>();
+                if (t.CpuTempC > 0)     zones.Add("CPU " + t.CpuTempC + "°");
+                if (t.GpuTempC > 0)     zones.Add("核显 " + t.GpuTempC + "°");
+                if (t.SocTempC > 0)     zones.Add("供电 " + t.SocTempC + "°");
+                if (t.MemTempC > 0)     zones.Add("内存 " + t.MemTempC + "°");
+                if (t.PalmTempC > 0)    zones.Add("掌托 " + t.PalmTempC + "°");
+                if (t.BatteryTempC > 0) zones.Add("电芯 " + t.BatteryTempC + "°");
+                if (t.Fan0Rpm >= 0 || t.Fan1Rpm >= 0)
+                    zones.Add(string.Format("风扇 {0}/{1}", Math.Max(0, t.Fan0Rpm), Math.Max(0, t.Fan1Rpm)));
+                return (zones.Count > 0) ? string.Join(" · ", zones.ToArray()) : "ACPI 热区传感器就绪";
+            }
+            if (_activeDomain == 2)
+            {
+                return string.Format("内存 {0:F1}/{1:F1}G ({2}%) · 读 {3:F1} / 写 {4:F1} MB/s · C盘余 {5:F0}G",
+                    t.RamUsedGb, t.RamTotalGb, t.RamLoadPct, t.DiskReadMBs, t.DiskWriteMBs, t.DiskCFreeGb);
+            }
+            if (t.NetConnected)
+            {
+                string link = (t.NetLinkMbps > 0) ? (" (" + t.NetLinkMbps + " Mbps)") : "";
+                return string.Format("{0}{1} · 下行 ↓ {2}/s · 上行 ↑ {3}/s",
+                    t.NetKind, link, FormatSpeed(t.NetDownKBs), FormatSpeed(t.NetUpKBs));
+            }
+            return "物理网络未连接";
+        }
+
+        private void SetDomainSelectionVisual(Button btn, bool active)
+        {
+            btn.Background  = active ? (Brush)Resources["DomActiveBgBrush"]     : (Brush)Resources["DomIdleBgBrush"];
+            btn.BorderBrush = active ? (Brush)Resources["DomActiveStrokeBrush"] : (Brush)Resources["DomIdleStrokeBrush"];
+        }
+
+        private void SetArchTileState(Button tile, TextBlock icon, Ellipse led, bool isOn, bool isCritical)
+        {
+            if (isCritical && isOn)
+            {
+                tile.Background  = (Brush)Resources["TileCritBgBrush"];
+                tile.BorderBrush = (Brush)Resources["TileCritStrokeBrush"];
+                icon.Foreground  = (Brush)Resources["CriticalBrush"];
+                led.Fill         = (Brush)Resources["CriticalBrush"];
+            }
+            else if (isOn)
+            {
+                tile.Background  = (Brush)Resources["TileOnBgBrush"];
+                tile.BorderBrush = (Brush)Resources["TileOnStrokeBrush"];
+                icon.Foreground  = (Brush)Resources["AccentBrush"];
+                led.Fill         = (Brush)Resources["AccentBrush"];
+            }
+            else
+            {
+                tile.Background  = (Brush)Resources["TileIdleBgBrush"];
+                tile.BorderBrush = (Brush)Resources["TileIdleStrokeBrush"];
+                icon.Foreground  = (Brush)Resources["IconOffBrush"];
+                led.Fill         = (Brush)Resources["LedOffBrush"];
+            }
+        }
+
+        private void SetArchTileBorderOnly(Button tile, TextBlock icon, bool isOn)
+        {
+            tile.Background  = isOn ? (Brush)Resources["TileOnBgBrush"]     : (Brush)Resources["TileIdleBgBrush"];
+            tile.BorderBrush = isOn ? (Brush)Resources["TileOnStrokeBrush"] : (Brush)Resources["TileIdleStrokeBrush"];
+            icon.Foreground  = isOn ? (Brush)Resources["AccentBrush"]       : (Brush)Resources["IconOffBrush"];
         }
 
         private static string FormatSpeed(double kbs)
@@ -1722,7 +1797,7 @@ namespace HwCharge
             {
                 CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
                 fill.BeginAnimation(FrameworkElement.WidthProperty,
-                    new DoubleAnimation(targetW, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+                    new DoubleAnimation(targetW, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
             }
             else
             {
@@ -1736,8 +1811,8 @@ namespace HwCharge
             if (_graphCanvas == null) return;
             _graphCanvas.Children.Clear();
 
-            double w = (_graphCanvas.ActualWidth > 60) ? _graphCanvas.ActualWidth : 344.0;
-            double h = (_graphCanvas.ActualHeight > 20) ? _graphCanvas.ActualHeight : 54.0;
+            double w = (_graphCanvas.ActualWidth > 60) ? _graphCanvas.ActualWidth : 332.0;
+            double h = (_graphCanvas.ActualHeight > 20) ? _graphCanvas.ActualHeight : 52.0;
 
             Brush gridBrush = (Brush)Resources["GraphGridBrush"];
             for (int r = 1; r <= 2; r++)
@@ -1751,64 +1826,97 @@ namespace HwCharge
                 _graphCanvas.Children.Add(new Line { X1 = gx, Y1 = 0, X2 = gx, Y2 = h, Stroke = gridBrush, StrokeThickness = 1 });
             }
 
-            double[] cpuArr, pwrArr, netArr, tmpArr;
-            _host.CopyTelemetryHistory(out cpuArr, out pwrArr, out netArr, out tmpArr);
+            double[] cpuArr, pwrArr, dskArr, netArr, tmpArr;
+            _host.CopyTelemetryHistory(out cpuArr, out pwrArr, out dskArr, out netArr, out tmpArr);
 
             double[] series;
+            double[] secondary = null;
             double minV = 0.0, maxV = 100.0;
+            double secMax = 50.0;
             Color curveColor = GetModeColor((int)_host.CurrentPerfTier);
 
-            if (_graphChannel == 1)
+            if (_activeDomain == 0)
             {
-                series = pwrArr;
+                // 处理器域：主线 CPU 负载 %，叠加淡色副线 CPU 封装功耗 W（量纲分离但同框参照）
+                series = cpuArr;
+                secondary = pwrArr;
+                double pPeak = 0;
+                for (int i = 0; i < pwrArr.Length; i++) if (pwrArr[i] > pPeak) pPeak = pwrArr[i];
+                secMax = Math.Max(35.0, Math.Ceiling(pPeak / 10.0) * 10.0);
+                _txtGraphScale.Text = "CPU 100%";
+                _txtGraphPeak.Text  = (pwrArr.Length > 0) ? string.Format("功耗 {0:F1}W", pwrArr[pwrArr.Length - 1]) : "60s";
+            }
+            else if (_activeDomain == 1)
+            {
+                series = tmpArr;
+                minV = 25.0; maxV = 95.0;
+                _txtGraphScale.Text = "25–95 °C";
+                _txtGraphPeak.Text  = "60s";
+                int lastT = (tmpArr.Length > 0) ? (int)tmpArr[tmpArr.Length - 1] : 50;
+                curveColor = (lastT >= 72) ? (Color)Resources["TurboColor"] : (Color)Resources["EcoColor"];
+            }
+            else if (_activeDomain == 2)
+            {
+                series = dskArr;
                 double peak = 0;
                 for (int i = 0; i < series.Length; i++) if (series[i] > peak) peak = series[i];
-                maxV = Math.Max(15.0, Math.Ceiling((peak * 1.25) / 5.0) * 5.0);
-                _txtGraphAxisTop.Text = string.Format("{0:F0}W", maxV);
+                maxV = Math.Max(10.0, Math.Ceiling((peak * 1.25) / 10.0) * 10.0);
+                _txtGraphScale.Text = string.Format("磁盘 {0:F0} MB/s", maxV);
+                _txtGraphPeak.Text  = "60s";
+                curveColor = (Color)Resources["AccentColor"];
             }
-            else if (_graphChannel == 2)
+            else
             {
                 series = netArr;
                 double peak = 0;
                 for (int i = 0; i < series.Length; i++) if (series[i] > peak) peak = series[i];
                 maxV = Math.Max(256.0, Math.Ceiling((peak * 1.25) / 256.0) * 256.0);
-                _txtGraphAxisTop.Text = FormatSpeed(maxV) + "/s";
+                _txtGraphScale.Text = "网络 " + FormatSpeed(maxV) + "/s";
+                _txtGraphPeak.Text  = "60s";
                 curveColor = (Color)Resources["AccentColor"];
-            }
-            else if (_graphChannel == 3)
-            {
-                series = tmpArr;
-                minV = 25.0; maxV = 95.0;
-                _txtGraphAxisTop.Text = "95°C";
-                curveColor = (Color)Resources["TurboColor"];
-            }
-            else
-            {
-                series = cpuArr;
-                minV = 0.0; maxV = 100.0;
-                _txtGraphAxisTop.Text = "100%";
             }
 
             if (series == null || series.Length == 0) return;
             if (series.Length == 1) series = new double[] { series[0], series[0] };
 
             int n = series.Length;
-            double padTop = 8.0, padBot = 2.0;
+            double padTop = 10.0, padBot = 2.5, padRight = 4.0;
+            double plotW = Math.Max(20.0, w - padRight);
             double plotH = Math.Max(10.0, h - padTop - padBot);
+
+            // 副线（CPU 功耗走势）
+            if (secondary != null && secondary.Length >= 2)
+            {
+                int sn = secondary.Length;
+                Point[] sPts = new Point[sn];
+                for (int i = 0; i < sn; i++)
+                {
+                    double x = (sn > 1) ? (plotW * i / (sn - 1)) : plotW;
+                    double norm = Math.Max(0.0, Math.Min(1.0, secondary[i] / secMax));
+                    sPts[i] = new Point(x, padTop + plotH * (1.0 - norm));
+                }
+                PathGeometry sGeo = BuildSmoothSpline(sPts, false, h);
+                _graphCanvas.Children.Add(new Path
+                {
+                    Data = sGeo,
+                    Stroke = (Brush)Resources["TurboBrush"],
+                    StrokeThickness = 1.15,
+                    Opacity = 0.55
+                });
+            }
 
             Point[] pts = new Point[n];
             for (int i = 0; i < n; i++)
             {
-                double x = (n > 1) ? (w * i / (n - 1)) : w;
+                double x = (n > 1) ? (plotW * i / (n - 1)) : plotW;
                 double norm = Math.Max(0.0, Math.Min(1.0, (series[i] - minV) / (maxV - minV)));
-                double y = padTop + plotH * (1.0 - norm);
-                pts[i] = new Point(x, y);
+                pts[i] = new Point(x, padTop + plotH * (1.0 - norm));
             }
 
             PathGeometry areaGeo = BuildSmoothSpline(pts, true, h);
             LinearGradientBrush areaGrad = new LinearGradientBrush(
-                Color.FromArgb(_isDarkTheme ? (byte)56 : (byte)42, curveColor.R, curveColor.G, curveColor.B),
-                Color.FromArgb(4, curveColor.R, curveColor.G, curveColor.B),
+                Color.FromArgb(_isDarkTheme ? (byte)48 : (byte)36, curveColor.R, curveColor.G, curveColor.B),
+                Color.FromArgb(2, curveColor.R, curveColor.G, curveColor.B),
                 new Point(0, 0), new Point(0, 1));
             areaGrad.Freeze();
             _graphCanvas.Children.Add(new Path { Data = areaGeo, Fill = areaGrad });
@@ -1823,6 +1931,13 @@ namespace HwCharge
                 StrokeThickness = 1.65,
                 StrokeLineJoin = PenLineJoin.Round
             });
+
+            // 末端信号圆点
+            Point last = pts[n - 1];
+            Ellipse dot = new Ellipse { Width = 4.5, Height = 4.5, Fill = strokeBrush };
+            Canvas.SetLeft(dot, last.X - 2.25);
+            Canvas.SetTop(dot, last.Y - 2.25);
+            _graphCanvas.Children.Add(dot);
         }
 
         private static PathGeometry BuildSmoothSpline(Point[] pts, bool closeToBottom, double bottomY)
@@ -1859,14 +1974,14 @@ namespace HwCharge
             if (_batRailCanvas == null) return;
             _batRailCanvas.Children.Clear();
 
-            double w = (_batRailCanvas.ActualWidth > 60) ? _batRailCanvas.ActualWidth : 346.0;
+            double w = (_batRailCanvas.ActualWidth > 60) ? _batRailCanvas.ActualWidth : 334.0;
             double h = (_batRailCanvas.ActualHeight > 4) ? _batRailCanvas.ActualHeight : 10.0;
-            double barH = 4.5;
+            double barH = 5.0;
             double barY = (h - barH) / 2.0;
 
             Border track = new Border
             {
-                Width = w, Height = barH, CornerRadius = new CornerRadius(2.25),
+                Width = w, Height = barH, CornerRadius = new CornerRadius(2.5),
                 Background = (Brush)Resources["TrackBgBrush"]
             };
             Canvas.SetLeft(track, 0);
@@ -1896,7 +2011,7 @@ namespace HwCharge
                 : (_host.LastPower.IsCharging ? (Brush)Resources["EcoBrush"] : (Brush)Resources["AccentBrush"]);
             Border level = new Border
             {
-                Width = Math.Max(4, w * (pct / 100.0)), Height = barH, CornerRadius = new CornerRadius(2.25),
+                Width = Math.Max(5, w * (pct / 100.0)), Height = barH, CornerRadius = new CornerRadius(2.5),
                 Background = fill
             };
             Canvas.SetLeft(level, 0);
@@ -1923,22 +2038,11 @@ namespace HwCharge
                 Canvas.SetTop(tLow, 1);
                 _batRailCanvas.Children.Add(tLow);
 
-                Rectangle tUp = new Rectangle { Width = 1.8, Height = h, RadiusX = 0.9, RadiusY = 0.9, Fill = tick, Opacity = 0.92 };
-                Canvas.SetLeft(tUp, Math.Max(0, Math.Min(w - 1.8, xUp - 0.9)));
+                Rectangle tUp = new Rectangle { Width = 2.0, Height = h, RadiusX = 1.0, RadiusY = 1.0, Fill = tick, Opacity = 0.92 };
+                Canvas.SetLeft(tUp, Math.Max(0, Math.Min(w - 2.0, xUp - 1.0)));
                 Canvas.SetTop(tUp, 0);
                 _batRailCanvas.Children.Add(tUp);
             }
-        }
-
-        private static string GetBatteryGlyph(int pct, bool charging)
-        {
-            if (charging) return "\uEBB2";
-            if (pct >= 95) return "\uEBAA";
-            if (pct >= 80) return "\uEBA8";
-            if (pct >= 60) return "\uEBA6";
-            if (pct >= 40) return "\uEBA4";
-            if (pct >= 20) return "\uEBA2";
-            return "\uEBA0";
         }
     }
 }

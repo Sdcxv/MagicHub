@@ -9,31 +9,49 @@ namespace HwCharge
 {
     internal enum PerfTier
     {
-        QuietMeeting = 0,   // 静音：2.4GHz 封顶 + 关睿频 + BIOS 平衡
-        BalancedOffice = 1, // 平衡：BIOS 35W STAPM (离电 3.5G 均衡)
-        FullBoost = 2       // 高能：BIOS 50W STAPM (离电全速释放)
+        QuietMeeting = 0,   // 省电静音：2.4GHz 封顶 + 关睿频 + 被动散热
+        BalancedOffice = 1, // 平衡智能：BIOS 35W STAPM (离电 3.5G 均衡)
+        FullBoost = 2       // 高能释放：BIOS 50W STAPM (离电全速)
+    }
+
+    internal enum PowerFlowKind
+    {
+        AcBypass = 0,       // 插电停充直供 (0.0W 电池净流，零损耗)
+        AcCharging = 1,     // 插电充电中 (+W 充入电芯)
+        DcDischarging = 2   // 离电耗电中 (-W 整机由电芯供电)
     }
 
     internal struct HardwareTelemetry
     {
         public bool OnAc;
         public bool IsCharging;
+        public PowerFlowKind FlowKind;
         public int BatteryPercent;
         public double PowerWatts;      // 电池净功率: >0 充电(+W), <0 放电(-W), 0 直供
+        public double BatteryVolts;    // EC GCVA(0x20) 电芯实时电压 (V)
+        public int BatteryCurrentMa;   // EC GCVA(0x30) 电芯实时电流 (带符号 mA)
         public double CpuPackageWatts; // AMD 5800H RAPL 实时封装功耗 (W)
         public double AcInputWatts;    // EC GPCI(00) 实时适配器输入功率 (W)
         public double PdVolts;         // Type-C PD 协商电压 (V)
-        public double SystemWatts;     // 真实整机功耗 (DC=电池放电W; AC=适配器输入-充电W)
+        public double SystemWatts;     // 真实整机功耗 (DC=|PowerWatts|; AC=AcInput-Charge, 未知则为0)
         public int RemainingMwh;
         public int FullCapMwh;
         public int DesignCapMwh;
         public double HealthPercent;
         public int CycleCount;
-        public int CpuTempC;           // EC 02 02 00 / ACPI TZ01
-        public int ChassisTempC;       // EC 02 02 0F / 05
-        public int BatteryTempC;       // EC 02 02 0E
-        public int Fan0Rpm;            // EC 02 08 00 (-1 不可用)
-        public int Fan1Rpm;            // EC 02 08 01 (-1 不可用)
+
+        // BIOS 2.12 GTMP (02 02) 多点 EC 温度传感器 (-1 表示无权限/不可用)
+        public int CpuTempC;           // 0x00 TP00 (回退 ACPI TZ01)
+        public int GpuTempC;           // 0x01 TP01 Vega 核显区
+        public int SocTempC;           // 0x05 TP04 SoC 供电区
+        public int ChargerTempC;       // 0x08 TP03 充电 IC
+        public int MemTempC;           // 0x0B TP05 DDR4 内存区
+        public int BatteryTempC;       // 0x0E BTEM 电芯温度
+        public int PalmTempC;          // 0x0F TP06 掌托/环境
+        public int ChassisTempC;       // 兼容别名 (= PalmTempC / SocTempC)
+
+        public int Fan0Rpm;            // EC 02 08 00 左风扇 RPM (-1 不可用)
+        public int Fan1Rpm;            // EC 02 08 01 右风扇 RPM (-1 不可用)
         public double CpuFreqGhz;      // 真实主频
         public int CpuPerfPct;
         public int CpuLoadPct;         // 实时 CPU 占用率 %
@@ -269,6 +287,33 @@ namespace HwCharge
         // ==================== 2. 荣耀 BIOS 2.12 ACPI-WMI 原生硬件接口 ====================
 
         private static int _cachedPdPort = -1; // 0=Port1, 1=Port2
+        private static DateTime _lastAuxEcUtc = DateTime.MinValue;
+        private static int _auxGpuT = -1, _auxSocT = -1, _auxChgT = -1, _auxMemT = -1, _auxPalmT = -1;
+        private static double _auxBatVolts = 0;
+        private static int _auxBatMa = 0;
+
+        /// <summary>
+        /// 读取 DSDT GCVA (02 09 20 / 30) 电芯实时电压 (V) 与有符号电流 (mA)。
+        /// </summary>
+        public static void ReadBatteryElectricalEc(out double volts, out int signedMa)
+        {
+            volts = 0;
+            signedMa = 0;
+            try
+            {
+                int mv = ReadGcvaWord(0x20);
+                if (mv > 5000 && mv < 25000) volts = Math.Round(mv / 1000.0, 2);
+
+                byte[] r = WmiBatteryClient.InvokeRaw(0x02, 0x09, 0x30);
+                if (r != null && r.Length >= 4 && r[0] == 0)
+                {
+                    int mag = r[2] | (r[3] << 8);
+                    if (mag >= 0 && mag < 20000)
+                        signedMa = (r[1] != 0) ? -mag : mag;
+                }
+            }
+            catch { }
+        }
 
         public static bool? GetBiosTurboMode()
         {
@@ -1109,14 +1154,41 @@ namespace HwCharge
             t.DiskCUsedPct = _cachedDiskUsedPct;
         }
 
+        /// <summary>
+        /// 0.03ms 快读磁盘总读写吞吐 (MB/s)，供后台波形环缓冲同步记录。
+        /// </summary>
+        public static double ReadDiskThroughputFast()
+        {
+            if (_diskUnavailable) return 0;
+            lock (_cpuCounterLock)
+            {
+                try
+                {
+                    if (_diskTimeCounter == null)
+                    {
+                        _diskTimeCounter  = new PerformanceCounter("PhysicalDisk", "% Disk Time", "_Total", true);
+                        _diskReadCounter  = new PerformanceCounter("PhysicalDisk", "Disk Read Bytes/sec", "_Total", true);
+                        _diskWriteCounter = new PerformanceCounter("PhysicalDisk", "Disk Write Bytes/sec", "_Total", true);
+                        _diskTimeCounter.NextValue();
+                        _diskReadCounter.NextValue();
+                        _diskWriteCounter.NextValue();
+                        return 0;
+                    }
+                    double r = _diskReadCounter.NextValue() / (1024.0 * 1024.0);
+                    double w = _diskWriteCounter.NextValue() / (1024.0 * 1024.0);
+                    return Math.Round(Math.Max(0, r + w), 1);
+                }
+                catch { _diskUnavailable = true; return 0; }
+            }
+        }
+
         public static HardwareTelemetry ReadTelemetry(int currentEcUpper, bool? cachedTurbo = null)
         {
             HardwareTelemetry t = new HardwareTelemetry();
-            t.CpuTempC = -1;
-            t.ChassisTempC = -1;
-            t.BatteryTempC = -1;
-            t.Fan0Rpm = -1;
-            t.Fan1Rpm = -1;
+            t.CpuTempC = -1; t.GpuTempC = -1; t.SocTempC = -1;
+            t.ChargerTempC = -1; t.MemTempC = -1; t.BatteryTempC = -1;
+            t.PalmTempC = -1; t.ChassisTempC = -1;
+            t.Fan0Rpm = -1; t.Fan1Rpm = -1;
 
             // 1. 0.05ms 内核直读电池功率/容量
             SYSTEM_BATTERY_STATE sbs;
@@ -1178,15 +1250,38 @@ namespace HwCharge
                 }
             }
 
-            // 2. 实时 RAPL CPU 封装功耗 + ACPI 热区 + BIOS 2.12 EC 传感器
+            // 2. 实时 RAPL CPU 封装功耗 + ACPI 热区 + BIOS 2.12 EC 全传感器（次级温区每 6s 低频刷新，兼顾全接口与极低开销）
             t.CpuPackageWatts = ReadCpuPackageWattsFast();
             int ecCpuT = GetEcTempC(0x00);
-            t.CpuTempC = (ecCpuT > 0) ? ecCpuT : ReadAcpiTempFast();
+            t.CpuTempC     = (ecCpuT > 0) ? ecCpuT : ReadAcpiTempFast();
             t.BatteryTempC = GetEcTempC(0x0E);
-            int amb = GetEcTempC(0x0F);
-            t.ChassisTempC = (amb > 0) ? amb : GetEcTempC(0x05);
             t.Fan0Rpm      = GetFanRpm(0x00);
             t.Fan1Rpm      = GetFanRpm(0x01);
+
+            if ((DateTime.UtcNow - _lastAuxEcUtc).TotalSeconds >= 6)
+            {
+                _lastAuxEcUtc = DateTime.UtcNow;
+                _auxGpuT  = GetEcTempC(0x01);
+                _auxSocT  = GetEcTempC(0x05);
+                _auxChgT  = GetEcTempC(0x08);
+                _auxMemT  = GetEcTempC(0x0B);
+                _auxPalmT = GetEcTempC(0x0F);
+                ReadBatteryElectricalEc(out _auxBatVolts, out _auxBatMa);
+            }
+            t.GpuTempC         = _auxGpuT;
+            t.SocTempC         = _auxSocT;
+            t.ChargerTempC     = _auxChgT;
+            t.MemTempC         = _auxMemT;
+            t.PalmTempC        = _auxPalmT;
+            t.ChassisTempC     = (_auxPalmT > 0) ? _auxPalmT : _auxSocT;
+            t.BatteryVolts     = _auxBatVolts;
+            t.BatteryCurrentMa = _auxBatMa;
+
+            // 若内核 Rate 为 0 但 EC 电流显著 (>40mA)，用 EC V*I 修正电池净功率
+            if (Math.Abs(t.PowerWatts) < 0.2 && t.BatteryVolts > 5.0 && Math.Abs(t.BatteryCurrentMa) > 40)
+            {
+                t.PowerWatts = Math.Round(t.BatteryVolts * t.BatteryCurrentMa / 1000.0, 2);
+            }
 
             if (t.OnAc)
             {
@@ -1199,10 +1294,12 @@ namespace HwCharge
                     double sysW = acW - Math.Max(0.0, t.PowerWatts);
                     if (sysW >= 2.0) t.SystemWatts = Math.Round(sysW, 1);
                 }
+                t.FlowKind = (t.IsCharging || t.PowerWatts > 0.35) ? PowerFlowKind.AcCharging : PowerFlowKind.AcBypass;
             }
             else
             {
                 t.SystemWatts = Math.Round(Math.Abs(t.PowerWatts), 1);
+                t.FlowKind    = PowerFlowKind.DcDischarging;
             }
 
             // 3. BIOS STAPM 功率墙估算（对照 DSDT 2.12 官方 UMAF==1 功耗表）
