@@ -53,7 +53,7 @@
                                Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0"/>
                 </StackPanel>
                 <StackPanel Grid.Column="1">
-                    <TextBlock Text="主频" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                    <TextBlock Text="频率" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
                     <TextBlock x:Name="TxtLiveFreq" Text="--" FontSize="12" FontWeight="SemiBold"
                                Typography.NumeralAlignment="Tabular"
                                Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0"/>

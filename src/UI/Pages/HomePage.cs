@@ -198,7 +198,7 @@ namespace HwCharge
             if ((s.ChargeMode == ChargeControlMode.Adaptive && s.InWorkWindow)
                 || s.ChargeMode == ChargeControlMode.Protect70
                 || s.ChargeMode == ChargeControlMode.Custom)
-                return "已停充";
+                return "已暂停充电";
             return "使用电源";
         }
 
@@ -252,8 +252,8 @@ namespace HwCharge
                 flowText = (Math.Abs(t.PowerWatts) > 0.3) ? string.Format("放电 {0:F1} W", Math.Abs(t.PowerWatts)) : "使用电池";
             }
             string limText = s.HasChargeLimit
-                ? ((s.ChargeLimit.Upper == 100 && s.ChargeLimit.Lower == 0) ? "上限 100%" : string.Format("限充 {0}–{1}%", s.ChargeLimit.Lower, s.ChargeLimit.Upper))
-                : "限充未同步";
+                ? ((s.ChargeLimit.Upper == 100 && s.ChargeLimit.Lower == 0) ? "上限 100%" : string.Format("上限 {0}–{1}%", s.ChargeLimit.Lower, s.ChargeLimit.Upper))
+                : "充电上限未同步";
             _batMetricCol.ToolTip = flowText + " · " + limText;
 
             // 2. 屏幕音效卡 — 内屏亮度滑块
@@ -373,7 +373,7 @@ namespace HwCharge
 
             if (s.LowBatteryLocked)
             {
-                _txtPerfMeta.Text       = "低电量省电";
+                _txtPerfMeta.Text       = "低电量保护";
                 _txtPerfMeta.Foreground = (Brush)_win.Resources["WarnBrush"];
                 _txtPerfMeta.FontWeight = FontWeights.SemiBold;
             }
@@ -389,7 +389,7 @@ namespace HwCharge
             {
                 _txtPerfMeta.Text = (s.MaxFreqMhz > 0)
                     ? string.Format("{0:F1} GHz", s.MaxFreqMhz / 1000.0)
-                    : "不限频";
+                    : "无限制";
                 _txtPerfMeta.Foreground = sec;
                 _txtPerfMeta.FontWeight = FontWeights.Normal;
             }

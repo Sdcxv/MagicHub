@@ -315,10 +315,13 @@ namespace HwCharge
                 _ring.Push(
                     t.CpuLoadPct,
                     graphW > 0.05 ? graphW : double.NaN,
+                    t.CpuPackageWatts > 0.05 ? t.CpuPackageWatts : double.NaN,
                     t.PowerWatts,
                     histT > 0 ? (double)histT : double.NaN,
-                    t.DiskReadMBs + t.DiskWriteMBs,
-                    t.NetDownKBs + t.NetUpKBs);
+                    t.DiskReadMBs,
+                    t.DiskWriteMBs,
+                    t.NetDownKBs,
+                    t.NetUpKBs);
             }
 
             EvaluateRules(t.OnAc, t.IsCharging, LastPower.Percent >= 0 ? LastPower.Percent : t.BatteryPercent, maxT, t.PowerWatts, t.CpuPackageWatts, t.PdContractWatts, false);
@@ -415,10 +418,13 @@ namespace HwCharge
                 _ring.Push(
                     load,
                     graphW > 0.05 ? graphW : double.NaN,
+                    pkgW > 0.05 ? pkgW : double.NaN,
                     batRateW,
                     tempC > 0 ? (double)tempC : double.NaN,
                     diskMBs,
-                    dnKBs + upKBs);
+                    0,
+                    dnKBs,
+                    upKBs);
             }
 
             EvaluateRules(onAc, pwr.IsCharging, pwr.Percent, tempC, batRateW, pkgW, onAc ? LastTelemetry.PdContractWatts : 0, true);
@@ -955,7 +961,7 @@ namespace HwCharge
             StringBuilder sb = new StringBuilder();
             sb.AppendLine("MagicHub 硬件读数快照  " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             sb.AppendLine("----------------------------------------");
-            sb.AppendFormat("处理器: 负载 {0}% | 主频 {1} | CPU 功耗 {2} | 温度 {3}\r\n",
+            sb.AppendFormat("处理器: 负载 {0}% | 频率 {1} | CPU 功耗 {2} | 温度 {3}\r\n",
                 t.CpuLoadPct,
                 t.CpuFreqGhz > 0.1 ? string.Format("{0:F2} GHz", t.CpuFreqGhz) : "--",
                 t.CpuPackageWatts > 0.05 ? string.Format("{0:F1} W", t.CpuPackageWatts) : "--",
@@ -978,8 +984,8 @@ namespace HwCharge
             string voltStr = t.BatteryVoltsOk ? string.Format("{0:F2} V", t.BatteryVolts) : "--";
             string ampStr = t.BatteryCurrentOk ? string.Format("{0:+0;-0;0} mA", t.BatteryCurrentMa) : "--";
             sb.AppendFormat("供电: {0}{1} | 电池 {2} | 净功率 {3:F1} W | {4} {5}\r\n",
-                t.OnAc ? "插电" : "离电", pdPart, pctStr, t.PowerWatts, voltStr, ampStr);
-            sb.AppendFormat("电池档案: 健康度 {0} | 满充 {1} | 设计 {2} | 循环 {3}\r\n",
+                t.OnAc ? "已接电源" : "使用电池", pdPart, pctStr, t.PowerWatts, voltStr, ampStr);
+            sb.AppendFormat("电池信息: 健康度 {0} | 满充 {1} | 设计 {2} | 循环 {3}\r\n",
                 t.HealthPercent > 1.0 ? string.Format("{0:F1}%", t.HealthPercent) : "--",
                 t.FullCapMwh > 0 ? (t.FullCapMwh + " mWh") : "--",
                 t.DesignCapMwh > 0 ? (t.DesignCapMwh + " mWh") : "--",

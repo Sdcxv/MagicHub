@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace HwCharge
 {
-    /// <summary>MagicHub v2 只读界面快照，供各页面直接渲染。</summary>
+    /// <summary>MagicHub 只读界面快照，供各页面直接渲染。</summary>
     internal sealed class HubState
     {
         public HardwareTelemetry Telemetry;
@@ -36,10 +36,13 @@ namespace HwCharge
 
         public double[] CpuLoadHist;
         public double[] PowerHist;
+        public double[] CpuPkgHist;
         public double[] NetBatPowerHist;
         public double[] TempHist;
-        public double[] DiskHist;
-        public double[] NetHist;
+        public double[] DiskReadHist;
+        public double[] DiskWriteHist;
+        public double[] NetDownHist;
+        public double[] NetUpHist;
     }
 
     /// <summary>60 秒时间对齐环形缓冲（30 点 × 2 秒）。</summary>
@@ -49,32 +52,41 @@ namespace HwCharge
         private readonly object _lock = new object();
         private readonly List<double> _cpuLoad;
         private readonly List<double> _powerW;
+        private readonly List<double> _cpuPkgW;
         private readonly List<double> _netBatW;
         private readonly List<double> _tempC;
-        private readonly List<double> _diskMBs;
-        private readonly List<double> _netKBs;
+        private readonly List<double> _diskR;
+        private readonly List<double> _diskW;
+        private readonly List<double> _netDn;
+        private readonly List<double> _netUp;
 
         public TelemetryRingBuffer(int capacity)
         {
             _cap = Math.Max(10, capacity);
             _cpuLoad = new List<double>(_cap);
             _powerW  = new List<double>(_cap);
+            _cpuPkgW = new List<double>(_cap);
             _netBatW = new List<double>(_cap);
             _tempC   = new List<double>(_cap);
-            _diskMBs = new List<double>(_cap);
-            _netKBs  = new List<double>(_cap);
+            _diskR   = new List<double>(_cap);
+            _diskW   = new List<double>(_cap);
+            _netDn   = new List<double>(_cap);
+            _netUp   = new List<double>(_cap);
         }
 
-        public void Push(double cpuLoad, double powerW, double netBatW, double tempC, double diskMBs, double netKBs)
+        public void Push(double cpuLoad, double powerW, double cpuPkgW, double netBatW, double tempC, double diskR, double diskW, double netDn, double netUp)
         {
             lock (_lock)
             {
                 AddTrim(_cpuLoad, cpuLoad);
                 AddTrim(_powerW,  powerW);
+                AddTrim(_cpuPkgW, cpuPkgW);
                 AddTrim(_netBatW, netBatW);
                 AddTrim(_tempC,   tempC);
-                AddTrim(_diskMBs, diskMBs);
-                AddTrim(_netKBs,  netKBs);
+                AddTrim(_diskR,   diskR);
+                AddTrim(_diskW,   diskW);
+                AddTrim(_netDn,   netDn);
+                AddTrim(_netUp,   netUp);
             }
         }
 
@@ -90,10 +102,13 @@ namespace HwCharge
             {
                 s.CpuLoadHist     = _cpuLoad.ToArray();
                 s.PowerHist       = _powerW.ToArray();
+                s.CpuPkgHist      = _cpuPkgW.ToArray();
                 s.NetBatPowerHist = _netBatW.ToArray();
                 s.TempHist        = _tempC.ToArray();
-                s.DiskHist        = _diskMBs.ToArray();
-                s.NetHist         = _netKBs.ToArray();
+                s.DiskReadHist    = _diskR.ToArray();
+                s.DiskWriteHist   = _diskW.ToArray();
+                s.NetDownHist     = _netDn.ToArray();
+                s.NetUpHist       = _netUp.ToArray();
             }
         }
     }

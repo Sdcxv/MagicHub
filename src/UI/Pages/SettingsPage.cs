@@ -234,7 +234,7 @@ namespace HwCharge
             _sldFreq.ValueChanged += delegate
             {
                 int v = (int)_sldFreq.Value;
-                _txtValFreq.Text = (v >= 4500) ? "不限" : string.Format("{0:F1} GHz", v / 1000.0);
+                _txtValFreq.Text = (v >= 4500) ? "无限制" : string.Format("{0:F1} GHz", v / 1000.0);
             };
 
             _btnApplyCustom.Click += delegate
@@ -466,7 +466,7 @@ namespace HwCharge
             _txtValStapm.Text = ((int)_sldStapm.Value) + " W";
             _txtValFast.Text  = ((int)_sldFast.Value) + " W";
             _txtValTemp.Text  = ((int)_sldTemp.Value) + " ℃";
-            _txtValFreq.Text  = ((int)_sldFreq.Value >= 4500) ? "不限" : string.Format("{0:F1} GHz", ((int)_sldFreq.Value) / 1000.0);
+            _txtValFreq.Text  = ((int)_sldFreq.Value >= 4500) ? "无限制" : string.Format("{0:F1} GHz", ((int)_sldFreq.Value) / 1000.0);
             _suppress = false;
         }
 
@@ -560,7 +560,7 @@ namespace HwCharge
             else if (s.ChargeMode == ChargeControlMode.FullOnce)
                 _txtModeDesc.Text = "单次充满至 100%，之后自动恢复";
             else
-                _txtModeDesc.Text = "按设定范围控制起充和停充";
+                _txtModeDesc.Text = "按设定电量区间自动开始和停止充电";
 
             // 渐进披露：仅在对应模式下展开配置
             _panelAdaptiveConfig.Visibility = (idx == 0) ? Visibility.Visible : Visibility.Collapsed;
@@ -593,7 +593,7 @@ namespace HwCharge
                 _txtChargeLimitStatus.Text       = "未同步，点击重试";
                 _txtChargeLimitStatus.Foreground = (Brush)_win.Resources["WarnBrush"];
                 _btnChargeLimitStatus.IsHitTestVisible = true;
-                _btnChargeLimitStatus.ToolTip = "点击重新同步限充设置";
+                _btnChargeLimitStatus.ToolTip = "点击重新同步充电上限";
             }
             else if (s.HasChargeLimit)
             {
@@ -619,7 +619,7 @@ namespace HwCharge
             _txtPkg.Text     = (t.CpuPackageWatts > 0.05) ? string.Format("{0:F1} W", t.CpuPackageWatts) : "--";
             _txtTemp.Text    = (t.CpuTempC > 0) ? (t.CpuTempC + " ℃") : "--";
             _txtFreq.Text    = (t.CpuFreqGhz > 0.1) ? string.Format("{0:F2} GHz", t.CpuFreqGhz) : "--";
-            _txtFreqCap.Text = (s.MaxFreqMhz > 0) ? string.Format("{0:F1} GHz", s.MaxFreqMhz / 1000.0) : "不限";
+            _txtFreqCap.Text = (s.MaxFreqMhz > 0) ? string.Format("{0:F1} GHz", s.MaxFreqMhz / 1000.0) : "无限制";
 
             bool smuOk = s.Smu != null && s.Smu.Ok;
             bool locked = s.LowBatteryLocked;

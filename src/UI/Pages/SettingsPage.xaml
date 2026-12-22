@@ -124,7 +124,7 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="起充" FontSize="11" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                <TextBlock Text="开始" FontSize="11" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="0,0,4,0"/>
                                 <Button x:Name="BtnLowMinus" Style="{StaticResource MicroStepBtn}" Content="‹"/>
                                 <TextBlock x:Name="TxtCustomLow" Text="60%" FontSize="12" FontWeight="SemiBold"
                                            Typography.NumeralAlignment="Tabular" Width="32" TextAlignment="Center"
@@ -132,7 +132,7 @@
                                 <Button x:Name="BtnLowPlus" Style="{StaticResource MicroStepBtn}" Content="›"/>
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="停充" FontSize="11" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                <TextBlock Text="停止" FontSize="11" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="0,0,4,0"/>
                                 <Button x:Name="BtnUpMinus" Style="{StaticResource MicroStepBtn}" Content="‹"/>
                                 <TextBlock x:Name="TxtCustomUp" Text="80%" FontSize="12" FontWeight="SemiBold"
                                            Typography.NumeralAlignment="Tabular" Width="32" TextAlignment="Center"
@@ -149,7 +149,7 @@
             <!-- 当前限充状态小卡 -->
             <Border Style="{StaticResource CardBorder}" Padding="12,10">
                 <Grid>
-                    <TextBlock Text="当前限充" FontSize="12" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                    <TextBlock Text="当前上限" FontSize="12" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
                     <Button x:Name="BtnChargeLimitStatus" Style="{StaticResource FlatBtn}" Padding="6,2" Margin="0,0,-6,0"
                             HorizontalAlignment="Right" VerticalAlignment="Center" IsHitTestVisible="False">
                         <TextBlock x:Name="TxtChargeLimitStatus" Text="--" FontSize="12" FontWeight="SemiBold"
@@ -183,14 +183,14 @@
                                    Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2">
-                        <TextBlock Text="主频" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                        <TextBlock Text="频率" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
                         <TextBlock x:Name="TxtTuneFreq" Text="--" FontSize="12" FontWeight="SemiBold"
                                    Typography.NumeralAlignment="Tabular"
                                    Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0"/>
                     </StackPanel>
                     <StackPanel Grid.Column="3">
                         <TextBlock Text="频率上限" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                        <TextBlock x:Name="TxtTuneFreqCap" Text="不限" FontSize="12" FontWeight="SemiBold"
+                        <TextBlock x:Name="TxtTuneFreqCap" Text="无限制" FontSize="12" FontWeight="SemiBold"
                                    Typography.NumeralAlignment="Tabular"
                                    Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0"/>
                     </StackPanel>
@@ -238,7 +238,7 @@
                         <StackPanel>
                             <TextBlock x:Name="LblPerf" Text="高能" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                             <TextBlock Text="50 W · 100 ℃" FontSize="11" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
-                            <TextBlock Text="不限频" FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="0,1,0,0"/>
+                            <TextBlock Text="无限制" FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="0,1,0,0"/>
                         </StackPanel>
                     </Grid>
                 </Button>
@@ -291,7 +291,7 @@
                     <!-- 最高频率 -->
                     <Grid>
                         <TextBlock Text="最高频率" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
-                        <TextBlock x:Name="TxtValFreq" Text="不限" FontSize="12" FontWeight="SemiBold"
+                        <TextBlock x:Name="TxtValFreq" Text="无限制" FontSize="12" FontWeight="SemiBold"
                                    Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Right"/>
                     </Grid>
                     <Slider x:Name="SldFreq" Style="{StaticResource FluentSlider}" Height="18" Minimum="2400" Maximum="4500" TickFrequency="100" IsSnapToTickEnabled="True" Margin="0,0,0,6"/>
@@ -365,7 +365,7 @@
                 <!-- 2. 自动保护卡 -->
                 <Border Style="{StaticResource CardBorder}" Padding="12,6" Margin="0,0,0,6">
                     <StackPanel>
-                        <TextBlock Text="自动保护" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,4"/>
+                        <TextBlock Text="自动化" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,4"/>
 
                         <CheckBox x:Name="ChkMeetingAuto" Style="{StaticResource FluentSwitch}" Content="拔掉电源时切换省电"/>
 
@@ -375,7 +375,7 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="34"/>
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="离电屏幕亮度" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <TextBlock Grid.Column="0" Text="电池屏幕亮度" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                             <Slider x:Name="SldMeetBright" Grid.Column="1" Style="{StaticResource FluentSlider}" Height="18" Minimum="20" Maximum="80" TickFrequency="5" IsSnapToTickEnabled="True"/>
                             <TextBlock x:Name="TxtMeetBright" Grid.Column="2" Text="50%" FontSize="12" FontWeight="SemiBold"
                                        Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
