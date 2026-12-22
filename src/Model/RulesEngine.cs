@@ -29,8 +29,8 @@ namespace HwCharge
     internal sealed class RulesEngine
     {
         private const int LowBatteryPct = 20;
-        private const int HighTempThresholdC = 85;
-        private const double HighTempDurationSec = 10.0;
+        private const int HighTempThresholdC = 92;
+        private const double HighTempDurationSec = 15.0;
         private const int LowPdAdapterThresholdW = 45;
         private const double SlowChargeDurationSec = 120.0;
         private const double DedupWindowSec = 30.0;

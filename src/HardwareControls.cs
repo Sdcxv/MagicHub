@@ -222,13 +222,12 @@ namespace HwCharge
         {
             uint boost = ReadPowerValue(onAc, ref SubProcessor, ref GuidBoostMode, 2u);
             uint fmax  = ReadPowerValue(onAc, ref SubProcessor, ref GuidProcFreqMax, 0u);
-            if (boost == 0 || (fmax > 0 && fmax <= 2600))
+            if (boost == 0 || (fmax > 0 && fmax <= 3800))
                 return PerfTier.QuietMeeting;
-            if (!onAc && ((boost == 3 || boost == 4) || (fmax > 0 && fmax <= 3700)))
+            if (boost == 3 || boost == 4)
                 return PerfTier.BalancedOffice;
             if (onAc)
             {
-                if (boost == 3 || boost == 4) return PerfTier.BalancedOffice;
                 bool? turbo = GetBiosTurboMode();
                 if (turbo.HasValue) return turbo.Value ? PerfTier.FullBoost : PerfTier.BalancedOffice;
             }
@@ -271,10 +270,10 @@ namespace HwCharge
             switch (tier)
             {
                 case PerfTier.QuietMeeting:
-                    boost = 0; fmax = 2400; cool = 0;
+                    boost = 4; fmax = 3800; cool = 0;
                     break;
                 case PerfTier.BalancedOffice:
-                    boost = 4; fmax = onAc ? 0u : 3500u; cool = 1;
+                    boost = 4; fmax = 0; cool = 1;
                     break;
                 default:
                     boost = 2; fmax = 0; cool = 1;

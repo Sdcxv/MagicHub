@@ -222,7 +222,7 @@ namespace HwCharge
             Charts.DrawSparkline(_powerSparkCanvas, s.PowerHist, tierColor, 0, 35, true, 140, 36);
 
             _txtLiveTemp.Text = (t.CpuTempC > 0) ? (t.CpuTempC + " ℃") : "--";
-            _txtLiveTemp.Foreground = (t.CpuTempC >= 85) ? (Brush)_win.Resources["TurboBrush"]
+            _txtLiveTemp.Foreground = (t.CpuTempC >= 90) ? (Brush)_win.Resources["TurboBrush"]
                                     : (t.CpuTempC >= 75) ? (Brush)_win.Resources["WarnBrush"] : pri;
             _txtLiveFreq.Text = (t.CpuFreqGhz > 0.1) ? string.Format("{0:F2} GHz", t.CpuFreqGhz) : "--";
 

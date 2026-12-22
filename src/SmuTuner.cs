@@ -7,9 +7,9 @@ namespace HwCharge
 {
     public enum TuningPreset
     {
-        Balanced = 0,    // 出厂均衡
-        Quiet = 1,       // 静音（25W / 85℃ / 3.8 GHz）
-        Performance = 2, // 性能（50W / 95℃ / 不限频）
+        Balanced = 0,    // 平衡（35W / 92℃ / 不限频）
+        Quiet = 1,       // 省电（25W / 85℃ / 3.8 GHz）
+        Performance = 2, // 高能（50W / 100℃ / 不限频）
         Custom = 3       // 自定义
     }
 
@@ -133,7 +133,7 @@ namespace HwCharge
                     stapmW = 25; fastW = 30; slowW = 25; tctlC = 85; maxFreqMhz = 3800;
                     break;
                 case TuningPreset.Performance:
-                    stapmW = 50; fastW = 65; slowW = 54; tctlC = 95; maxFreqMhz = 0;
+                    stapmW = 50; fastW = 65; slowW = 54; tctlC = 100; maxFreqMhz = 0;
                     break;
                 case TuningPreset.Custom:
                     stapmW = SettingsStore.GetTuneStapmW();
@@ -142,8 +142,8 @@ namespace HwCharge
                     tctlC = SettingsStore.GetTuneTctlC();
                     maxFreqMhz = SettingsStore.GetTuneMaxFreqMhz();
                     break;
-                default: // Balanced / 出厂
-                    stapmW = 35; fastW = 54; slowW = 45; tctlC = 100; maxFreqMhz = 0;
+                default: // Balanced / 平衡默认
+                    stapmW = 35; fastW = 54; slowW = 45; tctlC = 92; maxFreqMhz = 0;
                     break;
             }
         }

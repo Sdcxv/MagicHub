@@ -225,7 +225,7 @@
                                  HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed"/>
                         <StackPanel>
                             <TextBlock x:Name="LblBal" Text="平衡" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                            <TextBlock Text="35 W · 100 ℃" FontSize="11" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
+                            <TextBlock Text="35 W · 92 ℃" FontSize="11" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
                             <TextBlock Text="默认" FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="0,1,0,0"/>
                         </StackPanel>
                     </Grid>
@@ -237,7 +237,7 @@
                                  HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed"/>
                         <StackPanel>
                             <TextBlock x:Name="LblPerf" Text="高能" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                            <TextBlock Text="50 W · 95 ℃" FontSize="11" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
+                            <TextBlock Text="50 W · 100 ℃" FontSize="11" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"/>
                             <TextBlock Text="不限频" FontSize="11" Foreground="{DynamicResource TextMuted}" Margin="0,1,0,0"/>
                         </StackPanel>
                     </Grid>
@@ -282,7 +282,7 @@
                         <!-- 温度墙 -->
                         <Grid>
                             <TextBlock Text="温度墙" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
-                            <TextBlock x:Name="TxtValTemp" Text="95 ℃" FontSize="12" FontWeight="SemiBold"
+                            <TextBlock x:Name="TxtValTemp" Text="92 ℃" FontSize="12" FontWeight="SemiBold"
                                        Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Right"/>
                         </Grid>
                         <Slider x:Name="SldTemp" Style="{StaticResource FluentSlider}" Height="18" Minimum="70" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,0,0,4"/>

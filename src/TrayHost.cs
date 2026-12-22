@@ -618,11 +618,8 @@ namespace HwCharge
             }
             PerfTier prev = CurrentPerfTier;
             CurrentPerfTier = target;
-            if (CurrentTuningPreset != TuningPreset.Custom)
-            {
-                CurrentTuningPreset = MapPerfTierToTuningPreset(target);
-                SettingsStore.SetTuningPreset((int)CurrentTuningPreset);
-            }
+            CurrentTuningPreset = MapPerfTierToTuningPreset(target);
+            SettingsStore.SetTuningPreset((int)CurrentTuningPreset);
             NotifyUiUpdated();
 
             Task.Run(delegate
@@ -635,16 +632,13 @@ namespace HwCharge
                     if (ok) _savedAcPerfTier = target;
                 }
 
-                // 若处于非自定义模式且 SMU 可用，同步写入对应预设功耗墙并刷新 SMU 读数
+                // 同步写入对应预设功耗墙并刷新 SMU 读数
+                int st, fa, sl, tc, fm;
+                SmuTuner.GetPresetParams(CurrentTuningPreset, out st, out fa, out sl, out tc, out fm);
+                bool smuOk;
+                SmuTuner.ApplyWithStatus(st, fa, sl, tc, out smuOk);
                 if (SmuTuner.IsInitialized)
                 {
-                    if (CurrentTuningPreset != TuningPreset.Custom)
-                    {
-                        int st, fa, sl, tc, fm;
-                        SmuTuner.GetPresetParams(CurrentTuningPreset, out st, out fa, out sl, out tc, out fm);
-                        bool smuOk;
-                        SmuTuner.ApplyWithStatus(st, fa, sl, tc, out smuOk);
-                    }
                     _lastSmuRefreshUtc = DateTime.UtcNow;
                     LastSmu = SmuTuner.Read();
                 }
@@ -684,21 +678,13 @@ namespace HwCharge
 
                 bool powerOk;
                 if (preset == TuningPreset.Quiet)
-                {
-                    powerOk = HardwareControls.ApplyPowerPolicyRaw(onAc, 0u, (uint)fm, 0u, onAc ? (bool?)false : null);
-                }
+                    powerOk = HardwareControls.ApplyPerfTier(PerfTier.QuietMeeting, onAc);
                 else if (preset == TuningPreset.Balanced)
-                {
-                    powerOk = HardwareControls.ApplyPowerPolicyRaw(onAc, 4u, onAc ? 0u : 3500u, 1u, onAc ? (bool?)false : null);
-                }
+                    powerOk = HardwareControls.ApplyPerfTier(PerfTier.BalancedOffice, onAc);
                 else if (preset == TuningPreset.Performance)
-                {
-                    powerOk = HardwareControls.ApplyPowerPolicyRaw(onAc, 2u, 0u, 1u, onAc ? (bool?)true : null);
-                }
+                    powerOk = HardwareControls.ApplyPerfTier(PerfTier.FullBoost, onAc);
                 else
-                {
                     powerOk = HardwareControls.SetMaxProcessorFreqMhz(onAc, fm);
-                }
 
                 if (onAc) BiosTurboActive = HardwareControls.GetBiosTurboMode();
                 CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(onAc);
@@ -752,13 +738,15 @@ namespace HwCharge
             Task.Run(delegate
             {
                 bool onAc = WmiBatteryClient.GetBatteryPowerStatus().OnAc;
-                bool powerOk = HardwareControls.ApplyPowerPolicyRaw(onAc, 4u, 0u, 1u, onAc ? (bool?)false : null);
+                bool powerOk = HardwareControls.ApplyPerfTier(PerfTier.BalancedOffice, onAc);
                 if (onAc) BiosTurboActive = HardwareControls.GetBiosTurboMode();
                 CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(onAc);
                 CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(onAc);
 
+                int st, fa, sl, tc, fm;
+                SmuTuner.GetPresetParams(TuningPreset.Balanced, out st, out fa, out sl, out tc, out fm);
                 bool smuOk;
-                SmuTuner.ApplyWithStatus(35, 54, 45, 100, out smuOk);
+                SmuTuner.ApplyWithStatus(st, fa, sl, tc, out smuOk);
                 _lastSmuRefreshUtc = DateTime.UtcNow;
                 LastSmu = SmuTuner.Read();
 

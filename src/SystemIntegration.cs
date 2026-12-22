@@ -265,7 +265,7 @@ namespace HwCharge
         public static int GetTuneSlowW() { return Math.Max(15, Math.Min(65, ReadInt("TuneSlowW", 45))); }
         public static void SetTuneSlowW(int v) { WriteInt("TuneSlowW", Math.Max(15, Math.Min(65, v))); }
 
-        public static int GetTuneTctlC() { return Math.Max(70, Math.Min(100, ReadInt("TuneTctlC", 95))); }
+        public static int GetTuneTctlC() { return Math.Max(70, Math.Min(100, ReadInt("TuneTctlC", 92))); }
         public static void SetTuneTctlC(int v) { WriteInt("TuneTctlC", Math.Max(70, Math.Min(100, v))); }
 
         public static int GetTuneMaxFreqMhz() { return Math.Max(0, Math.Min(4500, ReadInt("TuneMaxFreqMhz", 0))); }
