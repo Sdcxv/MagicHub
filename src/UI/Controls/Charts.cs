@@ -43,7 +43,7 @@ namespace HwCharge
             return num + (refUnit ?? "");
         }
 
-        public static void DrawSparkline(Canvas canvas, double[] data, Color strokeColor, double minVal, double maxVal, bool autoScale, double fallbackWidth, double fallbackHeight, string refUnit = null, Brush refLabelBrush = null)
+        public static void DrawSparkline(Canvas canvas, double[] data, Color strokeColor, double minVal, double maxVal, bool autoScale, double fallbackWidth, double fallbackHeight, string refUnit = null, Brush refLabelBrush = null, double strokeThickness = 1.5, int headGlowTier = -1)
         {
             canvas.Children.Clear();
             double w = canvas.ActualWidth > 10 ? canvas.ActualWidth : fallbackWidth;
@@ -57,7 +57,7 @@ namespace HwCharge
                 double peak = 0;
                 for (int i = 0; i < data.Length; i++)
                     if (!double.IsNaN(data[i]) && data[i] > peak) peak = data[i];
-                hi = Math.Max(maxVal, peak * 1.15);
+                hi = Math.Max(maxVal, peak * 1.18);
             }
             if (hi <= lo) hi = lo + 1.0;
 
@@ -68,7 +68,7 @@ namespace HwCharge
                     AddScaleLabel(canvas, FormatScaleVal(lo, refUnit), 2, h - 13, refLabelBrush, 0.62);
             }
 
-            PlotSeries(canvas, data, strokeColor, lo, hi, w, h, true, false, 1.5);
+            PlotSeries(canvas, data, strokeColor, lo, hi, w, h, true, false, strokeThickness, headGlowTier);
         }
 
         /// <summary>双通道实时曲线（主通道带面积填充 + 次通道虚线，共享紧致自适应量程）。</summary>
@@ -320,10 +320,10 @@ namespace HwCharge
             });
         }
 
-        private static void PlotSeries(Canvas canvas, double[] data, Color strokeColor, double lo, double hi, double w, double h, bool withFill, bool dashed, double thickness)
+        private static void PlotSeries(Canvas canvas, double[] data, Color strokeColor, double lo, double hi, double w, double h, bool withFill, bool dashed, double thickness, int headGlowTier = -1)
         {
             if (data == null || data.Length == 0) return;
-            double padY = 4.0;
+            double padY = 5.0;
             double usableH = Math.Max(4.0, h - padY * 2.0);
             int n = data.Length;
 
@@ -336,7 +336,7 @@ namespace HwCharge
                 double v = data[i];
                 if (double.IsNaN(v)) continue;
                 double clamped = Math.Max(lo, Math.Min(hi, v));
-                double x = (n == 1) ? w - 4 : (i * (w - 4.0) / (n - 1));
+                double x = (n == 1) ? w - 6 : (i * (w - 6.0) / (n - 1));
                 double y = padY + (1.0 - (clamped - lo) / (hi - lo)) * usableH;
                 Point p = new Point(x, y);
                 if (!firstPt.HasValue)
@@ -356,8 +356,9 @@ namespace HwCharge
                 if (withFill)
                 {
                     areaPts.Add(new Point(lastPt.Value.X, h));
+                    byte topA = (headGlowTier == 2) ? (byte)54 : (headGlowTier == 0 ? (byte)26 : (byte)36);
                     LinearGradientBrush fill = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-                    fill.GradientStops.Add(new GradientStop(Color.FromArgb(32, strokeColor.R, strokeColor.G, strokeColor.B), 0.0));
+                    fill.GradientStops.Add(new GradientStop(Color.FromArgb(topA, strokeColor.R, strokeColor.G, strokeColor.B), 0.0));
                     fill.GradientStops.Add(new GradientStop(Color.FromArgb(0, strokeColor.R, strokeColor.G, strokeColor.B), 1.0));
                     canvas.Children.Add(new Polygon { Points = areaPts, Fill = fill });
                 }
@@ -377,9 +378,24 @@ namespace HwCharge
 
             if (withFill)
             {
-                Ellipse dot = new Ellipse { Width = 5, Height = 5, Fill = new SolidColorBrush(strokeColor) };
-                Canvas.SetLeft(dot, lastPt.Value.X - 2.5);
-                Canvas.SetTop(dot, lastPt.Value.Y - 2.5);
+                if (headGlowTier >= 0)
+                {
+                    double haloSz = (headGlowTier == 2) ? 13.0 : (headGlowTier == 1 ? 10.5 : 9.0);
+                    byte haloA = (headGlowTier == 2) ? (byte)78 : (headGlowTier == 1 ? (byte)52 : (byte)38);
+                    Ellipse halo = new Ellipse
+                    {
+                        Width = haloSz, Height = haloSz,
+                        Fill = new SolidColorBrush(Color.FromArgb(haloA, strokeColor.R, strokeColor.G, strokeColor.B))
+                    };
+                    Canvas.SetLeft(halo, lastPt.Value.X - haloSz / 2.0);
+                    Canvas.SetTop(halo, lastPt.Value.Y - haloSz / 2.0);
+                    canvas.Children.Add(halo);
+                }
+
+                double dotSz = (headGlowTier == 2) ? 6.0 : 5.0;
+                Ellipse dot = new Ellipse { Width = dotSz, Height = dotSz, Fill = new SolidColorBrush(strokeColor) };
+                Canvas.SetLeft(dot, lastPt.Value.X - dotSz / 2.0);
+                Canvas.SetTop(dot, lastPt.Value.Y - dotSz / 2.0);
                 canvas.Children.Add(dot);
             }
         }

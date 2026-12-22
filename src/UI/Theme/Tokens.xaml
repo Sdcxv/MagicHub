@@ -28,7 +28,7 @@
         <Setter Property="Padding" Value="3"/>
     </Style>
 
-    <!-- 分段按钮（内圆角 4，悬停柔和渐显 + 按压轻回弹） -->
+    <!-- 分段按钮（内圆角 4，悬停柔和渐显 + 按压轻回弹，整块透明热区） -->
     <Style x:Key="SegBtn" TargetType="Button">
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>
@@ -39,7 +39,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Grid RenderTransformOrigin="0.5,0.5">
+                    <Grid Background="Transparent" RenderTransformOrigin="0.5,0.5">
                         <Grid.RenderTransform>
                             <ScaleTransform x:Name="sc" ScaleX="1" ScaleY="1"/>
                         </Grid.RenderTransform>
@@ -315,7 +315,7 @@
         </Setter>
     </Style>
 
-    <!-- 扁平轻按钮（圆角 6） -->
+    <!-- 扁平轻按钮（圆角 6，整块透明热区） -->
     <Style x:Key="FlatBtn" TargetType="Button">
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>
@@ -327,7 +327,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Grid RenderTransformOrigin="0.5,0.5">
+                    <Grid Background="Transparent" RenderTransformOrigin="0.5,0.5">
                         <Grid.RenderTransform>
                             <ScaleTransform x:Name="sc" ScaleX="1" ScaleY="1"/>
                         </Grid.RenderTransform>
@@ -380,7 +380,7 @@
         </Setter>
     </Style>
 
-    <!-- 底部常驻导航坞按钮 -->
+    <!-- 底部常驻导航坞按钮（整块透明热区） -->
     <Style x:Key="DockBtn" TargetType="Button">
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>
@@ -391,7 +391,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Grid Margin="2,4" RenderTransformOrigin="0.5,0.5">
+                    <Grid Background="Transparent" Margin="2,4" RenderTransformOrigin="0.5,0.5">
                         <Grid.RenderTransform>
                             <ScaleTransform x:Name="sc" ScaleX="1" ScaleY="1"/>
                         </Grid.RenderTransform>
@@ -519,7 +519,7 @@
         </Setter>
     </Style>
 
-    <!-- 无边框轻微调按钮（‹ / ›） -->
+    <!-- 无边框轻微调按钮（‹ / ›，整块透明热区） -->
     <Style x:Key="MicroStepBtn" TargetType="Button">
         <Setter Property="Width" Value="20"/>
         <Setter Property="Height" Value="24"/>
@@ -532,7 +532,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Grid RenderTransformOrigin="0.5,0.5">
+                    <Grid Background="Transparent" RenderTransformOrigin="0.5,0.5">
                         <Grid.RenderTransform>
                             <ScaleTransform x:Name="sc" ScaleX="1" ScaleY="1"/>
                         </Grid.RenderTransform>
@@ -642,7 +642,9 @@
                                 <RepeatButton Command="Slider.DecreaseLarge">
                                     <RepeatButton.Template>
                                         <ControlTemplate TargetType="RepeatButton">
-                                            <Border Height="4" CornerRadius="2,0,0,2" Background="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                                            <Grid Background="Transparent" Height="16">
+                                                <Border Height="4" CornerRadius="2,0,0,2" Background="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                                            </Grid>
                                         </ControlTemplate>
                                     </RepeatButton.Template>
                                 </RepeatButton>
@@ -660,7 +662,7 @@
                                 <Thumb Width="16" Height="16" Cursor="Hand">
                                     <Thumb.Template>
                                         <ControlTemplate TargetType="Thumb">
-                                            <Grid>
+                                            <Grid Background="Transparent">
                                                 <Ellipse Fill="{DynamicResource ThumbOuterBg}" Stroke="{DynamicResource CardRim}" StrokeThickness="1"/>
                                                 <Ellipse x:Name="inner" Width="8" Height="8" Fill="{DynamicResource AccentBrush}" RenderTransformOrigin="0.5,0.5">
                                                     <Ellipse.RenderTransform>

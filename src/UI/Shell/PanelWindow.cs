@@ -85,6 +85,7 @@ namespace HwCharge
 
         private Grid _pageHost;
         private Border _turboTopGlow;
+        private int _lastGlowTier = -1;
         private TextBlock _txtHeaderTitle;
         private Button _btnHeaderAction;
         private TextBlock _icoHeaderAction;
@@ -427,9 +428,11 @@ namespace HwCharge
             if (_turboTopGlow != null)
             {
                 LinearGradientBrush glow = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-                glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x24, turboCol.R, turboCol.G, turboCol.B), 0.0));
-                glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, turboCol.R, turboCol.G, turboCol.B), 1.0));
+                glow.GradientStops.Add(new GradientStop(Colors.Transparent, 0.0));
+                glow.GradientStops.Add(new GradientStop(Colors.Transparent, 1.0));
                 _turboTopGlow.Background = glow;
+                _turboTopGlow.Opacity = 1.0;
+                _lastGlowTier = -1;
             }
             if (_homePage != null) _homePage.RefreshThemeBrushes();
             UpdateDockVisual();
@@ -683,8 +686,34 @@ namespace HwCharge
         {
             HubState state = _host.BuildSnapshot();
 
-            bool isTurbo = (state.PerfTier == PerfTier.FullBoost);
-            FluentAnim.AnimateOpacity(_turboTopGlow, isTurbo ? 1.0 : 0.0, 280, IsVisible && AnimationsAllowed);
+            int glowTier = (int)state.PerfTier;
+            if (glowTier != _lastGlowTier && _turboTopGlow != null)
+            {
+                _lastGlowTier = glowTier;
+                Color baseC = (glowTier == 0) ? (Color)Resources["EcoColor"]
+                            : (glowTier == 2) ? (Color)Resources["TurboColor"]
+                                              : (Color)Resources["AccentColor"];
+                byte topAlpha = (glowTier == 0) ? (byte)0x1D
+                              : (glowTier == 2) ? (byte)0x32
+                                                : (byte)0x16;
+                LinearGradientBrush lg = _turboTopGlow.Background as LinearGradientBrush;
+                if (lg != null && lg.GradientStops.Count >= 2 && !lg.IsFrozen)
+                {
+                    bool animGlow = IsVisible && AnimationsAllowed;
+                    Color target0 = Color.FromArgb(topAlpha, baseC.R, baseC.G, baseC.B);
+                    Color target1 = Color.FromArgb(0x00, baseC.R, baseC.G, baseC.B);
+                    if (animGlow)
+                    {
+                        lg.GradientStops[0].BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(target0, TimeSpan.FromMilliseconds(320)) { EasingFunction = FluentAnim.SoftOut });
+                        lg.GradientStops[1].BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(target1, TimeSpan.FromMilliseconds(320)) { EasingFunction = FluentAnim.SoftOut });
+                    }
+                    else
+                    {
+                        lg.GradientStops[0].Color = target0;
+                        lg.GradientStops[1].Color = target1;
+                    }
+                }
+            }
             UpdateHeaderAction(state);
 
             switch (_currentPage)

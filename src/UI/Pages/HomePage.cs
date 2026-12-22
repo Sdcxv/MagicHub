@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 
 namespace HwCharge
@@ -41,13 +42,18 @@ namespace HwCharge
         private readonly Canvas _turboSweepCanvas;
         private readonly Border _turboSweepBar, _perfPill;
         private readonly SolidColorBrush _perfPillBrush = new SolidColorBrush();
+        private readonly SolidColorBrush _modeDotBrush = new SolidColorBrush();
         private readonly TranslateTransform _turboSweepTx, _perfPillTx;
+        private readonly Ellipse _modePulseDot, _modePulseRing;
+        private readonly ScaleTransform _modePulseRingSc;
         private readonly Grid _perfTrackGrid;
         private readonly Button _btnPerfEco, _btnPerfBal, _btnPerfTurbo;
+        private readonly TextBlock _icoPerfEco, _icoPerfBal, _icoPerfTurbo;
         private readonly TextBlock _lblPerfEco, _lblPerfBal, _lblPerfTurbo, _txtPerfMeta;
 
         private int _lastPerfIdx = -1;
         private int _lastAudIdx = -1;
+        private int _activeAnimMode = -1;
         private bool _turboAnimRunning;
 
         public bool IsBrightnessBusy
@@ -146,6 +152,11 @@ namespace HwCharge
             _turboSweepCanvas = (Canvas)Root.FindName("TurboSweepCanvas");
             _turboSweepBar    = (Border)Root.FindName("TurboSweepBar");
             _turboSweepTx     = (TranslateTransform)Root.FindName("TurboSweepTx");
+            _modePulseDot     = (Ellipse)Root.FindName("ModePulseDot");
+            _modePulseRing    = (Ellipse)Root.FindName("ModePulseRing");
+            _modePulseRingSc  = (ScaleTransform)Root.FindName("ModePulseRingSc");
+            _modePulseDot.Fill  = _modeDotBrush;
+            _modePulseRing.Fill = _modeDotBrush;
             _perfTrackGrid    = (Grid)Root.FindName("PerfTrackGrid");
             _perfPill         = (Border)Root.FindName("PerfPill");
             _perfPill.Background = _perfPillBrush;
@@ -153,6 +164,9 @@ namespace HwCharge
             _btnPerfEco       = (Button)Root.FindName("BtnPerfEco");
             _btnPerfBal       = (Button)Root.FindName("BtnPerfBal");
             _btnPerfTurbo     = (Button)Root.FindName("BtnPerfTurbo");
+            _icoPerfEco       = (TextBlock)Root.FindName("IcoPerfEco");
+            _icoPerfBal       = (TextBlock)Root.FindName("IcoPerfBal");
+            _icoPerfTurbo     = (TextBlock)Root.FindName("IcoPerfTurbo");
             _lblPerfEco       = (TextBlock)Root.FindName("LblPerfEco");
             _lblPerfBal       = (TextBlock)Root.FindName("LblPerfBal");
             _lblPerfTurbo     = (TextBlock)Root.FindName("LblPerfTurbo");
@@ -185,12 +199,10 @@ namespace HwCharge
         public void RefreshThemeBrushes()
         {
             if (_turboSweepBar == null) return;
-            Color turbo = (Color)_win.Resources["TurboColor"];
-            LinearGradientBrush lg = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
-            lg.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, turbo.R, turbo.G, turbo.B), 0.0));
-            lg.GradientStops.Add(new GradientStop(Color.FromArgb(0xDD, turbo.R, turbo.G, turbo.B), 0.5));
-            lg.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, turbo.R, turbo.G, turbo.B), 1.0));
-            _turboSweepBar.Background = lg;
+            _activeAnimMode = -1;
+            Color c = ((int)_host.CurrentPerfTier == 2) ? (Color)_win.Resources["TurboColor"] : (Color)_win.Resources["AccentColor"];
+            byte a = ((int)_host.CurrentPerfTier == 2) ? (byte)0xE6 : (byte)0x70;
+            RefreshSweepBrush(c, a);
         }
 
         public static string FormatAcIdleChargeStatus(HubState s, int pct)
@@ -221,7 +233,8 @@ namespace HwCharge
             Color tierColor = (pIdx == 0) ? (Color)_win.Resources["EcoColor"]
                             : (pIdx == 2) ? (Color)_win.Resources["TurboColor"]
                                           : (Color)_win.Resources["AccentColor"];
-            Charts.DrawSparkline(_powerSparkCanvas, s.PowerHist, tierColor, 0, 35, true, 140, 36);
+            double strokeW = (pIdx == 0) ? 1.35 : (pIdx == 2 ? 1.9 : 1.6);
+            Charts.DrawSparkline(_powerSparkCanvas, s.PowerHist, tierColor, 0, 8.5, true, 204, 42, null, null, strokeW, pIdx);
 
             _txtLiveTemp.Text = (t.CpuTempC > 0) ? (t.CpuTempC + " ℃") : "--";
             _txtLiveTemp.Foreground = (t.CpuTempC >= 90) ? (Brush)_win.Resources["TurboBrush"]
@@ -398,6 +411,7 @@ namespace HwCharge
 
             bool animatePerf = (_lastPerfIdx >= 0 && _lastPerfIdx != pIdx && _win.IsVisible && PanelWindow.AnimationsAllowed);
             FluentAnim.AnimateBrushColor(_perfPillBrush, tierColor, 240, animatePerf);
+            FluentAnim.AnimateBrushColor(_modeDotBrush, tierColor, 240, animatePerf);
             PanelWindow.MoveSegmentedPill(_perfTrackGrid, _perfPillTx, 3, pIdx, animatePerf, 300.0);
             _lastPerfIdx = pIdx;
 
@@ -405,38 +419,102 @@ namespace HwCharge
             SetSegText(_lblPerfEco,   pIdx == 0, activeInk, sec);
             SetSegText(_lblPerfBal,   pIdx == 1, activeInk, sec);
             SetSegText(_lblPerfTurbo, pIdx == 2, activeInk, sec);
+            _icoPerfEco.Foreground   = (pIdx == 0) ? activeInk : sec;
+            _icoPerfBal.Foreground   = (pIdx == 1) ? activeInk : sec;
+            _icoPerfTurbo.Foreground = (pIdx == 2) ? activeInk : sec;
 
-            UpdateTurboSweep(pIdx == 2);
+            UpdateModeAtmosphere(pIdx);
         }
 
-        private void UpdateTurboSweep(bool active)
+        private void UpdateModeAtmosphere(int pIdx)
         {
-            if (active && _win.IsVisible && PanelWindow.AnimationsAllowed)
+            if (!_win.IsVisible || !PanelWindow.AnimationsAllowed)
             {
+                StopAnimations();
+                return;
+            }
+
+            if (_activeAnimMode == pIdx && _turboAnimRunning) return;
+            _activeAnimMode = pIdx;
+            _turboAnimRunning = true;
+
+            // 状态点呼吸/声呐脉冲：省电(3.4s 舒缓静息) / 平衡(2.1s 智能节律) / 高能(1.1s 疾速声呐)
+            double durMs = (pIdx == 0) ? 3400 : (pIdx == 2 ? 1100 : 2100);
+            double maxScale = (pIdx == 0) ? 1.55 : (pIdx == 2 ? 2.15 : 1.75);
+            double peakOp = (pIdx == 0) ? 0.36 : (pIdx == 2 ? 0.62 : 0.44);
+
+            DoubleAnimation ringScX = new DoubleAnimation(0.75, maxScale, TimeSpan.FromMilliseconds(durMs))
+            {
+                RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            DoubleAnimation ringScY = new DoubleAnimation(0.75, maxScale, TimeSpan.FromMilliseconds(durMs))
+            {
+                RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            DoubleAnimation ringOp = new DoubleAnimation(peakOp, 0.0, TimeSpan.FromMilliseconds(durMs))
+            {
+                RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+            };
+            _modePulseRingSc.BeginAnimation(ScaleTransform.ScaleXProperty, ringScX);
+            _modePulseRingSc.BeginAnimation(ScaleTransform.ScaleYProperty, ringScY);
+            _modePulseRing.BeginAnimation(UIElement.OpacityProperty, ringOp);
+
+            // 顶边流光扫描：高能红色疾速掠过 / 平衡极轻缓扫 / 省电静谧隐藏
+            if (pIdx == 2)
+            {
+                RefreshSweepBrush((Color)_win.Resources["TurboColor"], 0xE6);
                 _turboSweepCanvas.Visibility = Visibility.Visible;
-                if (!_turboAnimRunning)
-                {
-                    _turboAnimRunning = true;
-                    DoubleAnimationUsingKeyFrames anim = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
-                    anim.KeyFrames.Add(new LinearDoubleKeyFrame(-90, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(0))));
-                    anim.KeyFrames.Add(new EasingDoubleKeyFrame(340, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(1500)), new CubicEase { EasingMode = EasingMode.EaseInOut }));
-                    anim.KeyFrames.Add(new DiscreteDoubleKeyFrame(-90, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(3400))));
-                    _turboSweepTx.BeginAnimation(TranslateTransform.XProperty, anim);
-                }
+                DoubleAnimationUsingKeyFrames anim = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
+                anim.KeyFrames.Add(new LinearDoubleKeyFrame(-92, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(0))));
+                anim.KeyFrames.Add(new EasingDoubleKeyFrame(340, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(1250)), new CubicEase { EasingMode = EasingMode.EaseInOut }));
+                anim.KeyFrames.Add(new DiscreteDoubleKeyFrame(-92, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(2400))));
+                _turboSweepTx.BeginAnimation(TranslateTransform.XProperty, anim);
+            }
+            else if (pIdx == 1)
+            {
+                RefreshSweepBrush((Color)_win.Resources["AccentColor"], 0x70);
+                _turboSweepCanvas.Visibility = Visibility.Visible;
+                DoubleAnimationUsingKeyFrames anim = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
+                anim.KeyFrames.Add(new LinearDoubleKeyFrame(-92, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(0))));
+                anim.KeyFrames.Add(new EasingDoubleKeyFrame(340, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(2400)), new CubicEase { EasingMode = EasingMode.EaseInOut }));
+                anim.KeyFrames.Add(new DiscreteDoubleKeyFrame(-92, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(4600))));
+                _turboSweepTx.BeginAnimation(TranslateTransform.XProperty, anim);
             }
             else
             {
-                StopAnimations();
+                _turboSweepTx.BeginAnimation(TranslateTransform.XProperty, null);
+                _turboSweepTx.X = -92;
+                _turboSweepCanvas.Visibility = Visibility.Collapsed;
             }
+        }
+
+        private void RefreshSweepBrush(Color c, byte alpha)
+        {
+            if (_turboSweepBar == null) return;
+            LinearGradientBrush lg = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
+            lg.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, c.R, c.G, c.B), 0.0));
+            lg.GradientStops.Add(new GradientStop(Color.FromArgb(alpha, c.R, c.G, c.B), 0.5));
+            lg.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, c.R, c.G, c.B), 1.0));
+            _turboSweepBar.Background = lg;
         }
 
         public void StopAnimations()
         {
+            _activeAnimMode = -1;
             if (_turboAnimRunning)
             {
                 _turboAnimRunning = false;
                 _turboSweepTx.BeginAnimation(TranslateTransform.XProperty, null);
-                _turboSweepTx.X = -90;
+                _turboSweepTx.X = -92;
+                _modePulseRingSc.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                _modePulseRingSc.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                _modePulseRing.BeginAnimation(UIElement.OpacityProperty, null);
+                _modePulseRingSc.ScaleX = 1.0;
+                _modePulseRingSc.ScaleY = 1.0;
+                _modePulseRing.Opacity = 0.25;
             }
             _turboSweepCanvas.Visibility = Visibility.Collapsed;
         }
