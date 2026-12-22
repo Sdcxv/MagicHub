@@ -1,10 +1,7 @@
-<#
+﻿<#
 .SYNOPSIS
-  Build HwCharge CLI and GUI executables using the built-in .NET Framework csc.exe.
+  Build HwCharge CLI and MagicHub v2 GUI executables using built-in .NET Framework csc.exe.
   No Visual Studio, MSBuild, or SDK installation required.
-.NOTES
-  Run from the project root: .\build.ps1
-  Output goes to .\bin\
 #>
 $ErrorActionPreference = 'Stop'
 
@@ -14,8 +11,8 @@ if (-not (Test-Path $csc)) {
     exit 1
 }
 
-$srcDir  = Join-Path $PSScriptRoot 'src'
-$binDir  = Join-Path $PSScriptRoot 'bin'
+$srcDir   = Join-Path $PSScriptRoot 'src'
+$binDir   = Join-Path $PSScriptRoot 'bin'
 $toolsDir = Join-Path $PSScriptRoot 'tools'
 $manifest = Join-Path $srcDir 'app.manifest'
 
@@ -23,30 +20,23 @@ if (-not (Test-Path $binDir)) { New-Item -ItemType Directory -Path $binDir | Out
 
 $shared = @(
     (Join-Path $srcDir 'WmiBattery.cs'),
+    (Join-Path $srcDir 'SmuTuner.cs'),
     (Join-Path $srcDir 'SystemIntegration.cs')
 )
 
-# --- App icon ---
-# Generate a static .ico (green "70" badge, same look as the tray icon) so the
-# taskbar/Alt-Tab/Explorer shows the app icon. Skipped if already present.
-$appIcon = Join-Path $srcDir 'app.ico'
-$iconGen = Join-Path $binDir 'IconGen.exe'
+$appIcon    = Join-Path $srcDir 'app.ico'
+$iconGen    = Join-Path $binDir 'IconGen.exe'
 $iconGenSrc = Join-Path $toolsDir 'IconGen.cs'
 
 if (-not (Test-Path $appIcon) -and (Test-Path $iconGenSrc)) {
     Write-Host "Generating app icon ..." -ForegroundColor Cyan
     if (-not (Test-Path $iconGen)) {
         & $csc /nologo /codepage:65001 /utf8output /optimize+ /target:exe /platform:anycpu `
-            /r:System.Drawing.dll `
-            /out:$iconGen `
-            $iconGenSrc
+            /r:System.Drawing.dll /out:$iconGen $iconGenSrc
         if ($LASTEXITCODE -ne 0) { Write-Error "IconGen build failed."; exit 1 }
     }
     & $iconGen $appIcon
     if ($LASTEXITCODE -ne 0) { Write-Error "Icon generation failed."; exit 1 }
-    Write-Host "  -> $appIcon" -ForegroundColor Green
-} elseif (-not (Test-Path $appIcon)) {
-    Write-Warning "No app.ico and no IconGen.cs - building without an icon."
 }
 
 $iconArgs = @()
@@ -67,20 +57,41 @@ Write-Host "Building HwChargeCli.exe ..." -ForegroundColor Cyan
 if ($LASTEXITCODE -ne 0) { Write-Error "CLI build failed."; exit 1 }
 Write-Host ("  -> {0} ({1:N0} bytes)" -f $cliOut, (Get-Item $cliOut).Length) -ForegroundColor Green
 
-# --- GUI build (WPF + Win11 Fluent 2 Native Acrylic) ---
+# --- GUI build (MagicHub v2 — 独立 XAML 资源嵌入) ---
 $wpfDir = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\WPF'
 $guiSources = $shared + @(
     (Join-Path $srcDir 'HardwareControls.cs'),
     (Join-Path $srcDir 'NahimicController.cs'),
     (Join-Path $srcDir 'TrayIconRenderer.cs'),
     (Join-Path $srcDir 'FluentContextMenuWindow.cs'),
-    (Join-Path $srcDir 'FluentFlyoutWindow.cs'),
+    (Join-Path $srcDir 'Model\HubState.cs'),
+    (Join-Path $srcDir 'Model\RulesEngine.cs'),
+    (Join-Path $srcDir 'UI\Controls\Charts.cs'),
+    (Join-Path $srcDir 'UI\Shell\PanelWindow.cs'),
+    (Join-Path $srcDir 'UI\Pages\HomePage.cs'),
+    (Join-Path $srcDir 'UI\Pages\TuningPage.cs'),
+    (Join-Path $srcDir 'UI\Pages\MonitorPage.cs'),
+    (Join-Path $srcDir 'UI\Pages\BatteryPage.cs'),
+    (Join-Path $srcDir 'UI\Pages\DisplayAudioPage.cs'),
+    (Join-Path $srcDir 'UI\Pages\SettingsPage.cs'),
     (Join-Path $srcDir 'TrayHost.cs'),
     (Join-Path $srcDir 'GuiProgram.cs')
 )
+
+$xamlResources = @(
+    ("/resource:" + (Join-Path $srcDir 'UI\Theme\Tokens.xaml') + ",Tokens.xaml"),
+    ("/resource:" + (Join-Path $srcDir 'UI\Shell\PanelWindow.xaml') + ",PanelWindow.xaml"),
+    ("/resource:" + (Join-Path $srcDir 'UI\Pages\HomePage.xaml') + ",HomePage.xaml"),
+    ("/resource:" + (Join-Path $srcDir 'UI\Pages\TuningPage.xaml') + ",TuningPage.xaml"),
+    ("/resource:" + (Join-Path $srcDir 'UI\Pages\MonitorPage.xaml') + ",MonitorPage.xaml"),
+    ("/resource:" + (Join-Path $srcDir 'UI\Pages\BatteryPage.xaml') + ",BatteryPage.xaml"),
+    ("/resource:" + (Join-Path $srcDir 'UI\Pages\DisplayAudioPage.xaml') + ",DisplayAudioPage.xaml"),
+    ("/resource:" + (Join-Path $srcDir 'UI\Pages\SettingsPage.xaml') + ",SettingsPage.xaml")
+)
+
 $guiOut = Join-Path $binDir 'HwCharge.exe'
 
-Write-Host "Building HwCharge.exe (WPF Fluent 2) ..." -ForegroundColor Cyan
+Write-Host "Building HwCharge.exe (MagicHub v2 WPF Fluent 2) ..." -ForegroundColor Cyan
 & $csc /nologo /codepage:65001 /utf8output /optimize+ /target:winexe /platform:anycpu `
     /r:System.Management.dll `
     /r:System.Windows.Forms.dll `
@@ -91,10 +102,13 @@ Write-Host "Building HwCharge.exe (WPF Fluent 2) ..." -ForegroundColor Cyan
     ("/r:" + (Join-Path $wpfDir 'WindowsBase.dll')) `
     /win32manifest:$manifest `
     @iconArgs `
+    @xamlResources `
     /out:$guiOut `
     @guiSources
 
 if ($LASTEXITCODE -ne 0) { Write-Error "GUI build failed."; exit 1 }
 Write-Host ("  -> {0} ({1:N0} bytes)" -f $guiOut, (Get-Item $guiOut).Length) -ForegroundColor Green
 
+$nativeDir = Join-Path $PSScriptRoot 'native'
+if (Test-Path $nativeDir) { Copy-Item (Join-Path $nativeDir '*') $binDir -Force }
 Write-Host "`nBuild complete. Run bin\HwCharge.exe as Administrator." -ForegroundColor Yellow

@@ -241,6 +241,80 @@ namespace HwCharge
             lower = (byte)l;
             upper = (byte)u;
         }
+
+        public static ChargeControlMode GetPrevChargeMode()
+        {
+            int m = ReadInt("PrevControlMode", (int)ChargeControlMode.Adaptive);
+            if (m == (int)ChargeControlMode.FullOnce || m < 0 || m > 3) return ChargeControlMode.Adaptive;
+            return (ChargeControlMode)m;
+        }
+        public static void SetPrevChargeMode(ChargeControlMode mode)
+        {
+            if (mode != ChargeControlMode.FullOnce) WriteInt("PrevControlMode", (int)mode);
+        }
+
+        // 工作时段设置（区分工作日与周末）
+        public static bool GetWorkdayEnabled() { return ReadInt("WorkdayEnabled", 1) != 0; }
+        public static void SetWorkdayEnabled(bool v) { WriteInt("WorkdayEnabled", v ? 1 : 0); }
+        public static int GetWorkdayStartHour() { return Math.Max(0, Math.Min(22, ReadInt("WorkdayStartHour", 8))); }
+        public static void SetWorkdayStartHour(int h) { WriteInt("WorkdayStartHour", Math.Max(0, Math.Min(22, h))); }
+        public static int GetWorkdayEndHour() { return Math.Max(1, Math.Min(23, ReadInt("WorkdayEndHour", 18))); }
+        public static void SetWorkdayEndHour(int h) { WriteInt("WorkdayEndHour", Math.Max(1, Math.Min(23, h))); }
+
+        public static bool GetWeekendEnabled() { return ReadInt("WeekendEnabled", 0) != 0; }
+        public static void SetWeekendEnabled(bool v) { WriteInt("WeekendEnabled", v ? 1 : 0); }
+        public static int GetWeekendStartHour() { return Math.Max(0, Math.Min(22, ReadInt("WeekendStartHour", 9))); }
+        public static void SetWeekendStartHour(int h) { WriteInt("WeekendStartHour", Math.Max(0, Math.Min(22, h))); }
+        public static int GetWeekendEndHour() { return Math.Max(1, Math.Min(23, ReadInt("WeekendEndHour", 18))); }
+        public static void SetWeekendEndHour(int h) { WriteInt("WeekendEndHour", Math.Max(1, Math.Min(23, h))); }
+
+        public static bool IsInWorkWindow(DateTime localNow)
+        {
+            bool isWeekend = (localNow.DayOfWeek == DayOfWeek.Saturday || localNow.DayOfWeek == DayOfWeek.Sunday);
+            if (isWeekend)
+            {
+                if (!GetWeekendEnabled()) return false;
+                int s = GetWeekendStartHour();
+                int e = GetWeekendEndHour();
+                return localNow.Hour >= s && localNow.Hour < e;
+            }
+            else
+            {
+                if (!GetWorkdayEnabled()) return false;
+                int s = GetWorkdayStartHour();
+                int e = GetWorkdayEndHour();
+                return localNow.Hour >= s && localNow.Hour < e;
+            }
+        }
+
+        // 规则开关
+        public static bool GetLowBatteryLockEnabled() { return ReadInt("LowBatteryLockEnabled", 1) != 0; }
+        public static void SetLowBatteryLockEnabled(bool v) { WriteInt("LowBatteryLockEnabled", v ? 1 : 0); }
+
+        public static bool GetSmartAlertsEnabled() { return ReadInt("SmartAlertsEnabled", 1) != 0; }
+        public static void SetSmartAlertsEnabled(bool v) { WriteInt("SmartAlertsEnabled", v ? 1 : 0); }
+
+        // 5800H 调优预设与参数
+        public static int GetTuningPreset() { return Math.Max(0, Math.Min(3, ReadInt("TuningPreset", 0))); }
+        public static void SetTuningPreset(int p) { WriteInt("TuningPreset", Math.Max(0, Math.Min(3, p))); }
+
+        public static int GetTuneStapmW() { return Math.Max(15, Math.Min(65, ReadInt("TuneStapmW", 35))); }
+        public static void SetTuneStapmW(int v) { WriteInt("TuneStapmW", Math.Max(15, Math.Min(65, v))); }
+
+        public static int GetTuneFastW() { return Math.Max(15, Math.Min(65, ReadInt("TuneFastW", 54))); }
+        public static void SetTuneFastW(int v) { WriteInt("TuneFastW", Math.Max(15, Math.Min(65, v))); }
+
+        public static int GetTuneSlowW() { return Math.Max(15, Math.Min(65, ReadInt("TuneSlowW", 45))); }
+        public static void SetTuneSlowW(int v) { WriteInt("TuneSlowW", Math.Max(15, Math.Min(65, v))); }
+
+        public static int GetTuneTctlC() { return Math.Max(70, Math.Min(100, ReadInt("TuneTctlC", 95))); }
+        public static void SetTuneTctlC(int v) { WriteInt("TuneTctlC", Math.Max(70, Math.Min(100, v))); }
+
+        public static int GetTuneMaxFreqMhz() { return Math.Max(0, Math.Min(4500, ReadInt("TuneMaxFreqMhz", 0))); }
+        public static void SetTuneMaxFreqMhz(int v) { WriteInt("TuneMaxFreqMhz", Math.Max(0, Math.Min(4500, v))); }
+
+        public static bool GetTuneAutoApplyBoot() { return ReadInt("TuneAutoApplyBoot", 0) != 0; }
+        public static void SetTuneAutoApplyBoot(bool v) { WriteInt("TuneAutoApplyBoot", v ? 1 : 0); }
     }
 
     /// <summary>

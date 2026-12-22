@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Management;
 
 namespace HwCharge
@@ -34,6 +34,11 @@ namespace HwCharge
                 {
                     Console.WriteLine(WmiBatteryClient.ProbeAllReadOnly());
                     return 0;
+                }
+
+                if (string.Equals(args[0], "smu", StringComparison.OrdinalIgnoreCase))
+                {
+                    return HandleSmu(args);
                 }
 
                 PrintUsage();
@@ -116,6 +121,24 @@ namespace HwCharge
             Console.WriteLine(
                 "Updated: mode={0}, lower={1}%, upper={2}%",
                 verified.Mode, verified.Lower, verified.Upper);
+            return 0;
+        }
+
+        private static int HandleSmu(string[] args)
+        {
+            if (args.Length >= 6 && string.Equals(args[1], "set", StringComparison.OrdinalIgnoreCase))
+            {
+                int a, b, c, d;
+                if (!int.TryParse(args[2], out a) || !int.TryParse(args[3], out b) || !int.TryParse(args[4], out c) || !int.TryParse(args[5], out d))
+                { Console.Error.WriteLine("参数必须是整数"); return 2; }
+                Console.WriteLine(SmuTuner.Apply(a, b, c, d));
+            }
+            SmuLimits r = SmuTuner.Read();
+            if (!r.Ok) { Console.Error.WriteLine("SMU 不可用：" + r.Error); return 1; }
+            Console.WriteLine("持续功率 {0:F1} W（实际 {1:F1}）", r.StapmLimit, r.StapmValue);
+            Console.WriteLine("瞬时功率 {0:F1} W（实际 {1:F1}）", r.FastLimit, r.FastValue);
+            Console.WriteLine("慢速功率 {0:F1} W（实际 {1:F1}）", r.SlowLimit, r.SlowValue);
+            Console.WriteLine("温度墙   {0:F1} ℃（实际 {1:F1}）", r.TctlTemp, r.TctlValue);
             return 0;
         }
 

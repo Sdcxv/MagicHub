@@ -134,6 +134,8 @@ namespace HwCharge
         public static string ProbeAllReadOnly()
         {
             var sb = new System.Text.StringBuilder();
+            sb.AppendLine("Version (01 01 GVER):     " + FormatHex(SafeInvoke(0x01, 0x01), 12));
+            sb.AppendLine("TempMap (02 01 GTSI):     " + FormatHex(SafeInvoke(0x02, 0x01), 12));
             sb.AppendLine("Battery (03 11 GBTT):     " + FormatHex(SafeInvoke(0x03, 0x11), 12));
             sb.AppendLine("Turbo   (04 0E GTUB):     " + FormatHex(SafeInvoke(0x04, 0x0E), 12));
             sb.AppendLine("FnLock  (04 06 GFRS):     " + FormatHex(SafeInvoke(0x04, 0x06), 12));

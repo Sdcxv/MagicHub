@@ -1,0 +1,51 @@
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      Width="360" Height="560" SnapsToDevicePixels="True" UseLayoutRounding="True">
+
+    <Border x:Name="RootBorder" CornerRadius="8" Background="{DynamicResource PanelBg}"
+            BorderBrush="{DynamicResource PanelRim}" BorderThickness="1" ClipToBounds="True">
+        <Grid>
+            <!-- 高能模式顶部极细微光晕（仅面板可见且高能模式生效） -->
+            <Border x:Name="TurboTopGlow" Height="44" VerticalAlignment="Top" CornerRadius="8,8,0,0" IsHitTestVisible="False" Opacity="0">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#28F43F5E" Offset="0"/>
+                        <GradientStop Color="#00F43F5E" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+            </Border>
+
+            <!-- 页面宿主（所有页面严格共享 360×560 固定容器，零高度跳动） -->
+            <Grid x:Name="PageHost"/>
+
+            <!-- 浮动通知层（脱离文档流，不透明实底，绝不挤压布局，不透字） -->
+            <Border x:Name="ToastBar" Visibility="Collapsed" Panel.ZIndex="50"
+                    VerticalAlignment="Bottom" Margin="16,0,16,46" Padding="12,9"
+                    CornerRadius="6" Background="{DynamicResource ToastInfoBg}"
+                    BorderBrush="{DynamicResource ToastInfoRim}" BorderThickness="1">
+                <Border.RenderTransform>
+                    <TranslateTransform x:Name="ToastTx" Y="8"/>
+                </Border.RenderTransform>
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="14" ShadowDepth="4" Direction="270" Opacity="0.32" Color="#000000"/>
+                </Border.Effect>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="IcoToast" Grid.Column="0" FontFamily="Segoe Fluent Icons" FontSize="13"
+                               Text="&#xE946;" VerticalAlignment="Center" Margin="0,0,8,0"
+                               Foreground="{DynamicResource AccentBrush}"/>
+                    <TextBlock x:Name="TxtToast" Grid.Column="1" FontSize="12" TextWrapping="Wrap"
+                               VerticalAlignment="Center" Foreground="{DynamicResource TextPrimary}"/>
+                    <Button x:Name="BtnToastClose" Grid.Column="2" Style="{StaticResource FlatBtn}"
+                            Padding="4,2" Margin="6,0,-4,0" ToolTip="关闭通知">
+                        <TextBlock FontFamily="Segoe Fluent Icons" FontSize="10" Text="&#xE711;"/>
+                    </Button>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Grid>

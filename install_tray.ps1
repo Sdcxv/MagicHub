@@ -24,6 +24,10 @@ Write-Host "`n=== [2/4] 部署 HwCharge.exe 与 HwChargeCli.exe 到 $InstallDir 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 Copy-Item (Join-Path $SrcBin 'HwCharge.exe')    $InstallDir -Force
 Copy-Item (Join-Path $SrcBin 'HwChargeCli.exe') $InstallDir -Force
+foreach ($nat in @('libryzenadj.dll','WinRing0x64.dll','WinRing0x64.sys','inpoutx64.dll')) {
+    $p = Join-Path $SrcBin $nat
+    if (Test-Path $p) { Copy-Item $p $InstallDir -Force }
+}
 
 Write-Host "`n=== [3/4] 恢复正常系统低电量节能阈值 (20%)，避免与性能切换互掐闪烁 ===" -ForegroundColor Cyan
 powercfg /s 381b4222-f694-41f0-9685-ff5bb260df2e

@@ -62,6 +62,9 @@ namespace HwCharge
         public int GpuDedMemMb;        // 核显专用显存 MB
         public int GpuSharedMemMb;     // 核显共享内存 MB
         public int BoardTempC;         // 0x06 TP0A 主板关键控温区
+        public int ExtraTemp07C;       // 0x07 TP02 扩展温区
+        public int ExtraTemp15C;       // 0x15 TP07 扩展温区
+        public int ExtraTemp16C;       // 0x16 TP08 扩展温区
         public double RamUsedGb;
         public double RamTotalGb;
         public int RamLoadPct;
@@ -285,11 +288,29 @@ namespace HwCharge
             return (r1 == 0 && r2 == 0 && r3 == 0 && r4 == 0) && (!onAc || tier != PerfTier.FullBoost || biosOk);
         }
 
+        public static int GetMaxProcessorFreqMhz(bool onAc)
+        {
+            return (int)ReadPowerValue(onAc, ref SubProcessor, ref GuidProcFreqMax, 0u);
+        }
+
+        public static bool SetMaxProcessorFreqMhz(bool onAc, int mhz)
+        {
+            Guid scheme;
+            if (!TryGetActiveScheme(out scheme)) return false;
+            uint val = (mhz <= 0 || mhz >= 4450) ? 0u : (uint)Math.Max(1800, Math.Min(4400, mhz));
+            uint r1 = onAc
+                ? PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidProcFreqMax, val)
+                : PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidProcFreqMax, val);
+            uint r2 = PowerSetActiveScheme(IntPtr.Zero, ref scheme);
+            return r1 == 0 && r2 == 0;
+        }
+
         // ==================== 2. 荣耀 BIOS 2.12 ACPI-WMI 原生硬件接口 ====================
 
         private static int _cachedPdPort = -1; // 0=Port1, 1=Port2
         private static DateTime _lastAuxEcUtc = DateTime.MinValue;
         private static int _auxGpuT = -1, _auxSocT = -1, _auxBoardT = -1, _auxChgT = -1, _auxMemT = -1, _auxPalmT = -1;
+        private static int _auxT07 = -1, _auxT15 = -1, _auxT16 = -1;
         private static double _auxBatVolts = 0;
         private static int _auxBatMa = 0;
 
@@ -1537,6 +1558,9 @@ namespace HwCharge
                 _auxChgT   = GetEcTempC(0x08);
                 _auxMemT   = GetEcTempC(0x0B);
                 _auxPalmT  = GetEcTempC(0x0F);
+                _auxT07    = GetEcTempC(0x07);
+                _auxT15    = GetEcTempC(0x15);
+                _auxT16    = GetEcTempC(0x16);
                 ReadBatteryElectricalEc(out _auxBatVolts, out _auxBatMa);
             }
             t.GpuTempC         = _auxGpuT;
@@ -1545,6 +1569,9 @@ namespace HwCharge
             t.ChargerTempC     = _auxChgT;
             t.MemTempC         = _auxMemT;
             t.PalmTempC        = _auxPalmT;
+            t.ExtraTemp07C     = _auxT07;
+            t.ExtraTemp15C     = _auxT15;
+            t.ExtraTemp16C     = _auxT16;
             t.ChassisTempC     = (_auxPalmT > 0) ? _auxPalmT : _auxSocT;
             t.BatteryVolts     = _auxBatVolts;
             t.BatteryCurrentMa = _auxBatMa;
