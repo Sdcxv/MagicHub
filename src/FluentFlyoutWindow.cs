@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -79,13 +79,24 @@ namespace HwCharge
         private FrameworkElement _monitorView;
         private FrameworkElement _settingsView;
 
-        // 独立可关闭提示条（不覆盖充电范围）
+        // 独立浮动提示条（脱离文档流，零布局抖动，跨 3 视图通用）
         private Border _alertBar;
+        private TextBlock _icoAlertToast;
         private TextBlock _txtAlertBar;
+        private TranslateTransform _alertBarTx;
+        private bool _alertShown;
 
         // --- View 1: 主面板 ---
+        private Border _turboAura;
         private Button _btnCpuCard;
         private Ellipse _dotModeStatus;
+        private Ellipse _dotModeRing;
+        private ScaleTransform _dotRingScale;
+        private Border _turboSweepTrack;
+        private Border _turboSweepBar;
+        private TranslateTransform _turboSweepTx;
+        private bool _turboAnimActive;
+        private int _lastRenderedPerfIdx = -1;
         private Canvas _cpuSparkCanvas;
         private TextBlock _txtCpuLoad, _txtCpuFreq, _txtCpuTemp, _txtCpuWatts;
 
@@ -118,27 +129,35 @@ namespace HwCharge
         private Button _btnFooterTicker;
         private TextBlock _txtFooterSpec;
 
-        // --- View 2: 监控（3 互不重复 Tab，固定等高） ---
+        // --- View 2: 监控（5 个单一主题 Tab，固定等高，零 XX与XX） ---
         private Grid _monTabTrack;
         private TranslateTransform _monTabSliderTx;
-        private Button _monBtnCpu, _monBtnPwr, _monBtnIo;
-        private TextBlock _lblMonCpu, _lblMonPwr, _lblMonIo;
-        private StackPanel _monPanelCpu, _monPanelPwr, _monPanelIo;
+        private Button _monBtnPerf, _monBtnTherm, _monBtnPwr, _monBtnDisk, _monBtnNet;
+        private TextBlock _lblMonPerf, _lblMonTherm, _lblMonPwr, _lblMonDisk, _lblMonNet;
+        private StackPanel _monPanelPerf, _monPanelTherm, _monPanelPwr, _monPanelDisk, _monPanelNet;
 
         private Canvas _graphCanvas;
         private TextBlock _txtGraphScale, _txtGraphNow;
         private Ellipse _graphDotPrimary;
 
-        // Tab 0: 处理器与散热
-        private TextBlock _cFreq, _cWatts, _cStapm, _cFanL, _cFanR;
-        private TextBlock _cTempCpu, _cTempBoard, _cTempSoc, _cTempMem, _cTempChg, _cTempPalm;
+        // Tab 0: 性能
+        private TextBlock _cFreq, _cWatts, _cStapm;
         private TextBlock _cGpu3d, _cGpuDed, _cGpuShr;
+        private TextBlock _mRamUsed, _mRamTotal, _mRamPct;
 
-        // Tab 1: 供电与电池
-        private TextBlock _pPort, _pProtoW, _pInputW, _pBatV, _pBatA, _pFlow, _pBatCap, _pBatCycles, _pBatTemp;
+        // Tab 1: 散热
+        private TextBlock _cFanL, _cFanR;
+        private TextBlock _cTempCpu, _cTempBoard, _cTempSoc, _cTempMem, _cTempChg, _cTempPalm;
 
-        // Tab 2: 存储与网络
-        private TextBlock _iRam, _iDiskR, _iDiskW, _iDiskFree, _iNetKind, _iNetLink, _iNetDown, _iNetUp;
+        // Tab 2: 供电
+        private TextBlock _pPort, _pSpec, _pProtoW, _pInputW;
+        private TextBlock _pFlow, _pBatV, _pBatA, _pBatTemp, _pBatCycles, _pBatCap;
+
+        // Tab 3: 存储
+        private TextBlock _iDiskFree, _iDiskR, _iDiskW;
+
+        // Tab 4: 网络
+        private TextBlock _iNetKind, _iNetLink, _iNetDown, _iNetUp;
 
         // --- View 3: 设置（与监控等高） ---
         private Grid _kbdTrackGrid;
@@ -270,23 +289,45 @@ namespace HwCharge
             // 单一语义色彩规范：
             // 蓝 (Accent): 激活的交互控件/开关
             // 绿 (Eco):    仅用于充电中 / 电池健康良好
-            // 橙 (Turbo):  仅用于高性能模式 / 高温预警
-            // 红 (Crit):   仅用于麦克风静音 / 低电量(<=20%) / 错误
+            // 红 (Turbo):  高能模式（高性能 50 W）
+            // 黄 (Warn):   高温 / 性能预警
+            // 红 (Crit):   麦克风静音 / 低电量(<=20%) / 错误
             Color signalBlue  = dark ? Color.FromRgb(96, 165, 250)  : Color.FromRgb(37, 99, 235);
             Color signalGreen = dark ? Color.FromRgb(52, 211, 153)  : Color.FromRgb(5, 150, 105);
+            Color signalTurbo = dark ? Color.FromRgb(244, 63, 94)   : Color.FromRgb(220, 38, 38);
             Color signalAmber = dark ? Color.FromRgb(251, 146, 60)  : Color.FromRgb(217, 119, 6);
             Color signalWarn  = dark ? Color.FromRgb(250, 204, 21)  : Color.FromRgb(180, 83, 9);
             Color signalCrit  = dark ? Color.FromRgb(248, 113, 113) : Color.FromRgb(220, 38, 38);
 
             Resources["AccentColor"]     = signalBlue;
             Resources["GreenColor"]      = signalGreen;
+            Resources["TurboColor"]      = signalTurbo;
             Resources["AmberColor"]      = signalAmber;
             Resources["AccentBrush"]     = new SolidColorBrush(signalBlue);
             Resources["PrimaryBtnBrush"] = new SolidColorBrush(Color.FromRgb(37, 99, 235));
             Resources["GreenBrush"]      = new SolidColorBrush(signalGreen);
+            Resources["TurboBrush"]      = new SolidColorBrush(signalTurbo);
             Resources["AmberBrush"]      = new SolidColorBrush(signalAmber);
             Resources["WarnBrush"]       = new SolidColorBrush(signalWarn);
             Resources["CriticalBrush"]   = new SolidColorBrush(signalCrit);
+
+            LinearGradientBrush turboAura = new LinearGradientBrush(
+                Color.FromArgb(dark ? (byte)54 : (byte)32, signalTurbo.R, signalTurbo.G, signalTurbo.B),
+                Color.FromArgb(0, signalTurbo.R, signalTurbo.G, signalTurbo.B),
+                new Point(0, 0), new Point(0, 1));
+            turboAura.Freeze();
+            Resources["TurboAuraBrush"] = turboAura;
+
+            LinearGradientBrush turboSweep = new LinearGradientBrush();
+            turboSweep.StartPoint = new Point(0, 0.5);
+            turboSweep.EndPoint = new Point(1, 0.5);
+            turboSweep.GradientStops.Add(new GradientStop(Color.FromArgb(0, signalTurbo.R, signalTurbo.G, signalTurbo.B), 0.0));
+            turboSweep.GradientStops.Add(new GradientStop(Color.FromArgb(dark ? (byte)215 : (byte)185, signalTurbo.R, signalTurbo.G, signalTurbo.B), 0.35));
+            turboSweep.GradientStops.Add(new GradientStop(dark ? Color.FromArgb(245, 255, 235, 238) : Color.FromArgb(230, 255, 241, 242), 0.5));
+            turboSweep.GradientStops.Add(new GradientStop(Color.FromArgb(dark ? (byte)215 : (byte)185, signalTurbo.R, signalTurbo.G, signalTurbo.B), 0.65));
+            turboSweep.GradientStops.Add(new GradientStop(Color.FromArgb(0, signalTurbo.R, signalTurbo.G, signalTurbo.B), 1.0));
+            turboSweep.Freeze();
+            Resources["TurboSweepBrush"] = turboSweep;
 
             if (dark)
             {
@@ -306,6 +347,14 @@ namespace HwCharge
                 Resources["ChipOnBlueRim"]       = new SolidColorBrush(Color.FromArgb(115, signalBlue.R, signalBlue.G, signalBlue.B));
                 Resources["ChipOnAmberBg"]       = new SolidColorBrush(Color.FromArgb(36, signalAmber.R, signalAmber.G, signalAmber.B));
                 Resources["ChipOnAmberRim"]      = new SolidColorBrush(Color.FromArgb(115, signalAmber.R, signalAmber.G, signalAmber.B));
+                Resources["ChipOnTurboBg"]       = new SolidColorBrush(Color.FromArgb(50, signalTurbo.R, signalTurbo.G, signalTurbo.B));
+                Resources["ChipOnTurboRim"]      = new SolidColorBrush(Color.FromArgb(185, signalTurbo.R, signalTurbo.G, signalTurbo.B));
+                Resources["TurboCardRimBrush"]   = new SolidColorBrush(Color.FromArgb(108, signalTurbo.R, signalTurbo.G, signalTurbo.B));
+
+                Resources["ToastInfoBg"]         = new SolidColorBrush(Color.FromArgb(255, 28, 33, 44));
+                Resources["ToastInfoRim"]        = new SolidColorBrush(Color.FromArgb(105, signalBlue.R, signalBlue.G, signalBlue.B));
+                Resources["ToastErrBg"]          = new SolidColorBrush(Color.FromArgb(255, 44, 24, 29));
+                Resources["ToastErrRim"]         = new SolidColorBrush(Color.FromArgb(145, 248, 113, 113));
 
                 Resources["TileIdleBgBrush"]     = new SolidColorBrush(Color.FromArgb(14, 255, 255, 255));
                 Resources["TileIdleStrokeBrush"] = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255));
@@ -356,6 +405,14 @@ namespace HwCharge
                 Resources["ChipOnBlueRim"]       = new SolidColorBrush(Color.FromArgb(92, signalBlue.R, signalBlue.G, signalBlue.B));
                 Resources["ChipOnAmberBg"]       = new SolidColorBrush(Color.FromArgb(28, signalAmber.R, signalAmber.G, signalAmber.B));
                 Resources["ChipOnAmberRim"]      = new SolidColorBrush(Color.FromArgb(92, signalAmber.R, signalAmber.G, signalAmber.B));
+                Resources["ChipOnTurboBg"]       = new SolidColorBrush(Color.FromArgb(30, signalTurbo.R, signalTurbo.G, signalTurbo.B));
+                Resources["ChipOnTurboRim"]      = new SolidColorBrush(Color.FromArgb(145, signalTurbo.R, signalTurbo.G, signalTurbo.B));
+                Resources["TurboCardRimBrush"]   = new SolidColorBrush(Color.FromArgb(92, signalTurbo.R, signalTurbo.G, signalTurbo.B));
+
+                Resources["ToastInfoBg"]         = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255));
+                Resources["ToastInfoRim"]        = new SolidColorBrush(Color.FromArgb(92, signalBlue.R, signalBlue.G, signalBlue.B));
+                Resources["ToastErrBg"]          = new SolidColorBrush(Color.FromArgb(255, 254, 242, 242));
+                Resources["ToastErrRim"]         = new SolidColorBrush(Color.FromArgb(128, 220, 38, 38));
 
                 Resources["TileIdleBgBrush"]     = new SolidColorBrush(Color.FromArgb(190, 255, 255, 255));
                 Resources["TileIdleStrokeBrush"] = new SolidColorBrush(Color.FromArgb(22, 15, 23, 42));
@@ -721,15 +778,34 @@ namespace HwCharge
 
   <Grid x:Name='ViewHost'>
 
+    <!-- 高能模式顶部氛围微光（仅 FullBoost 显示，零布局影响） -->
+    <Border x:Name='TurboAura' VerticalAlignment='Top' Height='104' CornerRadius='7,7,0,0'
+            Background='{DynamicResource TurboAuraBrush}' Opacity='0' IsHitTestVisible='False' Panel.ZIndex='0'/>
+
     <!-- ==================== 视图 1：主面板 ==================== -->
-    <StackPanel x:Name='MainView'>
+    <StackPanel x:Name='MainView' Panel.ZIndex='1'>
 
       <!-- 1. 处理器四要素同框（4 列等宽左对齐）+ 单线负载走势 -->
-      <Button x:Name='BtnCpuCard' Style='{StaticResource InteractiveCardBtn}' Margin='14,14,14,10' Padding='12,10' ToolTip='点击查看处理器温度、风扇与完整监控'>
+      <Button x:Name='BtnCpuCard' Style='{StaticResource InteractiveCardBtn}' Margin='14,14,14,10' Padding='12,10' ToolTip='查看处理器详情'>
         <StackPanel>
+          <!-- 高能模式顶部扫描光束（仅 FullBoost 显示） -->
+          <Border x:Name='TurboSweepTrack' Height='2' CornerRadius='1' Margin='-2,-6,-2,5' ClipToBounds='True' Visibility='Collapsed' IsHitTestVisible='False'>
+            <Border x:Name='TurboSweepBar' Width='108' Height='2' CornerRadius='1' HorizontalAlignment='Left' Background='{DynamicResource TurboSweepBrush}'>
+              <Border.RenderTransform>
+                <TranslateTransform x:Name='TurboSweepTx' X='-110'/>
+              </Border.RenderTransform>
+            </Border>
+          </Border>
           <Grid Margin='0,0,0,8'>
             <StackPanel Orientation='Horizontal' VerticalAlignment='Center'>
-              <Ellipse x:Name='DotModeStatus' Width='6' Height='6' Fill='{DynamicResource AccentBrush}' VerticalAlignment='Center' Margin='0,0,7,0'/>
+              <Grid Width='10' Height='10' Margin='0,0,6,0' VerticalAlignment='Center'>
+                <Ellipse x:Name='DotModeRing' Width='6' Height='6' Stroke='{DynamicResource TurboBrush}' StrokeThickness='1.3' Opacity='0' RenderTransformOrigin='0.5,0.5' IsHitTestVisible='False'>
+                  <Ellipse.RenderTransform>
+                    <ScaleTransform x:Name='DotRingScale' ScaleX='1' ScaleY='1'/>
+                  </Ellipse.RenderTransform>
+                </Ellipse>
+                <Ellipse x:Name='DotModeStatus' Width='6' Height='6' Fill='{DynamicResource AccentBrush}' HorizontalAlignment='Center' VerticalAlignment='Center'/>
+              </Grid>
               <TextBlock Text='处理器' FontSize='11.5' FontWeight='SemiBold' Foreground='{DynamicResource TextPrimaryBrush}' VerticalAlignment='Center'/>
             </StackPanel>
             <StackPanel Orientation='Horizontal' HorizontalAlignment='Right' VerticalAlignment='Center'>
@@ -911,20 +987,6 @@ namespace HwCharge
         </Button>
       </UniformGrid>
 
-      <!-- 独立可关闭通知/告警条（绝不覆盖充电范围） -->
-      <Border x:Name='AlertBar' Margin='14,0,14,8' CornerRadius='4' Background='{DynamicResource AlertInfoBg}' Padding='8,5' Visibility='Collapsed'>
-        <Grid>
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width='*'/>
-            <ColumnDefinition Width='Auto'/>
-          </Grid.ColumnDefinitions>
-          <TextBlock x:Name='TxtAlertBar' Grid.Column='0' Text='' FontSize='10.5' Foreground='{DynamicResource TextPrimaryBrush}' TextWrapping='Wrap' VerticalAlignment='Center'/>
-          <Button x:Name='BtnDismissAlert' Grid.Column='1' Style='{StaticResource GhostIconBtn}' Width='22' Height='22' Margin='4,0,0,0' ToolTip='关闭提示'>
-            <TextBlock FontFamily='{StaticResource IconFont}' Text='&#xE711;' FontSize='9'/>
-          </Button>
-        </Grid>
-      </Border>
-
       <!-- 5. 极简底栏 -->
       <Border Height='1' Background='{DynamicResource DividerBrush}' Margin='14,0'/>
       <Grid Margin='10,5,10,6'>
@@ -981,10 +1043,12 @@ namespace HwCharge
         </Button>
       </Grid>
 
-      <!-- 3 互不重复分类 Tabs -->
+      <!-- 5 单主题分类 Tabs（性能 / 散热 / 供电 / 存储 / 网络） -->
       <Border Grid.Row='1' Margin='14,0,14,10' CornerRadius='6' Background='{DynamicResource WellBgBrush}' Padding='2'>
         <Grid x:Name='MonTabTrack' Height='28'>
           <Grid.ColumnDefinitions>
+            <ColumnDefinition Width='*'/>
+            <ColumnDefinition Width='*'/>
             <ColumnDefinition Width='*'/>
             <ColumnDefinition Width='*'/>
             <ColumnDefinition Width='*'/>
@@ -994,14 +1058,20 @@ namespace HwCharge
               <TranslateTransform x:Name='MonTabSliderTx' X='0'/>
             </Border.RenderTransform>
           </Border>
-          <Button x:Name='MonBtnCpu' Grid.Column='0' Style='{StaticResource SlideSlotBtn}'>
-            <TextBlock x:Name='LblMonCpu' Text='处理器与散热' FontSize='11.5' Foreground='{DynamicResource TextMutedBrush}'/>
+          <Button x:Name='MonBtnPerf' Grid.Column='0' Style='{StaticResource SlideSlotBtn}'>
+            <TextBlock x:Name='LblMonPerf' Text='性能' FontSize='11.5' Foreground='{DynamicResource TextMutedBrush}'/>
           </Button>
-          <Button x:Name='MonBtnPwr' Grid.Column='1' Style='{StaticResource SlideSlotBtn}'>
-            <TextBlock x:Name='LblMonPwr' Text='供电与电池' FontSize='11.5' Foreground='{DynamicResource TextMutedBrush}'/>
+          <Button x:Name='MonBtnTherm' Grid.Column='1' Style='{StaticResource SlideSlotBtn}'>
+            <TextBlock x:Name='LblMonTherm' Text='散热' FontSize='11.5' Foreground='{DynamicResource TextMutedBrush}'/>
           </Button>
-          <Button x:Name='MonBtnIo' Grid.Column='2' Style='{StaticResource SlideSlotBtn}'>
-            <TextBlock x:Name='LblMonIo' Text='存储与网络' FontSize='11.5' Foreground='{DynamicResource TextMutedBrush}'/>
+          <Button x:Name='MonBtnPwr' Grid.Column='2' Style='{StaticResource SlideSlotBtn}'>
+            <TextBlock x:Name='LblMonPwr' Text='供电' FontSize='11.5' Foreground='{DynamicResource TextMutedBrush}'/>
+          </Button>
+          <Button x:Name='MonBtnDisk' Grid.Column='3' Style='{StaticResource SlideSlotBtn}'>
+            <TextBlock x:Name='LblMonDisk' Text='存储' FontSize='11.5' Foreground='{DynamicResource TextMutedBrush}'/>
+          </Button>
+          <Button x:Name='MonBtnNet' Grid.Column='4' Style='{StaticResource SlideSlotBtn}'>
+            <TextBlock x:Name='LblMonNet' Text='网络' FontSize='11.5' Foreground='{DynamicResource TextMutedBrush}'/>
           </Button>
         </Grid>
       </Border>
@@ -1020,8 +1090,8 @@ namespace HwCharge
             </Grid>
           </Border>
 
-          <!-- Tab 0: 处理器与散热 -->
-          <StackPanel x:Name='MonPanelCpu'>
+          <!-- Tab 0: 性能 -->
+          <StackPanel x:Name='MonPanelPerf'>
             <Border Margin='0,0,0,10' CornerRadius='6' Background='{DynamicResource CardBgBrush}' BorderBrush='{DynamicResource CardStrokeBrush}' BorderThickness='1' Padding='12,10'>
               <StackPanel>
                 <TextBlock Text='处理器' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
@@ -1048,15 +1118,15 @@ namespace HwCharge
                 <UniformGrid Columns='3'>
                   <StackPanel Margin='0,0,4,0'>
                     <TextBlock Text='3D 占用' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='CGpu3d' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                    <TextBlock x:Name='CGpu3d' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
                   <StackPanel Margin='2,0,2,0'>
                     <TextBlock Text='专用显存' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='CGpuDed' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                    <TextBlock x:Name='CGpuDed' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
                   <StackPanel Margin='4,0,0,0'>
                     <TextBlock Text='共享内存' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='CGpuShr' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                    <TextBlock x:Name='CGpuShr' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
                 </UniformGrid>
               </StackPanel>
@@ -1064,69 +1134,38 @@ namespace HwCharge
 
             <Border CornerRadius='6' Background='{DynamicResource CardBgBrush}' BorderBrush='{DynamicResource CardStrokeBrush}' BorderThickness='1' Padding='12,10'>
               <StackPanel>
-                <TextBlock Text='散热' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
-                <UniformGrid Columns='2'>
-                  <StackPanel Margin='0,0,4,0'>
-                    <TextBlock Text='左风扇' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='CFanL' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
-                  </StackPanel>
-                  <StackPanel Margin='2,0,0,0'>
-                    <TextBlock Text='右风扇' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='CFanR' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
-                  </StackPanel>
-                </UniformGrid>
-                <Border Height='1' Background='{DynamicResource DividerBrush}' Margin='0,8,0,8'/>
+                <TextBlock Text='内存' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
                 <UniformGrid Columns='3'>
-                  <StackPanel Margin='0,0,4,8'>
-                    <TextBlock Text='处理器' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='CTempCpu' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
-                  </StackPanel>
-                  <StackPanel Margin='2,0,2,8'>
-                    <TextBlock Text='主板' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='CTempBoard' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
-                  </StackPanel>
-                  <StackPanel Margin='4,0,0,8'>
-                    <TextBlock Text='供电模块' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='CTempSoc' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
-                  </StackPanel>
                   <StackPanel Margin='0,0,4,0'>
-                    <TextBlock Text='内存' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='CTempMem' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                    <TextBlock Text='已用' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='MRamUsed' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
                   <StackPanel Margin='2,0,2,0'>
-                    <TextBlock Text='充电芯片' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='CTempChg' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                    <TextBlock Text='总量' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='MRamTotal' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
                   <StackPanel Margin='4,0,0,0'>
-                    <TextBlock Text='掌托' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='CTempPalm' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                    <TextBlock Text='占用率' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='MRamPct' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
                 </UniformGrid>
               </StackPanel>
             </Border>
           </StackPanel>
 
-          <!-- Tab 1: 供电与电池 -->
-          <StackPanel x:Name='MonPanelPwr' Visibility='Collapsed'>
+          <!-- Tab 1: 散热 -->
+          <StackPanel x:Name='MonPanelTherm' Visibility='Collapsed'>
             <Border Margin='0,0,0,10' CornerRadius='6' Background='{DynamicResource CardBgBrush}' BorderBrush='{DynamicResource CardStrokeBrush}' BorderThickness='1' Padding='12,10'>
               <StackPanel>
-                <TextBlock Text='USB-C 充电协议' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
+                <TextBlock Text='风扇' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
                 <UniformGrid Columns='2'>
-                  <StackPanel Margin='0,0,6,8'>
-                    <TextBlock Text='接口与协商规格' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='PPort' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                  <StackPanel Margin='0,0,4,0'>
+                    <TextBlock Text='左风扇' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='CFanL' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
-                  <StackPanel Margin='6,0,0,8'>
-                    <TextBlock Text='协商上限功率' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='PProtoW' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
-                  </StackPanel>
-                  <StackPanel Margin='0,0,6,0'>
-                    <TextBlock Text='电源芯片读数' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='PInputW' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
-                  </StackPanel>
-                  <StackPanel Margin='6,0,0,0'>
-                    <TextBlock Text='当前状态' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='PFlow' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                  <StackPanel Margin='4,0,0,0'>
+                    <TextBlock Text='右风扇' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='CFanR' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
                 </UniformGrid>
               </StackPanel>
@@ -1134,25 +1173,88 @@ namespace HwCharge
 
             <Border CornerRadius='6' Background='{DynamicResource CardBgBrush}' BorderBrush='{DynamicResource CardStrokeBrush}' BorderThickness='1' Padding='12,10'>
               <StackPanel>
-                <TextBlock Text='电池实时与健康档案' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
+                <TextBlock Text='温度' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
                 <UniformGrid Columns='3'>
                   <StackPanel Margin='0,0,4,8'>
+                    <TextBlock Text='处理器' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='CTempCpu' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                  </StackPanel>
+                  <StackPanel Margin='2,0,2,8'>
+                    <TextBlock Text='主板' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='CTempBoard' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                  </StackPanel>
+                  <StackPanel Margin='4,0,0,8'>
+                    <TextBlock Text='供电模块' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='CTempSoc' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                  </StackPanel>
+                  <StackPanel Margin='0,0,4,0'>
+                    <TextBlock Text='内存' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='CTempMem' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                  </StackPanel>
+                  <StackPanel Margin='2,0,2,0'>
+                    <TextBlock Text='充电芯片' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='CTempChg' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                  </StackPanel>
+                  <StackPanel Margin='4,0,0,0'>
+                    <TextBlock Text='掌托' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='CTempPalm' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                  </StackPanel>
+                </UniformGrid>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+
+          <!-- Tab 2: 供电 -->
+          <StackPanel x:Name='MonPanelPwr' Visibility='Collapsed'>
+            <Border Margin='0,0,0,10' CornerRadius='6' Background='{DynamicResource CardBgBrush}' BorderBrush='{DynamicResource CardStrokeBrush}' BorderThickness='1' Padding='12,10'>
+              <StackPanel>
+                <TextBlock Text='USB-C 协议' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
+                <UniformGrid Columns='2'>
+                  <StackPanel Margin='0,0,6,8'>
+                    <TextBlock Text='接口' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='PPort' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                  </StackPanel>
+                  <StackPanel Margin='6,0,0,8'>
+                    <TextBlock Text='协商规格' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='PSpec' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                  </StackPanel>
+                  <StackPanel Margin='0,0,6,0'>
+                    <TextBlock Text='协议上限' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='PProtoW' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                  </StackPanel>
+                  <StackPanel Margin='6,0,0,0'>
+                    <TextBlock Text='芯片读数' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='PInputW' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                  </StackPanel>
+                </UniformGrid>
+              </StackPanel>
+            </Border>
+
+            <Border CornerRadius='6' Background='{DynamicResource CardBgBrush}' BorderBrush='{DynamicResource CardStrokeBrush}' BorderThickness='1' Padding='12,10'>
+              <StackPanel>
+                <TextBlock Text='电池' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
+                <UniformGrid Columns='3'>
+                  <StackPanel Margin='0,0,4,8'>
+                    <TextBlock Text='状态' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='PFlow' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                  </StackPanel>
+                  <StackPanel Margin='2,0,2,8'>
                     <TextBlock Text='电压' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
                     <TextBlock x:Name='PBatV' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
-                  <StackPanel Margin='2,0,2,8'>
+                  <StackPanel Margin='4,0,0,8'>
                     <TextBlock Text='电流' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
                     <TextBlock x:Name='PBatA' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
-                  <StackPanel Margin='4,0,0,8'>
+                  <StackPanel Margin='0,0,4,0'>
                     <TextBlock Text='温度' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
                     <TextBlock x:Name='PBatTemp' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
-                  <StackPanel Margin='0,0,4,0'>
+                  <StackPanel Margin='2,0,2,0'>
                     <TextBlock Text='循环次数' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
                     <TextBlock x:Name='PBatCycles' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
-                  <StackPanel Margin='2,0,2,0'>
+                  <StackPanel Margin='4,0,0,0'>
                     <TextBlock Text='容量' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
                     <TextBlock x:Name='PBatCap' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
@@ -1161,35 +1263,34 @@ namespace HwCharge
             </Border>
           </StackPanel>
 
-          <!-- Tab 2: 存储与网络 -->
-          <StackPanel x:Name='MonPanelIo' Visibility='Collapsed'>
-            <Border Margin='0,0,0,10' CornerRadius='6' Background='{DynamicResource CardBgBrush}' BorderBrush='{DynamicResource CardStrokeBrush}' BorderThickness='1' Padding='12,10'>
+          <!-- Tab 3: 存储 -->
+          <StackPanel x:Name='MonPanelDisk' Visibility='Collapsed'>
+            <Border CornerRadius='6' Background='{DynamicResource CardBgBrush}' BorderBrush='{DynamicResource CardStrokeBrush}' BorderThickness='1' Padding='12,10'>
               <StackPanel>
-                <TextBlock Text='内存与系统盘' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
-                <UniformGrid Columns='2'>
-                  <StackPanel Margin='0,0,6,8'>
-                    <TextBlock Text='内存占用' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='IRam' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
-                  </StackPanel>
-                  <StackPanel Margin='6,0,0,8'>
-                    <TextBlock Text='C 盘可用空间' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                <TextBlock Text='系统盘' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
+                <UniformGrid Columns='3'>
+                  <StackPanel Margin='0,0,4,0'>
+                    <TextBlock Text='C 盘可用' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
                     <TextBlock x:Name='IDiskFree' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
-                  <StackPanel Margin='0,0,6,0'>
-                    <TextBlock Text='系统盘读取' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='IDiskR' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                  <StackPanel Margin='2,0,2,0'>
+                    <TextBlock Text='读取' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='IDiskR' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
-                  <StackPanel Margin='6,0,0,0'>
-                    <TextBlock Text='系统盘写入' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='IDiskW' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                  <StackPanel Margin='4,0,0,0'>
+                    <TextBlock Text='写入' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
+                    <TextBlock x:Name='IDiskW' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
                 </UniformGrid>
               </StackPanel>
             </Border>
+          </StackPanel>
 
+          <!-- Tab 4: 网络 -->
+          <StackPanel x:Name='MonPanelNet' Visibility='Collapsed'>
             <Border CornerRadius='6' Background='{DynamicResource CardBgBrush}' BorderBrush='{DynamicResource CardStrokeBrush}' BorderThickness='1' Padding='12,10'>
               <StackPanel>
-                <TextBlock Text='网络' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
+                <TextBlock Text='网卡' FontSize='11' FontWeight='SemiBold' Foreground='{DynamicResource TextSecondaryBrush}' Margin='0,0,0,8'/>
                 <UniformGrid Columns='2'>
                   <StackPanel Margin='0,0,6,8'>
                     <TextBlock Text='连接类型' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
@@ -1201,11 +1302,11 @@ namespace HwCharge
                   </StackPanel>
                   <StackPanel Margin='0,0,6,0'>
                     <TextBlock Text='下行速度' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='INetDown' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                    <TextBlock x:Name='INetDown' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
                   <StackPanel Margin='6,0,0,0'>
                     <TextBlock Text='上行速度' FontSize='10.5' Foreground='{DynamicResource TextMutedBrush}'/>
-                    <TextBlock x:Name='INetUp' Text='--' FontSize='12' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
+                    <TextBlock x:Name='INetUp' Text='--' FontSize='12.5' FontWeight='SemiBold' Typography.NumeralAlignment='Tabular' Foreground='{DynamicResource TextPrimaryBrush}'/>
                   </StackPanel>
                 </UniformGrid>
               </StackPanel>
@@ -1282,7 +1383,7 @@ namespace HwCharge
                 <TextBlock Text='背光自动熄灭' FontSize='12' Foreground='{DynamicResource TextPrimaryBrush}' VerticalAlignment='Center'/>
                 <Button x:Name='BtnKbdTimeout' Style='{StaticResource StdPillBtn}' Content='15 秒' MinWidth='72' HorizontalAlignment='Right'/>
               </Grid>
-              <CheckBox x:Name='ChkFnLock' Style='{StaticResource Win11Switch}' Content='Fn 键锁（优先 F1–F12）'/>
+              <CheckBox x:Name='ChkFnLock' Style='{StaticResource Win11Switch}' Content='Fn 键锁：F1–F12 优先'/>
             </StackPanel>
           </Border>
 
@@ -1290,7 +1391,7 @@ namespace HwCharge
           <Border Margin='0,0,0,10' CornerRadius='6' Background='{DynamicResource CardBgBrush}' BorderBrush='{DynamicResource CardStrokeBrush}' BorderThickness='1' Padding='12,10'>
             <StackPanel>
               <CheckBox x:Name='ChkAutoStart' Style='{StaticResource Win11Switch}' Content='开机自动启动' Margin='0,0,0,4'/>
-              <CheckBox x:Name='ChkMeetingAuto' Style='{StaticResource Win11Switch}' Content='拔电自动省电（降低刷新率与亮度）' Margin='0,0,0,6'/>
+              <CheckBox x:Name='ChkMeetingAuto' Style='{StaticResource Win11Switch}' Content='拔电自动省电' Margin='0,0,0,6'/>
               <Grid>
                 <Grid.ColumnDefinitions>
                   <ColumnDefinition Width='Auto'/>
@@ -1351,6 +1452,33 @@ namespace HwCharge
         </Grid>
       </Grid>
     </Grid>
+
+    <!-- 全局浮动通知 Toast（脱离文档流，绝不撑开窗口或挤动控件） -->
+    <Border x:Name='AlertBar' VerticalAlignment='Bottom' HorizontalAlignment='Stretch'
+            Margin='14,0,14,48' CornerRadius='6'
+            Background='{DynamicResource ToastInfoBg}' BorderBrush='{DynamicResource ToastInfoRim}' BorderThickness='1'
+            Padding='10,7' Panel.ZIndex='30' Visibility='Collapsed'>
+      <Border.RenderTransform>
+        <TranslateTransform x:Name='AlertBarTx' Y='0'/>
+      </Border.RenderTransform>
+      <Border.Effect>
+        <DropShadowEffect BlurRadius='16' ShadowDepth='4' Direction='270' Color='#000000' Opacity='0.34'/>
+      </Border.Effect>
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width='Auto'/>
+          <ColumnDefinition Width='*'/>
+          <ColumnDefinition Width='Auto'/>
+        </Grid.ColumnDefinitions>
+        <TextBlock x:Name='IcoAlertToast' Grid.Column='0' FontFamily='{StaticResource IconFont}' Text='&#xE946;' FontSize='12.5'
+                   Foreground='{DynamicResource AccentBrush}' VerticalAlignment='Center' Margin='0,0,8,0'/>
+        <TextBlock x:Name='TxtAlertBar' Grid.Column='1' Text='' FontSize='11' Foreground='{DynamicResource TextPrimaryBrush}'
+                   TextWrapping='Wrap' LineHeight='15' VerticalAlignment='Center'/>
+        <Button x:Name='BtnDismissAlert' Grid.Column='2' Style='{StaticResource GhostIconBtn}' Width='22' Height='22' Margin='6,0,0,0' ToolTip='关闭提示'>
+          <TextBlock FontFamily='{StaticResource IconFont}' Text='&#xE711;' FontSize='8.5'/>
+        </Button>
+      </Grid>
+    </Border>
   </Grid>
 </Border>";
 
@@ -1362,12 +1490,20 @@ namespace HwCharge
             _monitorView  = (FrameworkElement)_rootBorder.FindName("MonitorView");
             _settingsView = (FrameworkElement)_rootBorder.FindName("SettingsView");
 
-            _alertBar    = (Border)_rootBorder.FindName("AlertBar");
-            _txtAlertBar = (TextBlock)_rootBorder.FindName("TxtAlertBar");
+            _alertBar      = (Border)_rootBorder.FindName("AlertBar");
+            _icoAlertToast = (TextBlock)_rootBorder.FindName("IcoAlertToast");
+            _txtAlertBar   = (TextBlock)_rootBorder.FindName("TxtAlertBar");
+            _alertBarTx    = (TranslateTransform)_rootBorder.FindName("AlertBarTx");
 
-            _btnCpuCard     = (Button)_rootBorder.FindName("BtnCpuCard");
-            _dotModeStatus  = (Ellipse)_rootBorder.FindName("DotModeStatus");
-            _cpuSparkCanvas = (Canvas)_rootBorder.FindName("CpuSparkCanvas");
+            _turboAura       = (Border)_rootBorder.FindName("TurboAura");
+            _btnCpuCard      = (Button)_rootBorder.FindName("BtnCpuCard");
+            _dotModeStatus   = (Ellipse)_rootBorder.FindName("DotModeStatus");
+            _dotModeRing     = (Ellipse)_rootBorder.FindName("DotModeRing");
+            _dotRingScale    = (ScaleTransform)_rootBorder.FindName("DotRingScale");
+            _turboSweepTrack = (Border)_rootBorder.FindName("TurboSweepTrack");
+            _turboSweepBar   = (Border)_rootBorder.FindName("TurboSweepBar");
+            _turboSweepTx    = (TranslateTransform)_rootBorder.FindName("TurboSweepTx");
+            _cpuSparkCanvas  = (Canvas)_rootBorder.FindName("CpuSparkCanvas");
             _txtCpuLoad     = (TextBlock)_rootBorder.FindName("TxtCpuLoad");
             _txtCpuFreq     = (TextBlock)_rootBorder.FindName("TxtCpuFreq");
             _txtCpuTemp     = (TextBlock)_rootBorder.FindName("TxtCpuTemp");
@@ -1441,15 +1577,21 @@ namespace HwCharge
 
             _monTabTrack     = (Grid)_rootBorder.FindName("MonTabTrack");
             _monTabSliderTx  = (TranslateTransform)_rootBorder.FindName("MonTabSliderTx");
-            _monBtnCpu       = (Button)_rootBorder.FindName("MonBtnCpu");
+            _monBtnPerf      = (Button)_rootBorder.FindName("MonBtnPerf");
+            _monBtnTherm     = (Button)_rootBorder.FindName("MonBtnTherm");
             _monBtnPwr       = (Button)_rootBorder.FindName("MonBtnPwr");
-            _monBtnIo        = (Button)_rootBorder.FindName("MonBtnIo");
-            _lblMonCpu       = (TextBlock)_rootBorder.FindName("LblMonCpu");
+            _monBtnDisk      = (Button)_rootBorder.FindName("MonBtnDisk");
+            _monBtnNet       = (Button)_rootBorder.FindName("MonBtnNet");
+            _lblMonPerf      = (TextBlock)_rootBorder.FindName("LblMonPerf");
+            _lblMonTherm     = (TextBlock)_rootBorder.FindName("LblMonTherm");
             _lblMonPwr       = (TextBlock)_rootBorder.FindName("LblMonPwr");
-            _lblMonIo        = (TextBlock)_rootBorder.FindName("LblMonIo");
-            _monPanelCpu     = (StackPanel)_rootBorder.FindName("MonPanelCpu");
+            _lblMonDisk      = (TextBlock)_rootBorder.FindName("LblMonDisk");
+            _lblMonNet       = (TextBlock)_rootBorder.FindName("LblMonNet");
+            _monPanelPerf    = (StackPanel)_rootBorder.FindName("MonPanelPerf");
+            _monPanelTherm   = (StackPanel)_rootBorder.FindName("MonPanelTherm");
             _monPanelPwr     = (StackPanel)_rootBorder.FindName("MonPanelPwr");
-            _monPanelIo      = (StackPanel)_rootBorder.FindName("MonPanelIo");
+            _monPanelDisk    = (StackPanel)_rootBorder.FindName("MonPanelDisk");
+            _monPanelNet     = (StackPanel)_rootBorder.FindName("MonPanelNet");
             _graphCanvas     = (Canvas)_rootBorder.FindName("GraphCanvas");
             _txtGraphScale   = (TextBlock)_rootBorder.FindName("TxtGraphScale");
             _txtGraphNow     = (TextBlock)_rootBorder.FindName("TxtGraphNow");
@@ -1458,6 +1600,13 @@ namespace HwCharge
             _cFreq      = (TextBlock)_rootBorder.FindName("CFreq");
             _cWatts     = (TextBlock)_rootBorder.FindName("CWatts");
             _cStapm     = (TextBlock)_rootBorder.FindName("CStapm");
+            _cGpu3d     = (TextBlock)_rootBorder.FindName("CGpu3d");
+            _cGpuDed    = (TextBlock)_rootBorder.FindName("CGpuDed");
+            _cGpuShr    = (TextBlock)_rootBorder.FindName("CGpuShr");
+            _mRamUsed   = (TextBlock)_rootBorder.FindName("MRamUsed");
+            _mRamTotal  = (TextBlock)_rootBorder.FindName("MRamTotal");
+            _mRamPct    = (TextBlock)_rootBorder.FindName("MRamPct");
+
             _cFanL      = (TextBlock)_rootBorder.FindName("CFanL");
             _cFanR      = (TextBlock)_rootBorder.FindName("CFanR");
             _cTempCpu   = (TextBlock)_rootBorder.FindName("CTempCpu");
@@ -1466,11 +1615,9 @@ namespace HwCharge
             _cTempMem   = (TextBlock)_rootBorder.FindName("CTempMem");
             _cTempChg   = (TextBlock)_rootBorder.FindName("CTempChg");
             _cTempPalm  = (TextBlock)_rootBorder.FindName("CTempPalm");
-            _cGpu3d     = (TextBlock)_rootBorder.FindName("CGpu3d");
-            _cGpuDed    = (TextBlock)_rootBorder.FindName("CGpuDed");
-            _cGpuShr    = (TextBlock)_rootBorder.FindName("CGpuShr");
 
             _pPort      = (TextBlock)_rootBorder.FindName("PPort");
+            _pSpec      = (TextBlock)_rootBorder.FindName("PSpec");
             _pProtoW    = (TextBlock)_rootBorder.FindName("PProtoW");
             _pInputW    = (TextBlock)_rootBorder.FindName("PInputW");
             _pFlow      = (TextBlock)_rootBorder.FindName("PFlow");
@@ -1480,10 +1627,9 @@ namespace HwCharge
             _pBatCycles = (TextBlock)_rootBorder.FindName("PBatCycles");
             _pBatCap    = (TextBlock)_rootBorder.FindName("PBatCap");
 
-            _iRam      = (TextBlock)_rootBorder.FindName("IRam");
+            _iDiskFree = (TextBlock)_rootBorder.FindName("IDiskFree");
             _iDiskR    = (TextBlock)_rootBorder.FindName("IDiskR");
             _iDiskW    = (TextBlock)_rootBorder.FindName("IDiskW");
-            _iDiskFree = (TextBlock)_rootBorder.FindName("IDiskFree");
             _iNetKind  = (TextBlock)_rootBorder.FindName("INetKind");
             _iNetLink  = (TextBlock)_rootBorder.FindName("INetLink");
             _iNetDown  = (TextBlock)_rootBorder.FindName("INetDown");
@@ -1514,9 +1660,9 @@ namespace HwCharge
                 Version v = Assembly.GetExecutingAssembly().GetName().Version;
                 _txtVersion.Text = (v != null && (v.Major > 0 || v.Minor > 0))
                     ? string.Format("MagicHub v{0}.{1}.{2}", v.Major, v.Minor, v.Build)
-                    : "MagicHub v0.10.0";
+                    : "MagicHub v0.11.0";
             }
-            catch { _txtVersion.Text = "MagicHub v0.10.0"; }
+            catch { _txtVersion.Text = "MagicHub v0.11.0"; }
 
             _batRailCanvas.SizeChanged  += delegate { RenderBatteryRail(); };
             _cpuSparkCanvas.SizeChanged += delegate { RenderCpuSpark(); };
@@ -1559,9 +1705,11 @@ namespace HwCharge
             _tileHz.Click    += delegate { _ignoreDeactivateUntil = DateTime.UtcNow.AddMilliseconds(1500); _host.ToggleRefreshRateAsync(); };
             _tileAudio.Click += delegate { _host.CycleAudioModeAsync(); };
 
-            _monBtnCpu.Click += delegate { _activeMonTab = 0; RenderFromHostSnapshot(); };
-            _monBtnPwr.Click += delegate { _activeMonTab = 1; RenderFromHostSnapshot(); };
-            _monBtnIo.Click  += delegate { _activeMonTab = 2; RenderFromHostSnapshot(); };
+            _monBtnPerf.Click  += delegate { _activeMonTab = 0; RenderFromHostSnapshot(); };
+            _monBtnTherm.Click += delegate { _activeMonTab = 1; RenderFromHostSnapshot(); };
+            _monBtnPwr.Click   += delegate { _activeMonTab = 2; RenderFromHostSnapshot(); };
+            _monBtnDisk.Click  += delegate { _activeMonTab = 3; RenderFromHostSnapshot(); };
+            _monBtnNet.Click   += delegate { _activeMonTab = 4; RenderFromHostSnapshot(); };
 
             _btnKbd0.Click        += delegate { _host.SetKeyboardBacklightLevelAsync(0); };
             _btnKbd1.Click        += delegate { _host.SetKeyboardBacklightLevelAsync(1); };
@@ -1740,6 +1888,7 @@ namespace HwCharge
         {
             _liveTimer.Stop();
             _noticeTimer.Stop();
+            StopTurboAnimations();
             Hide();
         }
 
@@ -1750,6 +1899,7 @@ namespace HwCharge
             _liveTimer.Stop();
             _sliderSaveTimer.Stop();
             _noticeTimer.Stop();
+            StopTurboAnimations();
             Close();
         }
 
@@ -1884,15 +2034,175 @@ namespace HwCharge
             DisplayTopologyInfo d = _host.LastDisplay;
 
             if (_currentView == VIEW_MAIN) RenderMainView(t, p, d);
-            else if (_currentView == VIEW_MONITOR) RenderMonitorView(t);
-            else RenderSettingsView(d);
+            else if (_currentView == VIEW_MONITOR) { UpdateTurboEffects((int)_host.CurrentPerfTier, false); RenderMonitorView(t); }
+            else { UpdateTurboEffects((int)_host.CurrentPerfTier, false); RenderSettingsView(d); }
+
+            UpdateToastBar();
+        }
+
+        private void UpdateTurboEffects(int pIdx, bool allowFullFx)
+        {
+            bool turbo = (pIdx == 2);
+            bool switchedIntoTurbo = (_lastRenderedPerfIdx >= 0 && _lastRenderedPerfIdx != 2 && turbo);
+            _lastRenderedPerfIdx = pIdx;
+
+            Brush turboRim = (Brush)Resources["TurboCardRimBrush"];
+            Brush idleRim  = (Brush)Resources["CardStrokeBrush"];
+            _btnCpuCard.BorderBrush = turbo ? turboRim : idleRim;
+
+            if (!turbo)
+            {
+                StopTurboAnimations();
+                return;
+            }
+
+            if (allowFullFx)
+            {
+                _turboSweepTrack.Visibility = Visibility.Visible;
+                _turboAura.Opacity = 0.72;
+            }
+            else
+            {
+                _turboSweepTrack.Visibility = Visibility.Collapsed;
+                _turboAura.Opacity = 0.36;
+            }
+
+            if (allowFullFx && IsVisible)
+            {
+                if (!_turboAnimActive)
+                {
+                    _turboAnimActive = true;
+
+                    // 1. 状态点声呐脉冲环
+                    var sAnim = new DoubleAnimation(1.0, 2.9, TimeSpan.FromMilliseconds(1250))
+                    {
+                        RepeatBehavior = RepeatBehavior.Forever,
+                        EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+                    };
+                    var oAnim = new DoubleAnimation(0.88, 0.0, TimeSpan.FromMilliseconds(1250))
+                    {
+                        RepeatBehavior = RepeatBehavior.Forever,
+                        EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+                    };
+                    _dotRingScale.BeginAnimation(ScaleTransform.ScaleXProperty, sAnim);
+                    _dotRingScale.BeginAnimation(ScaleTransform.ScaleYProperty, sAnim);
+                    _dotModeRing.BeginAnimation(OpacityProperty, oAnim);
+
+                    // 2. 顶部红色光束扫描（带停顿，克制有机械感）
+                    var sweep = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
+                    sweep.KeyFrames.Add(new DiscreteDoubleKeyFrame(-120, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+                    sweep.KeyFrames.Add(new EasingDoubleKeyFrame(360, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(1150)),
+                        new CubicEase { EasingMode = EasingMode.EaseInOut }));
+                    sweep.KeyFrames.Add(new DiscreteDoubleKeyFrame(360, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(1850))));
+                    _turboSweepTx.BeginAnimation(TranslateTransform.XProperty, sweep);
+
+                    // 3. 顶部微光呼吸
+                    _turboAura.BeginAnimation(OpacityProperty, new DoubleAnimation(0.82, 0.36, TimeSpan.FromMilliseconds(1400))
+                    {
+                        AutoReverse = true,
+                        RepeatBehavior = RepeatBehavior.Forever,
+                        EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+                    });
+                }
+
+                // 切入高能瞬间点火反馈
+                if (switchedIntoTurbo)
+                {
+                    ScaleTransform st = new ScaleTransform(1.0, 1.0);
+                    _chipTurbo.RenderTransformOrigin = new Point(0.5, 0.5);
+                    _chipTurbo.RenderTransform = st;
+                    var punch = new DoubleAnimationUsingKeyFrames();
+                    punch.KeyFrames.Add(new EasingDoubleKeyFrame(0.92, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(45))));
+                    punch.KeyFrames.Add(new EasingDoubleKeyFrame(1.05, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(140)),
+                        new QuadraticEase { EasingMode = EasingMode.EaseOut }));
+                    punch.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(240)),
+                        new QuadraticEase { EasingMode = EasingMode.EaseInOut }));
+                    st.BeginAnimation(ScaleTransform.ScaleXProperty, punch);
+                    st.BeginAnimation(ScaleTransform.ScaleYProperty, punch);
+
+                    _turboAura.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, 0.48, TimeSpan.FromMilliseconds(480))
+                    {
+                        EasingFunction = new ExponentialEase { Exponent = 3.5, EasingMode = EasingMode.EaseOut }
+                    });
+                }
+            }
+            else if (!IsVisible && _turboAnimActive)
+            {
+                StopTurboAnimations();
+                _btnCpuCard.BorderBrush = turboRim;
+                _turboSweepTrack.Visibility = allowFullFx ? Visibility.Visible : Visibility.Collapsed;
+                _turboAura.Opacity = allowFullFx ? 0.72 : 0.36;
+            }
+        }
+
+        private void StopTurboAnimations()
+        {
+            _turboAnimActive = false;
+            _dotRingScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            _dotRingScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            _dotRingScale.ScaleX = 1.0;
+            _dotRingScale.ScaleY = 1.0;
+            _dotModeRing.BeginAnimation(OpacityProperty, null);
+            _dotModeRing.Opacity = 0;
+
+            _turboSweepTx.BeginAnimation(TranslateTransform.XProperty, null);
+            _turboSweepTx.X = -110;
+            _turboSweepTrack.Visibility = Visibility.Collapsed;
+
+            _turboAura.BeginAnimation(OpacityProperty, null);
+            _turboAura.Opacity = 0;
+        }
+
+        private void UpdateToastBar()
+        {
+            string msg = null;
+            bool isErr = false;
+            if (!string.IsNullOrEmpty(_host.LastNotice) && DateTime.UtcNow < _host.LastNoticeExpireUtc)
+            {
+                msg = _host.LastNotice;
+                isErr = _host.LastNoticeIsError;
+            }
+            else if (!string.IsNullOrEmpty(_host.StandbyAuditNote))
+            {
+                msg = _host.StandbyAuditNote;
+                isErr = true;
+            }
+
+            if (string.IsNullOrEmpty(msg))
+            {
+                _alertShown = false;
+                _alertBar.BeginAnimation(OpacityProperty, null);
+                _alertBarTx.BeginAnimation(TranslateTransform.YProperty, null);
+                _alertBar.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            _alertBar.Background  = isErr ? (Brush)Resources["ToastErrBg"]  : (Brush)Resources["ToastInfoBg"];
+            _alertBar.BorderBrush = isErr ? (Brush)Resources["ToastErrRim"] : (Brush)Resources["ToastInfoRim"];
+            _icoAlertToast.Text       = isErr ? "\uEA39" : "\uE946";
+            _icoAlertToast.Foreground = isErr ? (Brush)Resources["CriticalBrush"] : (Brush)Resources["AccentBrush"];
+            _txtAlertBar.Text         = msg;
+            _alertBar.Visibility      = Visibility.Visible;
+
+            if (!_alertShown && IsVisible)
+            {
+                _alertShown = true;
+                ExponentialEase ease = new ExponentialEase { Exponent = 4.0, EasingMode = EasingMode.EaseOut };
+                _alertBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
+                _alertBarTx.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(170)) { EasingFunction = ease });
+            }
+            else
+            {
+                _alertBar.Opacity = 1.0;
+                _alertBarTx.Y = 0;
+            }
         }
 
         private void RenderMainView(HardwareTelemetry t, BatteryPowerStatus p, DisplayTopologyInfo d)
         {
             Brush accent = (Brush)Resources["AccentBrush"];
             Brush green  = (Brush)Resources["GreenBrush"];
-            Brush amber  = (Brush)Resources["AmberBrush"];
+            Brush turbo  = (Brush)Resources["TurboBrush"];
             Brush warn   = (Brush)Resources["WarnBrush"];
             Brush crit   = (Brush)Resources["CriticalBrush"];
             Brush pri    = (Brush)Resources["TextPrimaryBrush"];
@@ -1901,7 +2211,8 @@ namespace HwCharge
             Brush ledOff = (Brush)Resources["LedOffBrush"];
 
             int pIdx = (int)_host.CurrentPerfTier;
-            _dotModeStatus.Fill = (pIdx == 2) ? amber : (pIdx == 1 ? accent : sec);
+            _dotModeStatus.Fill = (pIdx == 2) ? turbo : (pIdx == 1 ? accent : sec);
+            UpdateTurboEffects(pIdx, true);
             _txtCpuLoad.Text    = t.CpuLoadPct + "%";
             _txtCpuFreq.Text    = (t.CpuFreqGhz > 0) ? (t.CpuFreqGhz.ToString("F2") + " GHz") : "--";
             _txtCpuTemp.Text    = (t.CpuTempC > 0) ? (t.CpuTempC + " °C") : "--";
@@ -1983,7 +2294,12 @@ namespace HwCharge
             _subChipTurbo.Text = p.OnAc ? "50 W" : "全速";
             SetChipStyle(_chipEco,   _lblChipEco,   _subChipEco,   pIdx == 0, "ChipOnNeutralBg", "ChipOnNeutralRim");
             SetChipStyle(_chipBal,   _lblChipBal,   _subChipBal,   pIdx == 1, "ChipOnBlueBg",    "ChipOnBlueRim");
-            SetChipStyle(_chipTurbo, _lblChipTurbo, _subChipTurbo, pIdx == 2, "ChipOnAmberBg",   "ChipOnAmberRim");
+            SetChipStyle(_chipTurbo, _lblChipTurbo, _subChipTurbo, pIdx == 2, "ChipOnTurboBg",   "ChipOnTurboRim");
+            if (pIdx == 2)
+            {
+                _lblChipTurbo.Foreground = turbo;
+                _subChipTurbo.Foreground = turbo;
+            }
 
             // 充电模式（Custom 显式高亮徽标）
             ChargeControlMode cmode = SettingsStore.GetMode();
@@ -2043,24 +2359,6 @@ namespace HwCharge
             _pipA3.Background = (aIdx == 3) ? accent : ledOff;
             _pipA4.Background = (aIdx == 4) ? accent : ledOff;
 
-            // 独立可关闭提示条（优先临时操作反馈，其次待机审计告警）
-            if (!string.IsNullOrEmpty(_host.LastNotice) && DateTime.UtcNow < _host.LastNoticeExpireUtc)
-            {
-                _alertBar.Background = _host.LastNoticeIsError ? (Brush)Resources["AlertErrBg"] : (Brush)Resources["AlertInfoBg"];
-                _txtAlertBar.Text = _host.LastNotice;
-                _alertBar.Visibility = Visibility.Visible;
-            }
-            else if (!string.IsNullOrEmpty(_host.StandbyAuditNote))
-            {
-                _alertBar.Background = (Brush)Resources["AlertErrBg"];
-                _txtAlertBar.Text = _host.StandbyAuditNote;
-                _alertBar.Visibility = Visibility.Visible;
-            }
-            else
-            {
-                _alertBar.Visibility = Visibility.Collapsed;
-            }
-
             _txtFooterSpec.Text = string.Format("内存 {0}% · C 盘可用 {1:F0} GB", t.RamLoadPct, t.DiskCFreeGb);
         }
 
@@ -2068,22 +2366,35 @@ namespace HwCharge
         {
             bool tabChanged = (_lastMonTab >= 0 && _lastMonTab != _activeMonTab);
             _lastMonTab = _activeMonTab;
-            AnimateSegmentedPill(_monTabTrack, _monTabSliderTx, 3, _activeMonTab, tabChanged);
-            SetSegLabel(_lblMonCpu, _activeMonTab == 0);
-            SetSegLabel(_lblMonPwr, _activeMonTab == 1);
-            SetSegLabel(_lblMonIo,  _activeMonTab == 2);
+            AnimateSegmentedPill(_monTabTrack, _monTabSliderTx, 5, _activeMonTab, tabChanged);
+            SetSegLabel(_lblMonPerf,  _activeMonTab == 0);
+            SetSegLabel(_lblMonTherm, _activeMonTab == 1);
+            SetSegLabel(_lblMonPwr,   _activeMonTab == 2);
+            SetSegLabel(_lblMonDisk,  _activeMonTab == 3);
+            SetSegLabel(_lblMonNet,   _activeMonTab == 4);
 
-            _monPanelCpu.Visibility = (_activeMonTab == 0) ? Visibility.Visible : Visibility.Collapsed;
-            _monPanelPwr.Visibility = (_activeMonTab == 1) ? Visibility.Visible : Visibility.Collapsed;
-            _monPanelIo.Visibility  = (_activeMonTab == 2) ? Visibility.Visible : Visibility.Collapsed;
+            _monPanelPerf.Visibility  = (_activeMonTab == 0) ? Visibility.Visible : Visibility.Collapsed;
+            _monPanelTherm.Visibility = (_activeMonTab == 1) ? Visibility.Visible : Visibility.Collapsed;
+            _monPanelPwr.Visibility   = (_activeMonTab == 2) ? Visibility.Visible : Visibility.Collapsed;
+            _monPanelDisk.Visibility  = (_activeMonTab == 3) ? Visibility.Visible : Visibility.Collapsed;
+            _monPanelNet.Visibility   = (_activeMonTab == 4) ? Visibility.Visible : Visibility.Collapsed;
 
             RenderGraph();
 
             if (_activeMonTab == 0)
             {
-                _cFreq.Text      = (t.CpuFreqGhz > 0) ? (t.CpuFreqGhz.ToString("F2") + " GHz") : "--";
-                _cWatts.Text     = (t.CpuPackageWatts > 0.1) ? (t.CpuPackageWatts.ToString("F1") + " W") : "--";
-                _cStapm.Text     = t.StapmLimitW + " W";
+                _cFreq.Text     = (t.CpuFreqGhz > 0) ? (t.CpuFreqGhz.ToString("F2") + " GHz") : "--";
+                _cWatts.Text    = (t.CpuPackageWatts > 0.1) ? (t.CpuPackageWatts.ToString("F1") + " W") : "--";
+                _cStapm.Text    = t.StapmLimitW + " W";
+                _cGpu3d.Text    = t.GpuLoadPct + "%";
+                _cGpuDed.Text   = t.GpuDedMemMb + " MB";
+                _cGpuShr.Text   = t.GpuSharedMemMb + " MB";
+                _mRamUsed.Text  = (t.RamTotalGb > 0) ? string.Format("{0:F1} GB", t.RamUsedGb) : "--";
+                _mRamTotal.Text = (t.RamTotalGb > 0) ? string.Format("{0:F0} GB", t.RamTotalGb) : "--";
+                _mRamPct.Text   = (t.RamTotalGb > 0) ? (t.RamLoadPct + "%") : "--";
+            }
+            else if (_activeMonTab == 1)
+            {
                 _cFanL.Text      = (t.Fan0Rpm >= 0) ? (t.Fan0Rpm + " RPM") : "需管理员";
                 _cFanR.Text      = (t.Fan1Rpm >= 0) ? (t.Fan1Rpm + " RPM") : "需管理员";
                 _cTempCpu.Text   = FormatTemp(t.CpuTempC);
@@ -2092,17 +2403,13 @@ namespace HwCharge
                 _cTempMem.Text   = FormatTemp(t.MemTempC);
                 _cTempChg.Text   = FormatTemp(t.ChargerTempC);
                 _cTempPalm.Text  = FormatTemp(t.PalmTempC);
-                _cGpu3d.Text     = t.GpuLoadPct + "%";
-                _cGpuDed.Text    = t.GpuDedMemMb + " MB";
-                _cGpuShr.Text    = t.GpuSharedMemMb + " MB";
             }
-            else if (_activeMonTab == 1)
+            else if (_activeMonTab == 2)
             {
-                _pPort.Text = !t.OnAc
-                    ? "未接电源"
-                    : (t.PdVolts > 1.0 && t.PdCurrentAmps > 0.1
-                        ? string.Format("USB-C {0} · {1} / {2:F2} A", (t.PdPort > 0 ? t.PdPort.ToString() : ""), FormatVolts(t.PdVolts), t.PdCurrentAmps)
-                        : (t.PdVolts > 1.0 ? string.Format("USB-C · {0}", FormatVolts(t.PdVolts)) : "已接电源"));
+                _pPort.Text      = !t.OnAc ? "未接电源" : (t.PdPort > 0 ? ("USB-C " + t.PdPort) : "USB-C");
+                _pSpec.Text      = !t.OnAc ? "--" : (t.PdVolts > 1.0 && t.PdCurrentAmps > 0.1
+                    ? string.Format("{0} / {1:F2} A", FormatVolts(t.PdVolts), t.PdCurrentAmps)
+                    : (t.PdVolts > 1.0 ? FormatVolts(t.PdVolts) : "--"));
                 _pProtoW.Text    = (t.PdContractWatts > 0) ? (t.PdContractWatts + " W") : "--";
                 _pInputW.Text    = (t.AcInputWatts > 1.0) ? string.Format("{0:F0} W", t.AcInputWatts) : "--";
                 _pFlow.Text      = (t.FlowKind == PowerFlowKind.AcCharging)
@@ -2118,12 +2425,14 @@ namespace HwCharge
                     ? string.Format("{0:F1}/{1:F1} Wh", t.FullCapMwh / 1000.0, t.DesignCapMwh / 1000.0)
                     : "--";
             }
-            else
+            else if (_activeMonTab == 3)
             {
-                _iRam.Text      = string.Format("{0:F1} / {1:F0} GB ({2}%)", t.RamUsedGb, t.RamTotalGb, t.RamLoadPct);
                 _iDiskFree.Text = (t.DiskCFreeGb > 0) ? (t.DiskCFreeGb.ToString("F0") + " GB") : "--";
                 _iDiskR.Text    = t.DiskReadMBs.ToString("F1") + " MB/s";
                 _iDiskW.Text    = t.DiskWriteMBs.ToString("F1") + " MB/s";
+            }
+            else
+            {
                 _iNetKind.Text  = t.NetConnected ? t.NetKind : "未连接";
                 _iNetLink.Text  = (t.NetConnected && t.NetLinkMbps > 0) ? (t.NetLinkMbps + " Mbps") : "--";
                 _iNetDown.Text  = t.NetConnected ? (FormatSpeed(t.NetDownKBs) + "/s") : "--";
@@ -2147,8 +2456,8 @@ namespace HwCharge
 
             _btnKbdTimeout.Content = FormatTimeoutLabel(_host.KbdTimeoutSec);
             _chkMeetingAuto.Content = (d.HasInternalPanel && d.MaxHz > d.MinHz)
-                ? string.Format("拔电自动省电（{0} Hz · 平衡 · 降低亮度）", d.MinHz)
-                : "拔电自动省电（平衡 · 降低亮度）";
+                ? string.Format("拔电自动省电（{0} Hz · 省电 · 降亮度）", d.MinHz)
+                : "拔电自动省电（省电 · 降亮度）";
             UpdateApplyCustomHighlight();
         }
 
@@ -2217,7 +2526,7 @@ namespace HwCharge
             double padTop = 4.0, padBot = 2.0;
             double plotH = Math.Max(8.0, h - padTop - padBot);
             int pIdx = (int)_host.CurrentPerfTier;
-            Color curveColor = (pIdx == 2) ? (Color)Resources["AmberColor"] : (pIdx == 1 ? (Color)Resources["AccentColor"] : (Color)Resources["CurveNeutralColor"]);
+            Color curveColor = (pIdx == 2) ? (Color)Resources["TurboColor"] : (pIdx == 1 ? (Color)Resources["AccentColor"] : (Color)Resources["CurveNeutralColor"]);
 
             Point[] pts = new Point[cpuArr.Length];
             for (int i = 0; i < cpuArr.Length; i++)
@@ -2229,7 +2538,7 @@ namespace HwCharge
             }
 
             LinearGradientBrush areaGrad = new LinearGradientBrush(
-                Color.FromArgb(_isDarkTheme ? (byte)50 : (byte)34, curveColor.R, curveColor.G, curveColor.B),
+                Color.FromArgb(pIdx == 2 ? (_isDarkTheme ? (byte)76 : (byte)48) : (_isDarkTheme ? (byte)50 : (byte)34), curveColor.R, curveColor.G, curveColor.B),
                 Color.FromArgb(0, curveColor.R, curveColor.G, curveColor.B),
                 new Point(0, 0), new Point(0, 1));
             areaGrad.Freeze();
@@ -2241,9 +2550,25 @@ namespace HwCharge
             {
                 Data = BuildSmoothSpline(pts, false, h),
                 Stroke = strokeBrush,
-                StrokeThickness = 1.6,
+                StrokeThickness = (pIdx == 2) ? 1.9 : 1.6,
                 StrokeLineJoin = PenLineJoin.Round
             });
+
+            if (pIdx == 2 && pts.Length > 0)
+            {
+                Point last = pts[pts.Length - 1];
+                SolidColorBrush haloBrush = new SolidColorBrush(Color.FromArgb(95, curveColor.R, curveColor.G, curveColor.B));
+                haloBrush.Freeze();
+                Ellipse halo = new Ellipse { Width = 10, Height = 10, Fill = haloBrush };
+                Canvas.SetLeft(halo, last.X - 5);
+                Canvas.SetTop(halo, last.Y - 5);
+                _cpuSparkCanvas.Children.Add(halo);
+
+                Ellipse core = new Ellipse { Width = 4.5, Height = 4.5, Fill = strokeBrush };
+                Canvas.SetLeft(core, last.X - 2.25);
+                Canvas.SetTop(core, last.Y - 2.25);
+                _cpuSparkCanvas.Children.Add(core);
+            }
         }
 
         private void RenderGraph()
@@ -2279,8 +2604,21 @@ namespace HwCharge
                 double last = GetLastValid(series);
                 _txtGraphScale.Text = "处理器负载 (0–100%)";
                 _txtGraphNow.Text   = double.IsNaN(last) ? "--" : (Math.Round(last) + "%");
+                if (_host.CurrentPerfTier == PerfTier.FullBoost)
+                    curveColor = (Color)Resources["TurboColor"];
             }
             else if (_activeMonTab == 1)
+            {
+                series = tmpArr;
+                minV = 30.0; maxV = 100.0;
+                double last = GetLastValid(series);
+                _txtGraphScale.Text = "处理器温度 (30–100 °C)";
+                _txtGraphNow.Text   = double.IsNaN(last) ? "--" : (Math.Round(last) + " °C");
+                curveColor = (!double.IsNaN(last) && last >= 75)
+                    ? (Color)Resources["TurboColor"]
+                    : (Color)Resources["AmberColor"];
+            }
+            else if (_activeMonTab == 2)
             {
                 series = pwrArr;
                 double peak = GetMaxValid(series);
@@ -2291,6 +2629,15 @@ namespace HwCharge
                 curveColor = _host.LastPower.IsCharging
                     ? (Color)Resources["GreenColor"]
                     : (_host.LastPower.OnAc ? (Color)Resources["AccentColor"] : (Color)Resources["CurveNeutralColor"]);
+            }
+            else if (_activeMonTab == 3)
+            {
+                series = dskArr;
+                double peak = GetMaxValid(series);
+                maxV = Math.Max(10.0, Math.Ceiling((peak * 1.25) / 10.0) * 10.0);
+                double last = GetLastValid(series);
+                _txtGraphScale.Text = string.Format("磁盘吞吐 (0–{0:F0} MB/s)", maxV);
+                _txtGraphNow.Text   = double.IsNaN(last) ? "--" : string.Format("{0:F1} MB/s", last);
             }
             else
             {

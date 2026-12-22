@@ -802,18 +802,31 @@ namespace HwCharge
                         ShowNotice("已充饱并插回电源，自动恢复自适应充电模式", false);
                     }
 
-                    // 2. 开会离电联动（带 2.5s 防抖 + DisplaySettingsChanged 延迟兑现；投屏防休眠开启时不闪切屏幕！）
+                    // 2. 离电联动（纯内核切省电档位 + 带 2.5s 防抖的内屏刷新率/亮度；投屏防休眠开启时不闪切屏幕）
                     if (SettingsStore.GetMeetingAutoEnabled())
                     {
-                        // 性能档位可以立刻安全切换（纯内核参数，不闪屏）
                         if (!cur.OnAc)
                         {
-                            Task.Run(delegate { HardwareControls.ApplyPerfTier(PerfTier.BalancedOffice, false); });
+                            _savedAcPerfTier = CurrentPerfTier;
+                            Task.Run(delegate
+                            {
+                                bool ok = HardwareControls.ApplyPerfTier(PerfTier.QuietMeeting, false);
+                                CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(false);
+                                if (ok) ShowNotice("已拔电，自动切至省电模式", false);
+                                NotifyUiUpdated();
+                            });
                         }
                         else
                         {
                             PerfTier restoreTier = _savedAcPerfTier;
-                            Task.Run(delegate { HardwareControls.ApplyPerfTier(restoreTier, true); });
+                            Task.Run(delegate
+                            {
+                                bool ok = HardwareControls.ApplyPerfTier(restoreTier, true);
+                                CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(true);
+                                string tName = (restoreTier == PerfTier.QuietMeeting) ? "省电" : (restoreTier == PerfTier.FullBoost ? "高性能" : "平衡");
+                                if (ok) ShowNotice("已插电，恢复" + tName + "模式", false);
+                                NotifyUiUpdated();
+                            });
                         }
 
                         if (!KeepAwakeOn)
