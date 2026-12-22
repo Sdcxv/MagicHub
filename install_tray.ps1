@@ -26,7 +26,16 @@ Copy-Item (Join-Path $SrcBin 'HwCharge.exe')    $InstallDir -Force
 Copy-Item (Join-Path $SrcBin 'HwChargeCli.exe') $InstallDir -Force
 foreach ($nat in @('libryzenadj.dll','WinRing0x64.dll','WinRing0x64.sys','inpoutx64.dll')) {
     $p = Join-Path $SrcBin $nat
-    if (Test-Path $p) { Copy-Item $p $InstallDir -Force }
+    $dst = Join-Path $InstallDir $nat
+    if (-not (Test-Path $p)) { continue }
+    if ((Test-Path $dst) -and ((Get-FileHash $p -Algorithm SHA256).Hash -eq (Get-FileHash $dst -Algorithm SHA256).Hash)) {
+        continue
+    }
+    if ($nat -eq 'WinRing0x64.sys') {
+        & sc.exe stop WinRing0_1_2_0 2>$null | Out-Null
+        Start-Sleep -Milliseconds 300
+    }
+    Copy-Item $p $dst -Force
 }
 
 Write-Host "`n=== [3/4] 恢复正常系统低电量节能阈值 (20%)，避免与性能切换互掐闪烁 ===" -ForegroundColor Cyan
