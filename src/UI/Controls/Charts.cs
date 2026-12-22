@@ -243,32 +243,22 @@ namespace HwCharge
                 double x = (n == 1) ? w - 4 : (i * (w - 4.0) / (n - 1));
                 double y = midY - (v / absMax) * halfH;
                 Point cur = new Point(x, y);
-                Color segColor = v >= 0 ? posColor : negColor;
 
                 if (prev.HasValue)
                 {
-                    if ((prevVal > 0.1 && v >= 0) || (prevVal >= 0 && v > 0.1))
+                    bool crossesZero = (prevVal > 0 && v < 0) || (prevVal < 0 && v > 0);
+                    if (crossesZero)
                     {
-                        Polygon poly = new Polygon { Fill = posFill };
-                        poly.Points = new PointCollection { new Point(prev.Value.X, midY), prev.Value, cur, new Point(cur.X, midY) };
-                        canvas.Children.Add(poly);
+                        double ratio = Math.Abs(prevVal) / (Math.Abs(prevVal) + Math.Abs(v));
+                        Point cross = new Point(prev.Value.X + (cur.X - prev.Value.X) * ratio, midY);
+                        DrawBidirSegment(canvas, prev.Value, cross, midY, prevVal >= 0 ? posColor : negColor, prevVal >= 0 ? posFill : negFill);
+                        DrawBidirSegment(canvas, cross, cur, midY, v >= 0 ? posColor : negColor, v >= 0 ? posFill : negFill);
                     }
-                    else if ((prevVal < -0.1 && v <= 0) || (prevVal <= 0 && v < -0.1))
+                    else
                     {
-                        Polygon poly = new Polygon { Fill = negFill };
-                        poly.Points = new PointCollection { new Point(prev.Value.X, midY), prev.Value, cur, new Point(cur.X, midY) };
-                        canvas.Children.Add(poly);
+                        bool isPos = (v > 0) || (v == 0 && prevVal >= 0);
+                        DrawBidirSegment(canvas, prev.Value, cur, midY, isPos ? posColor : negColor, isPos ? posFill : negFill);
                     }
-
-                    canvas.Children.Add(new Line
-                    {
-                        X1 = prev.Value.X, Y1 = prev.Value.Y,
-                        X2 = cur.X, Y2 = cur.Y,
-                        Stroke = new SolidColorBrush(segColor),
-                        StrokeThickness = 1.6,
-                        StrokeStartLineCap = PenLineCap.Round,
-                        StrokeEndLineCap = PenLineCap.Round
-                    });
                 }
                 prev = cur;
                 prevVal = v;
@@ -284,6 +274,25 @@ namespace HwCharge
                 Canvas.SetTop(dot, last.Value.Y - 2.5);
                 canvas.Children.Add(dot);
             }
+        }
+
+        private static void DrawBidirSegment(Canvas canvas, Point a, Point b, double midY, Color strokeColor, Brush fillBrush)
+        {
+            if (Math.Abs(a.Y - midY) > 0.3 || Math.Abs(b.Y - midY) > 0.3)
+            {
+                Polygon poly = new Polygon { Fill = fillBrush };
+                poly.Points = new PointCollection { new Point(a.X, midY), a, b, new Point(b.X, midY) };
+                canvas.Children.Add(poly);
+            }
+            canvas.Children.Add(new Line
+            {
+                X1 = a.X, Y1 = a.Y,
+                X2 = b.X, Y2 = b.Y,
+                Stroke = new SolidColorBrush(strokeColor),
+                StrokeThickness = 1.6,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round
+            });
         }
 
         private static void PlotSeries(Canvas canvas, double[] data, Color strokeColor, double lo, double hi, double w, double h, bool withFill, bool dashed, double thickness)

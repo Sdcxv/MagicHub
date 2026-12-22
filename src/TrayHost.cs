@@ -304,8 +304,9 @@ namespace HwCharge
             if (t.PalmTempC > maxT) maxT = t.PalmTempC;
             if (t.BatteryTempC > maxT) maxT = t.BatteryTempC;
 
-            // 温度历史前后台统一采用 CpuTempC（无有效值时回退 maxT）
-            int histT = (t.CpuTempC > 0) ? t.CpuTempC : maxT;
+            // 温度历史前后台统一采用 CpuTempC（无有效值时回退核心最高温）
+            int coreMaxT = GetCoreMaxTempC(t);
+            int histT = (t.CpuTempC > 0) ? t.CpuTempC : coreMaxT;
             _lastFastTempC = (histT > 0) ? histT : -1;
 
             DateTime now = DateTime.UtcNow;
@@ -324,18 +325,24 @@ namespace HwCharge
                     t.NetUpKBs);
             }
 
-            EvaluateRules(t.OnAc, t.IsCharging, LastPower.Percent >= 0 ? LastPower.Percent : t.BatteryPercent, maxT, t.PowerWatts, t.CpuPackageWatts, t.PdContractWatts, false);
+            EvaluateRules(t.OnAc, t.IsCharging, LastPower.Percent >= 0 ? LastPower.Percent : t.BatteryPercent, coreMaxT, t.PowerWatts, t.CpuPackageWatts, t.PdContractWatts, false);
+        }
+
+        private static int GetCoreMaxTempC(HardwareTelemetry t)
+        {
+            int maxT = t.CpuTempC;
+            if (t.GpuTempC > maxT) maxT = t.GpuTempC;
+            if (t.BoardTempC > maxT) maxT = t.BoardTempC;
+            if (t.SocTempC > maxT) maxT = t.SocTempC;
+            return maxT;
         }
 
         public void ReevaluateRulesNow()
         {
             HardwareTelemetry t = LastTelemetry;
-            int maxT = t.CpuTempC;
-            if (t.GpuTempC > maxT) maxT = t.GpuTempC;
-            if (t.BoardTempC > maxT) maxT = t.BoardTempC;
-            if (t.SocTempC > maxT) maxT = t.SocTempC;
+            int coreMaxT = GetCoreMaxTempC(t);
             int pct = LastPower.Percent >= 0 ? LastPower.Percent : t.BatteryPercent;
-            EvaluateRules(t.OnAc, t.IsCharging, pct, maxT, t.PowerWatts, t.CpuPackageWatts, t.PdContractWatts, false);
+            EvaluateRules(t.OnAc, t.IsCharging, pct, coreMaxT, t.PowerWatts, t.CpuPackageWatts, t.PdContractWatts, false);
             NotifyUiUpdated();
         }
 
@@ -362,6 +369,15 @@ namespace HwCharge
                     if (CurrentPerfTier != PerfTier.QuietMeeting)
                     {
                         HardwareControls.ApplyPerfTier(PerfTier.QuietMeeting, false);
+                        if (SmuTuner.IsInitialized)
+                        {
+                            int st, fa, sl, tc, fm;
+                            SmuTuner.GetPresetParams(TuningPreset.Quiet, out st, out fa, out sl, out tc, out fm);
+                            bool smuOk;
+                            SmuTuner.ApplyWithStatus(st, fa, sl, tc, out smuOk);
+                            _lastSmuRefreshUtc = DateTime.UtcNow;
+                            LastSmu = SmuTuner.Read();
+                        }
                         CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(false);
                         CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(false);
                         if (CurrentTuningPreset != TuningPreset.Custom)
@@ -398,8 +414,10 @@ namespace HwCharge
             double batRateW = HardwareControls.ReadBatteryRateWattsFast(out onAc);
             double pkgW = HardwareControls.ReadCpuPackageWattsFast();
             double graphW = (!onAc && batRateW < -0.2) ? Math.Abs(batRateW) : pkgW;
-            double diskMBs = HardwareControls.ReadDiskThroughputFast();
-            int tempC = HardwareControls.ReadAcpiTempFast();
+            double diskR, diskW;
+            HardwareControls.ReadDiskRatesFast(out diskR, out diskW);
+            int ecCpuT = HardwareControls.GetEcTempC(0x00);
+            int tempC = (ecCpuT > 0) ? ecCpuT : HardwareControls.ReadAcpiTempFast();
 
             bool netUp; string netKind; int netMbps; double dnKBs, upKBs;
             HardwareControls.ReadPhysicalNetworkFast(out netUp, out netKind, out netMbps, out dnKBs, out upKBs);
@@ -421,8 +439,8 @@ namespace HwCharge
                     pkgW > 0.05 ? pkgW : double.NaN,
                     batRateW,
                     tempC > 0 ? (double)tempC : double.NaN,
-                    diskMBs,
-                    0,
+                    diskR,
+                    diskW,
                     dnKBs,
                     upKBs);
             }
@@ -623,9 +641,10 @@ namespace HwCharge
                 return;
             }
             PerfTier prev = CurrentPerfTier;
+            TuningPreset prevPreset = CurrentTuningPreset;
+            TuningPreset nextPreset = MapPerfTierToTuningPreset(target);
             CurrentPerfTier = target;
-            CurrentTuningPreset = MapPerfTierToTuningPreset(target);
-            SettingsStore.SetTuningPreset((int)CurrentTuningPreset);
+            CurrentTuningPreset = nextPreset;
             NotifyUiUpdated();
 
             Task.Run(delegate
@@ -638,22 +657,33 @@ namespace HwCharge
                     if (ok) _savedAcPerfTier = target;
                 }
 
-                // 同步写入对应预设功耗墙并刷新 SMU 读数
-                int st, fa, sl, tc, fm;
-                SmuTuner.GetPresetParams(CurrentTuningPreset, out st, out fa, out sl, out tc, out fm);
-                bool smuOk;
-                SmuTuner.ApplyWithStatus(st, fa, sl, tc, out smuOk);
-                if (SmuTuner.IsInitialized)
+                if (ok)
                 {
-                    _lastSmuRefreshUtc = DateTime.UtcNow;
-                    LastSmu = SmuTuner.Read();
+                    SettingsStore.SetTuningPreset((int)nextPreset);
+                    // 同步写入对应预设功耗墙并刷新 SMU 读数
+                    int st, fa, sl, tc, fm;
+                    SmuTuner.GetPresetParams(nextPreset, out st, out fa, out sl, out tc, out fm);
+                    if (WmiBatteryClient.IsElevated() || SmuTuner.IsInitialized)
+                    {
+                        bool smuOk;
+                        SmuTuner.ApplyWithStatus(st, fa, sl, tc, out smuOk);
+                        if (SmuTuner.IsInitialized)
+                        {
+                            _lastSmuRefreshUtc = DateTime.UtcNow;
+                            LastSmu = SmuTuner.Read();
+                        }
+                    }
                 }
 
                 CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(onAc);
                 CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(onAc);
                 if (!ok)
                 {
-                    if (CurrentPerfTier != target) CurrentPerfTier = prev;
+                    if (CurrentPerfTier != target)
+                    {
+                        CurrentPerfTier = prev;
+                        CurrentTuningPreset = prevPreset;
+                    }
                     ShowNoticeInternal("切换性能模式需要管理员权限", true, true);
                 }
                 LastTelemetry = HardwareControls.ReadTelemetry(HasLimit ? LastLimit.Upper : 0, BiosTurboActive);
@@ -983,8 +1013,11 @@ namespace HwCharge
             string pctStr = LastPower.Percent >= 0 ? (LastPower.Percent + "%") : "--";
             string voltStr = t.BatteryVoltsOk ? string.Format("{0:F2} V", t.BatteryVolts) : "--";
             string ampStr = t.BatteryCurrentOk ? string.Format("{0:+0;-0;0} mA", t.BatteryCurrentMa) : "--";
-            sb.AppendFormat("供电: {0}{1} | 电池 {2} | 净功率 {3:F1} W | {4} {5}\r\n",
-                t.OnAc ? "已接电源" : "使用电池", pdPart, pctStr, t.PowerWatts, voltStr, ampStr);
+            string flowName = (t.FlowKind == PowerFlowKind.AcCharging) ? "电池输入"
+                            : (t.FlowKind == PowerFlowKind.DcDischarging) ? "电池输出"
+                            : "已暂停充电";
+            sb.AppendFormat("供电: {0} | {1}{2} | 电池 {3} | 净功率 {4:F1} W | {5} {6}\r\n",
+                t.OnAc ? "已接电源" : "使用电池", flowName, pdPart, pctStr, t.PowerWatts, voltStr, ampStr);
             sb.AppendFormat("电池信息: 健康度 {0} | 满充 {1} | 设计 {2} | 循环 {3}\r\n",
                 t.HealthPercent > 1.0 ? string.Format("{0:F1}%", t.HealthPercent) : "--",
                 t.FullCapMwh > 0 ? (t.FullCapMwh + " mWh") : "--",
@@ -1076,6 +1109,10 @@ namespace HwCharge
                 if (prevOnAc != cur.OnAc)
                 {
                     _lastOnAc = cur.OnAc;
+                    HardwareTelemetry snap = LastTelemetry;
+                    snap.OnAc = cur.OnAc;
+                    if (!cur.OnAc) snap.PdContractWatts = 0;
+                    LastTelemetry = snap;
                     if (!_isScreenOn) _acChangedDuringSleep = true;
 
                     // 充满一次：拔电或充饱后插回，自动恢复之前的充电模式
@@ -1332,8 +1369,10 @@ namespace HwCharge
 
         private void NotifyUiUpdated()
         {
+            if (_disposed) return;
             _dispatcher.BeginInvoke((Action)delegate
             {
+                if (_disposed) return;
                 UpdateTrayVisuals(!HasLimit);
                 if (StateUpdated != null) StateUpdated();
             });
@@ -1357,7 +1396,7 @@ namespace HwCharge
                 if (prev != null) prev.Dispose();
             }
 
-            string lim = HasLimit ? (LastLimit.Upper == 100 && LastLimit.Lower == 0 ? "100%" : string.Format("{0}–{1}%", LastLimit.Lower, LastLimit.Upper)) : "--";
+            string lim = HasLimit ? ((LastLimit.Upper == 100 && (LastLimit.Lower == 0 || LastLimit.Lower == 95)) ? "100%" : string.Format("{0}–{1}%", LastLimit.Lower, LastLimit.Upper)) : "--";
             string pwrPart = (_lastFastPowerW > 0.2)
                 ? (_lastFastOnAc ? string.Format(" CPU {0:F1}W", _lastFastPowerW) : string.Format(" 整机 {0:F1}W", _lastFastPowerW))
                 : "";

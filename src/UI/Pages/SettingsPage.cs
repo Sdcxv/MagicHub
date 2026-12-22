@@ -56,6 +56,7 @@ namespace HwCharge
         private readonly CheckBox _chkBootApply;
 
         // --- 子切页 2：系统 ---
+        private readonly Button _btnKbd0, _btnKbd1, _btnKbd2;
         private readonly Button _btnKbdTimeout;
         private readonly CheckBox _chkFnLock;
         private readonly CheckBox _chkMeetingAuto, _chkLowBatLock, _chkSmartAlerts, _chkAutoStart;
@@ -229,7 +230,13 @@ namespace HwCharge
                 if (!_suppress && _sldFast.Value < st)
                     _sldFast.Value = st;
             };
-            _sldFast.ValueChanged += delegate { _txtValFast.Text = ((int)_sldFast.Value) + " W"; };
+            _sldFast.ValueChanged += delegate
+            {
+                int fa = (int)_sldFast.Value;
+                _txtValFast.Text = fa + " W";
+                if (!_suppress && _sldStapm.Value > fa)
+                    _sldStapm.Value = fa;
+            };
             _sldTemp.ValueChanged += delegate { _txtValTemp.Text = ((int)_sldTemp.Value) + " ℃"; };
             _sldFreq.ValueChanged += delegate
             {
@@ -255,9 +262,12 @@ namespace HwCharge
             // ================= 子切页 2：系统 =================
             ((Button)Root.FindName("BtnExit")).Click += delegate { _host.ExitApplication(); };
 
-            ((Button)Root.FindName("BtnKbd0")).Click += delegate { _host.SetKeyboardBacklightLevelAsync(0); };
-            ((Button)Root.FindName("BtnKbd1")).Click += delegate { _host.SetKeyboardBacklightLevelAsync(1); };
-            ((Button)Root.FindName("BtnKbd2")).Click += delegate { _host.SetKeyboardBacklightLevelAsync(2); };
+            _btnKbd0 = (Button)Root.FindName("BtnKbd0");
+            _btnKbd1 = (Button)Root.FindName("BtnKbd1");
+            _btnKbd2 = (Button)Root.FindName("BtnKbd2");
+            _btnKbd0.Click += delegate { _host.SetKeyboardBacklightLevelAsync(0); };
+            _btnKbd1.Click += delegate { _host.SetKeyboardBacklightLevelAsync(1); };
+            _btnKbd2.Click += delegate { _host.SetKeyboardBacklightLevelAsync(2); };
 
             _btnKbdTimeout = (Button)Root.FindName("BtnKbdTimeout");
             _btnKbdTimeout.Click += delegate { _host.CycleKeyboardTimeoutAsync(); };
@@ -637,13 +647,27 @@ namespace HwCharge
 
             _smuWarnBanner.Visibility = smuOk ? Visibility.Collapsed : Visibility.Visible;
 
-            StylePresetCard(_cardQuiet, _dotQuiet, s.TuningPreset == TuningPreset.Quiet);
-            StylePresetCard(_cardBal,   _dotBal,   s.TuningPreset == TuningPreset.Balanced);
-            StylePresetCard(_cardPerf,  _dotPerf,  s.TuningPreset == TuningPreset.Performance);
+            StylePresetCard(_cardQuiet, _dotQuiet, IsPresetActive(s, TuningPreset.Quiet, smuOk));
+            StylePresetCard(_cardBal,   _dotBal,   IsPresetActive(s, TuningPreset.Balanced, smuOk));
+            StylePresetCard(_cardPerf,  _dotPerf,  IsPresetActive(s, TuningPreset.Performance, smuOk));
+        }
+
+        private static bool IsPresetActive(HubState s, TuningPreset preset, bool smuOk)
+        {
+            if (s.TuningPreset != preset) return false;
+            if (!smuOk) return true;
+            int st, fa, sl, tc, fm;
+            SmuTuner.GetPresetParams(preset, out st, out fa, out sl, out tc, out fm);
+            return Math.Abs(s.Smu.StapmLimit - st) <= 1.5 && Math.Abs(s.Smu.TctlTemp - tc) <= 1.5;
         }
 
         private void RenderSystemTab(HubState s)
         {
+            bool isAdmin = WmiBatteryClient.IsElevated();
+            _btnKbd0.IsEnabled = isAdmin;
+            _btnKbd1.IsEnabled = isAdmin;
+            _btnKbd2.IsEnabled = isAdmin;
+
             int secT = s.KbdTimeoutSec;
             if (secT < 0)
             {

@@ -1441,21 +1441,29 @@ namespace HwCharge
             t.DiskCUsedPct = _cachedDiskUsedPct;
         }
 
-        public static double ReadDiskThroughputFast()
+        public static void ReadDiskRatesFast(out double readMBs, out double writeMBs)
         {
+            readMBs = 0;
+            writeMBs = 0;
             lock (_cpuCounterLock)
             {
-                if (DateTime.UtcNow < _diskRetryAfterUtc) return 0;
+                if (DateTime.UtcNow < _diskRetryAfterUtc) return;
                 try
                 {
-                    if (EnsureDiskCountersLocked()) return 0;
+                    if (EnsureDiskCountersLocked()) return;
                     _diskTimeCounter.NextValue(); // 同步采样避免首拍多小时均值污染
-                    double r = Math.Max(0, _diskReadCounter.NextValue()) / (1024.0 * 1024.0);
-                    double w = Math.Max(0, _diskWriteCounter.NextValue()) / (1024.0 * 1024.0);
-                    return Math.Round(r + w, 1);
+                    readMBs  = Math.Round(Math.Max(0, _diskReadCounter.NextValue()) / (1024.0 * 1024.0), 1);
+                    writeMBs = Math.Round(Math.Max(0, _diskWriteCounter.NextValue()) / (1024.0 * 1024.0), 1);
                 }
-                catch { DisposeDiskCountersLocked(); return 0; }
+                catch { DisposeDiskCountersLocked(); }
             }
+        }
+
+        public static double ReadDiskThroughputFast()
+        {
+            double r, w;
+            ReadDiskRatesFast(out r, out w);
+            return Math.Round(r + w, 1);
         }
 
         public static HardwareTelemetry ReadTelemetry(int currentEcUpper, bool? cachedTurbo = null)
@@ -1554,7 +1562,7 @@ namespace HwCharge
             _lastTelemetryOnAc = t.OnAc;
             _lastTelemetryCharging = t.IsCharging;
 
-            // 2. 实时 RAPL CPU 封装功耗 + ACPI 热区 + BIOS 2.12 EC 全传感器（次级温区每 6s 低频刷新，兼顾全接口与极低开销）
+            // 2. 实时 RAPL CPU 封装功耗 + ACPI 热区 + BIOS 2.12 EC 全传感器（次级温区与电气每 2s 刷新，避免与电池速率脱节）
             t.CpuPackageWatts = ReadCpuPackageWattsFast();
             int ecCpuT = GetEcTempC(0x00);
             t.CpuTempC     = (ecCpuT > 0) ? ecCpuT : ReadAcpiTempFast();
@@ -1562,7 +1570,7 @@ namespace HwCharge
             t.Fan0Rpm      = GetFanRpm(0x00);
             t.Fan1Rpm      = GetFanRpm(0x01);
 
-            if ((DateTime.UtcNow - _lastAuxEcUtc).TotalSeconds >= 6)
+            if ((DateTime.UtcNow - _lastAuxEcUtc).TotalSeconds >= 2)
             {
                 _lastAuxEcUtc = DateTime.UtcNow;
                 _auxGpuT   = GetEcTempC(0x01);
@@ -1585,9 +1593,13 @@ namespace HwCharge
             t.BatteryVoltsOk   = _auxBatVoltsOk;
             t.BatteryCurrentOk = _auxBatCurrentOk;
 
-            // 内核确认已停充直供 (!Charging && !Discharging) 时，禁止用 6s 旧缓存反写电池功率
+            // 内核确认已停充直供 (!Charging && !Discharging) 时，禁止用 EC 缓存反写电池功率或误显充电电流
             bool kernelIdleBypass = sbsValid && !sbs.Charging && !sbs.Discharging;
-            if (!kernelIdleBypass && Math.Abs(t.PowerWatts) < 0.2 && t.BatteryVoltsOk && t.BatteryCurrentOk && Math.Abs(t.BatteryCurrentMa) > 40)
+            if (kernelIdleBypass && Math.Abs(t.PowerWatts) < 0.2)
+            {
+                t.BatteryCurrentMa = 0;
+            }
+            else if (!kernelIdleBypass && Math.Abs(t.PowerWatts) < 0.2 && t.BatteryVoltsOk && t.BatteryCurrentOk && Math.Abs(t.BatteryCurrentMa) > 40)
             {
                 t.PowerWatts = Math.Round(t.BatteryVolts * t.BatteryCurrentMa / 1000.0, 2);
             }
@@ -1604,13 +1616,18 @@ namespace HwCharge
                 t.AcInputWatts    = acW;
                 t.SystemWatts     = 0;
 
-                // 杜绝“插电直供 0 W”与“+2.0 A”电流矛盾：有效电流 >=150mA 即判充电
-                bool ecCurrentCharging = t.BatteryCurrentOk && t.BatteryCurrentMa >= 150;
+                // 杜绝“插电直供 0 W”与“+2.0 A”电流矛盾，同时严格尊重内核空闲直供标志
+                bool ecCurrentCharging = !kernelIdleBypass && t.BatteryCurrentOk && t.BatteryCurrentMa >= 150;
                 if (t.IsCharging || t.PowerWatts > 0.4 || ecCurrentCharging)
                 {
                     t.FlowKind = PowerFlowKind.AcCharging;
                     if (t.PowerWatts <= 0.2 && t.BatteryVoltsOk && ecCurrentCharging)
                         t.PowerWatts = Math.Round(t.BatteryVolts * t.BatteryCurrentMa / 1000.0, 2);
+                }
+                else if (t.PowerWatts < -0.4)
+                {
+                    // 插电高负载时若触发电池辅助放电，诚实标为电池输出
+                    t.FlowKind = PowerFlowKind.DcDischarging;
                 }
                 else
                 {
