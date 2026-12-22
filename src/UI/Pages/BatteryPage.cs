@@ -11,30 +11,28 @@ namespace HwCharge
         private readonly PanelWindow _win;
         public readonly Grid Root;
 
-        private readonly TextBlock _txtWorkBadge, _txtPending, _txtHero, _txtNetW, _txtElec;
-        private readonly TextBlock _txtModeDesc, _txtPdSpec, _txtPdCap, _txtPdBatFlow;
-        private readonly TextBlock _lblAdaptive, _lblProtect, _lblFull, _txtCustomModeBadge, _txtScheduleHint;
-        private readonly Border _modePill, _customModeBadge;
-        private readonly Button _btnRetry, _btnApplyRange;
+        private readonly TextBlock _txtHero, _txtNetW, _txtElec, _txtModeDesc;
+        private readonly TextBlock _lblAdaptive, _lblProtect, _lblFull, _lblCustom;
         private readonly TranslateTransform _modePillTx;
         private readonly Grid _modeTrack;
         private readonly Canvas _chartCanvas;
-        private readonly TextBlock _txtCustomLow, _txtCustomUp;
-        private readonly TextBlock _txtHealth, _txtCap, _txtCycles;
 
-        // 工作时段限充控件
-        private readonly StackPanel _scheduleBody;
+        private readonly StackPanel _panelAdaptiveConfig, _panelCustomConfig;
+        private readonly StackPanel _wdTimeRow, _weTimeRow;
         private readonly CheckBox _chkWorkday, _chkWeekend;
         private readonly TextBlock _txtWdStart, _txtWdEnd, _txtWeStart, _txtWeEnd;
         private readonly Button _btnWdStartMinus, _btnWdStartPlus, _btnWdEndMinus, _btnWdEndPlus;
         private readonly Button _btnWeStartMinus, _btnWeStartPlus, _btnWeEndMinus, _btnWeEndPlus;
+
+        private readonly TextBlock _txtCustomLow, _txtCustomUp;
+        private readonly Button _btnApplyRange;
+        private readonly TextBlock _txtHealth, _txtCap, _txtCycles, _txtPdSpec, _txtPdCap;
 
         private int _customLow = 60;
         private int _customUp = 80;
         private bool _customDirty;
         private bool _suppress;
         private int _lastModeIdx = -1;
-        private bool _modeIsCustom;
 
         public BatteryPageController(TrayHost host, PanelWindow win)
         {
@@ -47,39 +45,67 @@ namespace HwCharge
             _customLow = l;
             _customUp = u;
 
-            ((Button)Root.FindName("BtnBack")).Click += delegate { _win.NavigateTo(PanelPage.Home); };
-
-            _txtWorkBadge       = (TextBlock)Root.FindName("TxtBatWorkBadge");
-            _txtPending         = (TextBlock)Root.FindName("TxtBatPending");
-            _btnRetry           = (Button)Root.FindName("BtnBatRetry");
-            _txtHero            = (TextBlock)Root.FindName("TxtBatHero");
-            _txtNetW            = (TextBlock)Root.FindName("TxtBatNetW");
-            _txtElec            = (TextBlock)Root.FindName("TxtBatElec");
-            _chartCanvas        = (Canvas)Root.FindName("BatChartCanvas");
-            _customModeBadge    = (Border)Root.FindName("CustomModeBadge");
-            _txtCustomModeBadge = (TextBlock)Root.FindName("TxtCustomModeBadge");
-            _modeTrack          = (Grid)Root.FindName("BatModeTrack");
-            _modePill           = (Border)Root.FindName("BatModePill");
-            _modePillTx         = (TranslateTransform)Root.FindName("BatModePillTx");
-            _lblAdaptive        = (TextBlock)Root.FindName("LblModeAdaptive");
-            _lblProtect         = (TextBlock)Root.FindName("LblModeProtect");
-            _lblFull            = (TextBlock)Root.FindName("LblModeFull");
-            _txtModeDesc        = (TextBlock)Root.FindName("TxtModeDesc");
-            _txtPdSpec          = (TextBlock)Root.FindName("TxtPdSpec");
-            _txtPdCap           = (TextBlock)Root.FindName("TxtPdCap");
-            _txtPdBatFlow       = (TextBlock)Root.FindName("TxtPdBatFlow");
-
-            _btnRetry.Click += delegate { _host.RefreshAllAsync(true); };
+            _txtHero     = (TextBlock)Root.FindName("TxtBatHero");
+            _txtNetW     = (TextBlock)Root.FindName("TxtBatNetW");
+            _txtElec     = (TextBlock)Root.FindName("TxtBatElec");
+            _chartCanvas = (Canvas)Root.FindName("BatChartCanvas");
+            _modeTrack   = (Grid)Root.FindName("BatModeTrack");
+            _modePillTx  = (TranslateTransform)Root.FindName("BatModePillTx");
+            _lblAdaptive = (TextBlock)Root.FindName("LblModeAdaptive");
+            _lblProtect  = (TextBlock)Root.FindName("LblModeProtect");
+            _lblFull     = (TextBlock)Root.FindName("LblModeFull");
+            _lblCustom   = (TextBlock)Root.FindName("LblModeCustom");
+            _txtModeDesc = (TextBlock)Root.FindName("TxtModeDesc");
 
             _modeTrack.SizeChanged += delegate
             {
-                if (!_modeIsCustom && _lastModeIdx >= 0)
-                    PanelWindow.MoveSegmentedPill(_modeTrack, _modePillTx, 3, _lastModeIdx, false, 298.0);
+                if (_lastModeIdx >= 0)
+                    PanelWindow.MoveSegmentedPill(_modeTrack, _modePillTx, 4, _lastModeIdx, false, 300.0);
             };
 
             ((Button)Root.FindName("BtnModeAdaptive")).Click += delegate { _host.SwitchChargeModeAsync(ChargeControlMode.Adaptive); };
             ((Button)Root.FindName("BtnModeProtect")).Click  += delegate { _host.SwitchChargeModeAsync(ChargeControlMode.Protect70); };
             ((Button)Root.FindName("BtnModeFull")).Click     += delegate { _host.SwitchChargeModeAsync(ChargeControlMode.FullOnce); };
+            ((Button)Root.FindName("BtnModeCustom")).Click   += delegate
+            {
+                _customDirty = false;
+                UpdateApplyRangeStyle();
+                SettingsStore.SaveCustomRange((byte)_customLow, (byte)_customUp);
+                _host.SwitchChargeModeAsync(ChargeControlMode.Custom);
+            };
+
+            _panelAdaptiveConfig = (StackPanel)Root.FindName("PanelAdaptiveConfig");
+            _panelCustomConfig   = (StackPanel)Root.FindName("PanelCustomConfig");
+            _wdTimeRow           = (StackPanel)Root.FindName("WdTimeRow");
+            _weTimeRow           = (StackPanel)Root.FindName("WeTimeRow");
+            _chkWorkday          = (CheckBox)Root.FindName("ChkWorkday");
+            _chkWeekend          = (CheckBox)Root.FindName("ChkWeekend");
+            _txtWdStart          = (TextBlock)Root.FindName("TxtWdStart");
+            _txtWdEnd            = (TextBlock)Root.FindName("TxtWdEnd");
+            _txtWeStart          = (TextBlock)Root.FindName("TxtWeStart");
+            _txtWeEnd            = (TextBlock)Root.FindName("TxtWeEnd");
+            _btnWdStartMinus     = (Button)Root.FindName("BtnWdStartMinus");
+            _btnWdStartPlus      = (Button)Root.FindName("BtnWdStartPlus");
+            _btnWdEndMinus       = (Button)Root.FindName("BtnWdEndMinus");
+            _btnWdEndPlus        = (Button)Root.FindName("BtnWdEndPlus");
+            _btnWeStartMinus     = (Button)Root.FindName("BtnWeStartMinus");
+            _btnWeStartPlus      = (Button)Root.FindName("BtnWeStartPlus");
+            _btnWeEndMinus       = (Button)Root.FindName("BtnWeEndMinus");
+            _btnWeEndPlus        = (Button)Root.FindName("BtnWeEndPlus");
+
+            _chkWorkday.Checked   += delegate { if (!_suppress) { SettingsStore.SetWorkdayEnabled(true);  UpdateScheduleEnableState(); _host.RefreshAllAsync(false); } };
+            _chkWorkday.Unchecked += delegate { if (!_suppress) { SettingsStore.SetWorkdayEnabled(false); UpdateScheduleEnableState(); _host.RefreshAllAsync(false); } };
+            _chkWeekend.Checked   += delegate { if (!_suppress) { SettingsStore.SetWeekendEnabled(true);  UpdateScheduleEnableState(); _host.RefreshAllAsync(false); } };
+            _chkWeekend.Unchecked += delegate { if (!_suppress) { SettingsStore.SetWeekendEnabled(false); UpdateScheduleEnableState(); _host.RefreshAllAsync(false); } };
+
+            _btnWdStartMinus.Click += delegate { AdjustHour(true,  true,  -1); };
+            _btnWdStartPlus.Click  += delegate { AdjustHour(true,  true,   1); };
+            _btnWdEndMinus.Click   += delegate { AdjustHour(true,  false, -1); };
+            _btnWdEndPlus.Click    += delegate { AdjustHour(true,  false,  1); };
+            _btnWeStartMinus.Click += delegate { AdjustHour(false, true,  -1); };
+            _btnWeStartPlus.Click  += delegate { AdjustHour(false, true,   1); };
+            _btnWeEndMinus.Click   += delegate { AdjustHour(false, false, -1); };
+            _btnWeEndPlus.Click    += delegate { AdjustHour(false, false,  1); };
 
             _txtCustomLow  = (TextBlock)Root.FindName("TxtCustomLow");
             _txtCustomUp   = (TextBlock)Root.FindName("TxtCustomUp");
@@ -99,40 +125,11 @@ namespace HwCharge
                 _host.SwitchChargeModeAsync(ChargeControlMode.Custom);
             };
 
-            _scheduleBody    = (StackPanel)Root.FindName("ScheduleBody");
-            _txtScheduleHint = (TextBlock)Root.FindName("TxtScheduleHint");
-            _chkWorkday      = (CheckBox)Root.FindName("ChkWorkday");
-            _chkWeekend      = (CheckBox)Root.FindName("ChkWeekend");
-            _txtWdStart      = (TextBlock)Root.FindName("TxtWdStart");
-            _txtWdEnd        = (TextBlock)Root.FindName("TxtWdEnd");
-            _txtWeStart      = (TextBlock)Root.FindName("TxtWeStart");
-            _txtWeEnd        = (TextBlock)Root.FindName("TxtWeEnd");
-            _btnWdStartMinus = (Button)Root.FindName("BtnWdStartMinus");
-            _btnWdStartPlus  = (Button)Root.FindName("BtnWdStartPlus");
-            _btnWdEndMinus   = (Button)Root.FindName("BtnWdEndMinus");
-            _btnWdEndPlus    = (Button)Root.FindName("BtnWdEndPlus");
-            _btnWeStartMinus = (Button)Root.FindName("BtnWeStartMinus");
-            _btnWeStartPlus  = (Button)Root.FindName("BtnWeStartPlus");
-            _btnWeEndMinus   = (Button)Root.FindName("BtnWeEndMinus");
-            _btnWeEndPlus    = (Button)Root.FindName("BtnWeEndPlus");
-
-            _chkWorkday.Checked   += delegate { if (!_suppress) { SettingsStore.SetWorkdayEnabled(true);  UpdateScheduleEnableState(); _host.RefreshAllAsync(false); } };
-            _chkWorkday.Unchecked += delegate { if (!_suppress) { SettingsStore.SetWorkdayEnabled(false); UpdateScheduleEnableState(); _host.RefreshAllAsync(false); } };
-            _chkWeekend.Checked   += delegate { if (!_suppress) { SettingsStore.SetWeekendEnabled(true);  UpdateScheduleEnableState(); _host.RefreshAllAsync(false); } };
-            _chkWeekend.Unchecked += delegate { if (!_suppress) { SettingsStore.SetWeekendEnabled(false); UpdateScheduleEnableState(); _host.RefreshAllAsync(false); } };
-
-            _btnWdStartMinus.Click += delegate { AdjustHour(true,  true,  -1); };
-            _btnWdStartPlus.Click  += delegate { AdjustHour(true,  true,   1); };
-            _btnWdEndMinus.Click   += delegate { AdjustHour(true,  false, -1); };
-            _btnWdEndPlus.Click    += delegate { AdjustHour(true,  false,  1); };
-            _btnWeStartMinus.Click += delegate { AdjustHour(false, true,  -1); };
-            _btnWeStartPlus.Click  += delegate { AdjustHour(false, true,   1); };
-            _btnWeEndMinus.Click   += delegate { AdjustHour(false, false, -1); };
-            _btnWeEndPlus.Click    += delegate { AdjustHour(false, false,  1); };
-
             _txtHealth = (TextBlock)Root.FindName("TxtBatHealth");
             _txtCap    = (TextBlock)Root.FindName("TxtBatCap");
             _txtCycles = (TextBlock)Root.FindName("TxtBatCycles");
+            _txtPdSpec = (TextBlock)Root.FindName("TxtPdSpec");
+            _txtPdCap  = (TextBlock)Root.FindName("TxtPdCap");
         }
 
         private void AdjustCustom(int dl, int du)
@@ -189,6 +186,10 @@ namespace HwCharge
         {
             bool wd = SettingsStore.GetWorkdayEnabled();
             bool we = SettingsStore.GetWeekendEnabled();
+            _wdTimeRow.IsEnabled = wd;
+            _wdTimeRow.Opacity   = wd ? 1.0 : 0.42;
+            _weTimeRow.IsEnabled = we;
+            _weTimeRow.Opacity   = we ? 1.0 : 0.42;
             _btnWdStartMinus.IsEnabled = wd;
             _btnWdStartPlus.IsEnabled  = wd;
             _btnWdEndMinus.IsEnabled   = wd;
@@ -205,15 +206,9 @@ namespace HwCharge
             int pct = s.Power.Percent >= 0 ? s.Power.Percent : t.BatteryPercent;
             _txtHero.Text = (pct >= 0) ? pct.ToString() : "--";
 
-            // 右上角「工作时段」仅在自适应模式且处于工作时段时显示
-            bool showWorkBadge = (s.ChargeMode == ChargeControlMode.Adaptive && s.InWorkWindow);
-            _txtWorkBadge.Text = showWorkBadge ? "工作时段" : "";
-            _txtPending.Visibility = s.ChargePending ? Visibility.Visible : Visibility.Collapsed;
-            _btnRetry.Visibility   = (!s.ChargePending && s.ChargeSyncMismatch) ? Visibility.Visible : Visibility.Collapsed;
-
             if (t.FlowKind == PowerFlowKind.AcCharging)
             {
-                _txtNetW.Text = string.Format("充电 +{0:F1} W", Math.Abs(t.PowerWatts));
+                _txtNetW.Text = string.Format("充电 {0:F1} W", Math.Abs(t.PowerWatts));
                 _txtNetW.Foreground = (Brush)_win.Resources["ChargeBrush"];
             }
             else if (t.OnAc)
@@ -223,7 +218,7 @@ namespace HwCharge
             }
             else
             {
-                _txtNetW.Text = string.Format("放电 -{0:F1} W", Math.Abs(t.PowerWatts));
+                _txtNetW.Text = string.Format("放电 {0:F1} W", Math.Abs(t.PowerWatts));
                 _txtNetW.Foreground = (Brush)_win.Resources["WarnBrush"];
             }
 
@@ -238,41 +233,55 @@ namespace HwCharge
                 (Color)_win.Resources["ChargeColor"],
                 (Color)_win.Resources["WarnColor"],
                 (Brush)_win.Resources["DividerBrush"],
-                300, 58);
-
-            _modeIsCustom = (s.ChargeMode == ChargeControlMode.Custom);
-            _customModeBadge.Visibility = _modeIsCustom ? Visibility.Visible : Visibility.Collapsed;
-            if (_modeIsCustom)
-            {
-                _txtCustomModeBadge.Text = string.Format("自定义 {0}–{1}%", s.TargetLower, s.TargetUpper);
-            }
+                306, 50);
 
             int idx = (s.ChargeMode == ChargeControlMode.Protect70) ? 1
-                    : (s.ChargeMode == ChargeControlMode.FullOnce)  ? 2 : 0;
-            _modePill.Visibility = _modeIsCustom ? Visibility.Collapsed : Visibility.Visible;
-            if (!_modeIsCustom)
-            {
-                bool animate = (_lastModeIdx >= 0 && _lastModeIdx != idx && _win.IsVisible && PanelWindow.AnimationsAllowed);
-                PanelWindow.MoveSegmentedPill(_modeTrack, _modePillTx, 3, idx, animate, 298.0);
-                _lastModeIdx = idx;
-            }
+                    : (s.ChargeMode == ChargeControlMode.FullOnce)  ? 2
+                    : (s.ChargeMode == ChargeControlMode.Custom)    ? 3 : 0;
+
+            bool animate = (_lastModeIdx >= 0 && _lastModeIdx != idx && _win.IsVisible && PanelWindow.AnimationsAllowed);
+            PanelWindow.MoveSegmentedPill(_modeTrack, _modePillTx, 4, idx, animate, 300.0);
+            _lastModeIdx = idx;
 
             Brush pri = (Brush)_win.Resources["TextPrimary"];
             Brush sec = (Brush)_win.Resources["TextSecondary"];
-            SetSegText(_lblAdaptive, !_modeIsCustom && idx == 0, pri, sec);
-            SetSegText(_lblProtect,  !_modeIsCustom && idx == 1, pri, sec);
-            SetSegText(_lblFull,     !_modeIsCustom && idx == 2, pri, sec);
+            SetSegText(_lblAdaptive, idx == 0, pri, sec);
+            SetSegText(_lblProtect,  idx == 1, pri, sec);
+            SetSegText(_lblFull,     idx == 2, pri, sec);
+            SetSegText(_lblCustom,   idx == 3, pri, sec);
 
             if (s.ChargeMode == ChargeControlMode.Adaptive)
-                _txtModeDesc.Text = s.InWorkWindow ? "工作时段已生效：插电上限 80%" : "非工作时段：上限 100%";
+                _txtModeDesc.Text = "工作时段上限 80%，其余时间 100%";
             else if (s.ChargeMode == ChargeControlMode.Protect70)
-                _txtModeDesc.Text = "长期插电保护：固定保持 60–80%";
+                _txtModeDesc.Text = "保持电量在 60–80%";
             else if (s.ChargeMode == ChargeControlMode.FullOnce)
-                _txtModeDesc.Text = "临时放开至 100%，充满或拔电自动恢复";
+                _txtModeDesc.Text = "单次充满至 100%，之后自动恢复";
             else
-                _txtModeDesc.Text = string.Format("当前自定义生效：{0}–{1}%", s.TargetLower, s.TargetUpper);
+                _txtModeDesc.Text = "按设定范围控制起充和停充";
 
-            // 诚实电源协议信息（不再拿 CpuPkg + BatW 冒充总输入功率）
+            // 渐进披露：仅在对应模式下展开配置
+            _panelAdaptiveConfig.Visibility = (idx == 0) ? Visibility.Visible : Visibility.Collapsed;
+            _panelCustomConfig.Visibility   = (idx == 3) ? Visibility.Visible : Visibility.Collapsed;
+
+            if (idx == 0)
+            {
+                _suppress = true;
+                _chkWorkday.IsChecked = SettingsStore.GetWorkdayEnabled();
+                _chkWeekend.IsChecked = SettingsStore.GetWeekendEnabled();
+                _suppress = false;
+                UpdateScheduleTexts();
+                UpdateScheduleEnableState();
+            }
+            else if (idx == 3)
+            {
+                UpdateApplyRangeStyle();
+            }
+
+            // 电池档案 + 供电摘要
+            _txtHealth.Text = (t.HealthPercent > 1.0) ? string.Format("{0:F1}%", t.HealthPercent) : "--";
+            _txtCap.Text    = (t.FullCapMwh > 1000) ? string.Format("{0:F1} Wh", t.FullCapMwh / 1000.0) : "--";
+            _txtCycles.Text = (t.CycleCount > 0) ? (t.CycleCount + " 次") : "--";
+
             if (t.OnAc)
             {
                 string portName = (t.PdPort > 0) ? ("USB-C " + t.PdPort) : "已接电源";
@@ -283,48 +292,13 @@ namespace HwCharge
                 else
                     _txtPdSpec.Text = portName;
 
-                _txtPdCap.Text = (t.PdContractWatts > 0) ? ("协议上限 " + t.PdContractWatts + " W") : "--";
+                _txtPdCap.Text = (t.PdContractWatts > 0) ? ("上限 " + t.PdContractWatts + " W") : "--";
             }
             else
             {
                 _txtPdSpec.Text = "未接电源";
                 _txtPdCap.Text  = "--";
             }
-
-            if (t.FlowKind == PowerFlowKind.AcCharging)
-            {
-                _txtPdBatFlow.Text = string.Format("电池净充 +{0:F1} W", Math.Abs(t.PowerWatts));
-                _txtPdBatFlow.Foreground = (Brush)_win.Resources["ChargeBrush"];
-            }
-            else if (t.OnAc)
-            {
-                _txtPdBatFlow.Text = "直供停充";
-                _txtPdBatFlow.Foreground = (Brush)_win.Resources["TextSecondary"];
-            }
-            else
-            {
-                _txtPdBatFlow.Text = string.Format("电池放电 -{0:F1} W", Math.Abs(t.PowerWatts));
-                _txtPdBatFlow.Foreground = (Brush)_win.Resources["WarnBrush"];
-            }
-
-            UpdateApplyRangeStyle();
-
-            // 工作时段卡片：非自适应模式置灰并显示提示
-            bool isAdaptive = (s.ChargeMode == ChargeControlMode.Adaptive);
-            _txtScheduleHint.Visibility = isAdaptive ? Visibility.Collapsed : Visibility.Visible;
-            _scheduleBody.IsEnabled = isAdaptive;
-            _scheduleBody.Opacity = isAdaptive ? 1.0 : 0.48;
-
-            _suppress = true;
-            _chkWorkday.IsChecked = SettingsStore.GetWorkdayEnabled();
-            _chkWeekend.IsChecked = SettingsStore.GetWeekendEnabled();
-            _suppress = false;
-            UpdateScheduleTexts();
-            UpdateScheduleEnableState();
-
-            _txtHealth.Text = (t.HealthPercent > 1.0) ? string.Format("{0:F1}%", t.HealthPercent) : "--";
-            _txtCap.Text    = (t.FullCapMwh > 1000) ? string.Format("{0:F1} Wh", t.FullCapMwh / 1000.0) : "--";
-            _txtCycles.Text = (t.CycleCount > 0) ? (t.CycleCount + " 次") : "--";
         }
 
         private static void SetSegText(TextBlock tb, bool active, Brush activeBrush, Brush idleBrush)

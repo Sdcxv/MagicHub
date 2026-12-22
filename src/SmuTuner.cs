@@ -152,10 +152,10 @@ namespace HwCharge
         {
             switch (p)
             {
-                case TuningPreset.Quiet:       return "静音";
-                case TuningPreset.Performance: return "性能";
+                case TuningPreset.Quiet:       return "安静";
+                case TuningPreset.Performance: return "解锁";
                 case TuningPreset.Custom:      return "自定义";
-                default:                       return "均衡";
+                default:                       return "默认";
             }
         }
     }

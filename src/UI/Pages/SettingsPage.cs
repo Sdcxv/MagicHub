@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace HwCharge
@@ -14,14 +15,24 @@ namespace HwCharge
         private readonly PanelWindow _win;
         public readonly Grid Root;
 
+        private readonly Button _btnKbdTimeout;
+        private readonly CheckBox _chkFnLock;
+        private readonly Grid _audTrack;
+        private readonly Border _audPill;
+        private readonly TranslateTransform _audPillTx;
+        private readonly Button _btnAudSmart, _btnAudComm, _btnAudMusic, _btnAudPure;
+        private readonly TextBlock _lblAudSmart, _lblAudComm, _lblAudMusic, _lblAudPure;
+
         private readonly CheckBox _chkMeetingAuto, _chkLowBatLock, _chkSmartAlerts, _chkAutoStart;
         private readonly Grid _meetBrightRow;
         private readonly TextBlock _txtMeetBright, _txtPrivStatus, _txtVersion;
         private readonly Slider _sldMeetBright;
         private readonly Button _btnElevate;
         private readonly DispatcherTimer _sliderSaveTimer;
+
         private bool _suppress;
         private bool _meetDragging;
+        private int _lastAudIdx = -1;
 
         public SettingsPageController(TrayHost host, PanelWindow win)
         {
@@ -29,9 +40,42 @@ namespace HwCharge
             _win = win;
             Root = XamlLoader.LoadResource<Grid>("SettingsPage.xaml");
 
-            ((Button)Root.FindName("BtnBack")).Click += delegate { _win.NavigateTo(PanelPage.Home); };
             ((Button)Root.FindName("BtnExit")).Click += delegate { _host.ExitApplication(); };
 
+            // 外设卡
+            ((Button)Root.FindName("BtnKbd0")).Click += delegate { _host.SetKeyboardBacklightLevelAsync(0); };
+            ((Button)Root.FindName("BtnKbd1")).Click += delegate { _host.SetKeyboardBacklightLevelAsync(1); };
+            ((Button)Root.FindName("BtnKbd2")).Click += delegate { _host.SetKeyboardBacklightLevelAsync(2); };
+
+            _btnKbdTimeout = (Button)Root.FindName("BtnKbdTimeout");
+            _btnKbdTimeout.Click += delegate { _host.CycleKeyboardTimeoutAsync(); };
+
+            _chkFnLock = (CheckBox)Root.FindName("ChkFnLock");
+            _chkFnLock.Checked   += delegate { if (!_suppress) _host.SetFnLockAsync(true); };
+            _chkFnLock.Unchecked += delegate { if (!_suppress) _host.SetFnLockAsync(false); };
+
+            _audTrack    = (Grid)Root.FindName("AudTrack");
+            _audPill     = (Border)Root.FindName("AudPill");
+            _audPillTx   = (TranslateTransform)Root.FindName("AudPillTx");
+            _btnAudSmart = (Button)Root.FindName("BtnAudSmart");
+            _btnAudComm  = (Button)Root.FindName("BtnAudComm");
+            _btnAudMusic = (Button)Root.FindName("BtnAudMusic");
+            _btnAudPure  = (Button)Root.FindName("BtnAudPure");
+            _lblAudSmart = (TextBlock)Root.FindName("LblAudSmart");
+            _lblAudComm  = (TextBlock)Root.FindName("LblAudComm");
+            _lblAudMusic = (TextBlock)Root.FindName("LblAudMusic");
+            _lblAudPure  = (TextBlock)Root.FindName("LblAudPure");
+
+            _audTrack.SizeChanged += delegate
+            {
+                if (_lastAudIdx >= 0) PanelWindow.MoveSegmentedPill(_audTrack, _audPillTx, 4, _lastAudIdx, false, 182.0);
+            };
+            _btnAudSmart.Click += delegate { _host.SetAudioModeAsync(NahimicAudioMode.Smart); };
+            _btnAudComm.Click  += delegate { _host.SetAudioModeAsync(NahimicAudioMode.Communication); };
+            _btnAudMusic.Click += delegate { _host.SetAudioModeAsync(NahimicAudioMode.Music); };
+            _btnAudPure.Click  += delegate { _host.SetAudioModeAsync(NahimicAudioMode.PureOff); };
+
+            // 自动保护卡
             _chkMeetingAuto = (CheckBox)Root.FindName("ChkMeetingAuto");
             _meetBrightRow  = (Grid)Root.FindName("MeetBrightRow");
             _sldMeetBright  = (Slider)Root.FindName("SldMeetBright");
@@ -50,7 +94,7 @@ namespace HwCharge
                 if (!_suppress)
                 {
                     _host.SetMeetingAutoEnabledAsync(true);
-                    UpdateMeetingBrightEnabled(true);
+                    _meetBrightRow.Visibility = Visibility.Visible;
                 }
             };
             _chkMeetingAuto.Unchecked += delegate
@@ -58,7 +102,7 @@ namespace HwCharge
                 if (!_suppress)
                 {
                     _host.SetMeetingAutoEnabledAsync(false);
-                    UpdateMeetingBrightEnabled(false);
+                    _meetBrightRow.Visibility = Visibility.Collapsed;
                 }
             };
 
@@ -100,19 +144,13 @@ namespace HwCharge
             _btnElevate.Click += delegate { RestartAsAdministrator(); };
 
             bool elevated = WmiBatteryClient.IsElevated();
-            _txtPrivStatus.Text = elevated ? "已以管理员身份运行" : "标准权限，部分硬件控制受限";
+            _txtPrivStatus.Text    = elevated ? "已开启" : "未开启";
             _btnElevate.Visibility = elevated ? Visibility.Collapsed : Visibility.Visible;
         }
 
         public bool IsMeetBrightBusy
         {
             get { return _meetDragging || _sldMeetBright.IsMouseCaptureWithin || _sliderSaveTimer.IsEnabled; }
-        }
-
-        private void UpdateMeetingBrightEnabled(bool enabled)
-        {
-            _sldMeetBright.IsEnabled = enabled;
-            _meetBrightRow.Opacity = enabled ? 1.0 : 0.45;
         }
 
         private void RestartAsAdministrator()
@@ -130,7 +168,7 @@ namespace HwCharge
             }
             catch
             {
-                _host.ShowNotice("已取消管理员提权重启", false);
+                // 取消 UAC 静默不弹通知
             }
         }
 
@@ -169,8 +207,49 @@ namespace HwCharge
 
         public void Render(HubState s)
         {
+            // 背光熄灭
+            int secT = s.KbdTimeoutSec;
+            if (secT < 0)
+            {
+                _btnKbdTimeout.IsEnabled = false;
+                _btnKbdTimeout.Content   = "--";
+            }
+            else
+            {
+                _btnKbdTimeout.IsEnabled = true;
+                _btnKbdTimeout.Content   = (secT == 0) ? "常亮" : ((secT >= 60 && secT % 60 == 0) ? ((secT / 60) + " 分钟") : (secT + " 秒"));
+            }
+
+            // 音效 4 段
+            bool audOk = s.AudioMode != NahimicAudioMode.Unavailable;
+            _btnAudSmart.IsEnabled = audOk;
+            _btnAudComm.IsEnabled  = audOk;
+            _btnAudMusic.IsEnabled = audOk;
+            _btnAudPure.IsEnabled  = audOk;
+            _audPill.Visibility    = audOk ? Visibility.Visible : Visibility.Collapsed;
+
+            int audIdx = (s.AudioMode == NahimicAudioMode.Communication) ? 1
+                       : (s.AudioMode == NahimicAudioMode.Music)         ? 2
+                       : (s.AudioMode == NahimicAudioMode.PureOff)       ? 3 : 0;
+            if (audOk)
+            {
+                bool anim = (_lastAudIdx >= 0 && _lastAudIdx != audIdx && _win.IsVisible && PanelWindow.AnimationsAllowed);
+                PanelWindow.MoveSegmentedPill(_audTrack, _audPillTx, 4, audIdx, anim, 182.0);
+                _lastAudIdx = audIdx;
+            }
+            Brush pri = (Brush)_win.Resources["TextPrimary"];
+            Brush sec = (Brush)_win.Resources["TextSecondary"];
+            SetSegText(_lblAudSmart, audOk && audIdx == 0, pri, sec);
+            SetSegText(_lblAudComm,  audOk && audIdx == 1, pri, sec);
+            SetSegText(_lblAudMusic, audOk && audIdx == 2, pri, sec);
+            SetSegText(_lblAudPure,  audOk && audIdx == 3, pri, sec);
+
+            // 开关与滑块
             bool meetOn = SettingsStore.GetMeetingAutoEnabled();
             _suppress = true;
+            _chkFnLock.IsEnabled = s.FnLockOn.HasValue;
+            _chkFnLock.IsChecked = s.FnLockOn.HasValue && s.FnLockOn.Value;
+
             _chkMeetingAuto.IsChecked = meetOn;
             if (!IsMeetBrightBusy)
             {
@@ -181,7 +260,13 @@ namespace HwCharge
             _chkSmartAlerts.IsChecked = SettingsStore.GetSmartAlertsEnabled();
             _suppress = false;
 
-            UpdateMeetingBrightEnabled(meetOn);
+            _meetBrightRow.Visibility = meetOn ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private static void SetSegText(TextBlock tb, bool active, Brush activeBrush, Brush idleBrush)
+        {
+            tb.Foreground = active ? activeBrush : idleBrush;
+            tb.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
         }
     }
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Shapes;
 
@@ -63,6 +64,46 @@ namespace HwCharge
 
             if (linePts.Count == 0 || !lastPt.HasValue) return;
 
+            // 先绘制极轻峰值参考标注作为底层水印，避免与曲线前景打架
+            if (refLabelBrush != null && h >= 44)
+            {
+                string hiStr;
+                if (refUnit == " KB/s" && hi >= 1024.0)
+                    hiStr = string.Format("{0:F1} MB/s", hi / 1024.0);
+                else
+                    hiStr = (hi >= 100 ? Math.Round(hi).ToString("F0") : (hi >= 10 ? hi.ToString("F0") : hi.ToString("F1"))) + (refUnit ?? "");
+
+                TextBlock lblHi = new TextBlock
+                {
+                    Text = hiStr,
+                    FontSize = 10,
+                    Foreground = refLabelBrush,
+                    Opacity = 0.72,
+                    IsHitTestVisible = false
+                };
+                Typography.SetNumeralAlignment(lblHi, FontNumeralAlignment.Tabular);
+                Canvas.SetLeft(lblHi, 2);
+                Canvas.SetTop(lblHi, 0);
+                canvas.Children.Add(lblHi);
+
+                if (lo > 0.01)
+                {
+                    string loStr = Math.Round(lo).ToString("F0") + (refUnit ?? "");
+                    TextBlock lblLo = new TextBlock
+                    {
+                        Text = loStr,
+                        FontSize = 10,
+                        Foreground = refLabelBrush,
+                        Opacity = 0.65,
+                        IsHitTestVisible = false
+                    };
+                    Typography.SetNumeralAlignment(lblLo, FontNumeralAlignment.Tabular);
+                    Canvas.SetLeft(lblLo, 2);
+                    Canvas.SetTop(lblLo, h - 13);
+                    canvas.Children.Add(lblLo);
+                }
+            }
+
             if (linePts.Count >= 2)
             {
                 areaPts.Add(new Point(lastPt.Value.X, h));
@@ -96,37 +137,6 @@ namespace HwCharge
             Canvas.SetLeft(dot, lastPt.Value.X - 2.5);
             Canvas.SetTop(dot, lastPt.Value.Y - 2.5);
             canvas.Children.Add(dot);
-
-            // 监控大图左上 / 左下极轻 9.5px 峰值参考标注
-            if (refLabelBrush != null && h >= 54)
-            {
-                string hiStr = (hi >= 100 ? Math.Round(hi).ToString("F0") : (hi >= 10 ? hi.ToString("F0") : hi.ToString("F1"))) + (refUnit ?? "");
-                string loStr = Math.Round(lo).ToString("F0") + (refUnit ?? "");
-
-                TextBlock lblHi = new TextBlock
-                {
-                    Text = hiStr,
-                    FontSize = 9.5,
-                    Foreground = refLabelBrush,
-                    Opacity = 0.72,
-                    IsHitTestVisible = false
-                };
-                Canvas.SetLeft(lblHi, 2);
-                Canvas.SetTop(lblHi, 0);
-                canvas.Children.Add(lblHi);
-
-                TextBlock lblLo = new TextBlock
-                {
-                    Text = loStr,
-                    FontSize = 9.5,
-                    Foreground = refLabelBrush,
-                    Opacity = 0.65,
-                    IsHitTestVisible = false
-                };
-                Canvas.SetLeft(lblLo, 2);
-                Canvas.SetTop(lblLo, h - 13);
-                canvas.Children.Add(lblLo);
-            }
         }
 
         /// <summary>正负双向充放电功率曲线：0 线居中，正值充电绿、负值放电琥珀。</summary>
@@ -221,20 +231,20 @@ namespace HwCharge
                 TextBlock lbl = new TextBlock
                 {
                     Text = it.Label,
-                    FontSize = 11.5,
+                    FontSize = 11,
                     Foreground = textMuted,
                     VerticalAlignment = VerticalAlignment.Center
                 };
                 Grid.SetColumn(lbl, 0);
                 row.Children.Add(lbl);
 
-                Grid barHost = new Grid { Height = 6, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 8, 0) };
-                barHost.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = trackBg });
+                Grid barHost = new Grid { Height = 4, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 8, 0) };
+                barHost.Children.Add(new Border { CornerRadius = new CornerRadius(2), Background = trackBg });
 
                 Grid fillGrid = new Grid();
                 fillGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio, GridUnitType.Star) });
                 fillGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.001, 1.0 - ratio), GridUnitType.Star) });
-                Border fill = new Border { CornerRadius = new CornerRadius(3), Background = barBrush };
+                Border fill = new Border { CornerRadius = new CornerRadius(2), Background = barBrush };
                 Grid.SetColumn(fill, 0);
                 fillGrid.Children.Add(fill);
                 barHost.Children.Add(fillGrid);
@@ -245,12 +255,13 @@ namespace HwCharge
                 TextBlock val = new TextBlock
                 {
                     Text = it.TempC + " ℃",
-                    FontSize = 11.5,
+                    FontSize = 12,
                     FontWeight = hot ? FontWeights.SemiBold : FontWeights.Normal,
                     Foreground = hot ? hotBar : (warm ? warmBar : textPrimary),
                     HorizontalAlignment = HorizontalAlignment.Right,
                     VerticalAlignment = VerticalAlignment.Center
                 };
+                Typography.SetNumeralAlignment(val, FontNumeralAlignment.Tabular);
                 Grid.SetColumn(val, 2);
                 row.Children.Add(val);
 

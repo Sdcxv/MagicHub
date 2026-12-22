@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Shapes;
 
 namespace HwCharge
 {
@@ -14,31 +15,21 @@ namespace HwCharge
         public readonly Grid Root;
 
         private readonly TextBlock _txtPkg, _txtTemp, _txtFreq, _txtFreqCap;
-        private readonly Button _btnResetFactory, _cardQuiet, _cardBal, _cardPerf, _btnApplyCustom;
-        private readonly TextBlock _lblQuiet, _lblBal, _lblPerf, _lblCustomTitle;
-        private readonly Border _smuWarnBanner, _customCardBorder;
-        private readonly TextBlock _txtSmuWarn, _icoExpand;
-        private readonly StackPanel _customPanel, _smuSlidersBlock;
+        private readonly Button _cardQuiet, _cardBal, _cardPerf, _btnApplyCustom;
+        private readonly Ellipse _dotQuiet, _dotBal, _dotPerf;
+        private readonly Border _smuWarnBanner;
+        private readonly StackPanel _smuSlidersBlock;
         private readonly Slider _sldStapm, _sldFast, _sldTemp, _sldFreq;
         private readonly TextBlock _txtValStapm, _txtValFast, _txtValTemp, _txtValFreq;
         private readonly CheckBox _chkBootApply;
 
         private bool _suppress;
-        private bool _expanded = true;
 
         public TuningPageController(TrayHost host, PanelWindow win)
         {
             _host = host;
             _win = win;
             Root = XamlLoader.LoadResource<Grid>("TuningPage.xaml");
-
-            ((Button)Root.FindName("BtnBack")).Click += delegate { _win.NavigateTo(PanelPage.Home); };
-            _btnResetFactory = (Button)Root.FindName("BtnResetFactory");
-            _btnResetFactory.Click += delegate
-            {
-                _host.ResetTuningFactoryAsync();
-                SyncSlidersToPreset(TuningPreset.Balanced);
-            };
 
             _txtPkg     = (TextBlock)Root.FindName("TxtTunePkg");
             _txtTemp    = (TextBlock)Root.FindName("TxtTuneTemp");
@@ -48,30 +39,18 @@ namespace HwCharge
             _cardQuiet = (Button)Root.FindName("CardQuiet");
             _cardBal   = (Button)Root.FindName("CardBal");
             _cardPerf  = (Button)Root.FindName("CardPerf");
-            _lblQuiet  = (TextBlock)Root.FindName("LblQuiet");
-            _lblBal    = (TextBlock)Root.FindName("LblBal");
-            _lblPerf   = (TextBlock)Root.FindName("LblPerf");
+            _dotQuiet  = (Ellipse)Root.FindName("DotQuiet");
+            _dotBal    = (Ellipse)Root.FindName("DotBal");
+            _dotPerf   = (Ellipse)Root.FindName("DotPerf");
 
             _cardQuiet.Click += delegate { SyncSlidersToPreset(TuningPreset.Quiet); _host.ApplyTuningPresetAsync(TuningPreset.Quiet); };
             _cardBal.Click   += delegate { SyncSlidersToPreset(TuningPreset.Balanced); _host.ApplyTuningPresetAsync(TuningPreset.Balanced); };
             _cardPerf.Click  += delegate { SyncSlidersToPreset(TuningPreset.Performance); _host.ApplyTuningPresetAsync(TuningPreset.Performance); };
 
-            _smuWarnBanner    = (Border)Root.FindName("SmuWarnBanner");
-            _txtSmuWarn       = (TextBlock)Root.FindName("TxtSmuWarn");
-            _customCardBorder = (Border)Root.FindName("CustomCardBorder");
-            _lblCustomTitle   = (TextBlock)Root.FindName("LblCustomTitle");
-            _icoExpand        = (TextBlock)Root.FindName("IcoExpand");
-            _customPanel      = (StackPanel)Root.FindName("CustomPanel");
-            _smuSlidersBlock  = (StackPanel)Root.FindName("SmuSlidersBlock");
+            _smuWarnBanner   = (Border)Root.FindName("SmuWarnBanner");
+            _smuSlidersBlock = (StackPanel)Root.FindName("SmuSlidersBlock");
 
             ((Button)Root.FindName("BtnRunAsAdmin")).Click += delegate { RestartAsAdministrator(); };
-
-            ((Button)Root.FindName("BtnToggleCustom")).Click += delegate
-            {
-                _expanded = !_expanded;
-                _customPanel.Visibility = _expanded ? Visibility.Visible : Visibility.Collapsed;
-                _icoExpand.Text = _expanded ? "\uE70E" : "\uE70D";
-            };
 
             _sldStapm       = (Slider)Root.FindName("SldStapm");
             _sldFast        = (Slider)Root.FindName("SldFast");
@@ -88,7 +67,6 @@ namespace HwCharge
             {
                 int st = (int)_sldStapm.Value;
                 _txtValStapm.Text = st + " W";
-                // 拖动持续功率超过瞬时功率时自动顺推瞬时功率
                 if (!_suppress && _sldFast.Value < st)
                 {
                     _sldFast.Value = st;
@@ -118,23 +96,28 @@ namespace HwCharge
             SyncSlidersToPreset((TuningPreset)SettingsStore.GetTuningPreset());
         }
 
+        public void ResetToDefault()
+        {
+            _host.ResetTuningFactoryAsync();
+            SyncSlidersToPreset(TuningPreset.Balanced);
+        }
+
         private void RestartAsAdministrator()
         {
             try
             {
                 string exe = Assembly.GetExecutingAssembly().Location;
-                ProcessStartInfo psi = new ProcessStartInfo
+                Process.Start(new ProcessStartInfo
                 {
                     FileName = exe,
                     UseShellExecute = true,
                     Verb = "runas"
-                };
-                Process.Start(psi);
+                });
                 _host.ExitApplication();
             }
             catch
             {
-                _host.ShowNotice("已取消管理员提权重启", false);
+                // 取消 UAC 静默不弹通知
             }
         }
 
@@ -173,52 +156,29 @@ namespace HwCharge
             bool smuOk = s.Smu != null && s.Smu.Ok;
             bool locked = s.LowBatteryLocked;
 
-            _btnResetFactory.IsEnabled = !locked;
-            _cardQuiet.IsEnabled       = !locked;
-            _cardBal.IsEnabled         = !locked;
-            _cardPerf.IsEnabled        = !locked;
-            _btnApplyCustom.IsEnabled  = !locked;
+            _cardQuiet.IsEnabled      = !locked;
+            _cardBal.IsEnabled        = !locked;
+            _cardPerf.IsEnabled       = !locked;
+            _btnApplyCustom.IsEnabled = !locked;
 
-            // 无 SMU 时诚实禁用功耗/温度墙滑块及行标题，保留频率上限滑块可用
             _sldStapm.IsEnabled = smuOk && !locked;
             _sldFast.IsEnabled  = smuOk && !locked;
             _sldTemp.IsEnabled  = smuOk && !locked;
-            _smuSlidersBlock.Opacity = (smuOk && !locked) ? 1.0 : 0.45;
+            _smuSlidersBlock.Opacity = (smuOk && !locked) ? 1.0 : 0.42;
             _sldFreq.IsEnabled  = !locked;
 
-            if (smuOk)
-            {
-                _smuWarnBanner.Visibility = Visibility.Collapsed;
-            }
-            else
-            {
-                _smuWarnBanner.Visibility = Visibility.Visible;
-                _txtSmuWarn.Text = "功耗墙调优需要管理员权限，频率上限仍可用";
-            }
+            _smuWarnBanner.Visibility = smuOk ? Visibility.Collapsed : Visibility.Visible;
 
-            StylePresetCard(_cardQuiet, _lblQuiet, s.TuningPreset == TuningPreset.Quiet, "EcoBrush");
-            StylePresetCard(_cardBal,   _lblBal,   s.TuningPreset == TuningPreset.Balanced, "AccentBrush");
-            StylePresetCard(_cardPerf,  _lblPerf,  s.TuningPreset == TuningPreset.Performance, "TurboBrush");
-
-            bool isCustom = (s.TuningPreset == TuningPreset.Custom);
-            _customCardBorder.BorderBrush = (Brush)_win.Resources[isCustom ? "AccentBrush" : "CardRim"];
-            _lblCustomTitle.Foreground    = (Brush)_win.Resources[isCustom ? "AccentBrush" : "TextPrimary"];
+            StylePresetCard(_cardQuiet, _dotQuiet, s.TuningPreset == TuningPreset.Quiet);
+            StylePresetCard(_cardBal,   _dotBal,   s.TuningPreset == TuningPreset.Balanced);
+            StylePresetCard(_cardPerf,  _dotPerf,  s.TuningPreset == TuningPreset.Performance);
         }
 
-        private void StylePresetCard(Button btn, TextBlock lbl, bool selected, string accentKey)
+        private void StylePresetCard(Button btn, Ellipse dot, bool selected)
         {
-            if (selected)
-            {
-                btn.BorderBrush = (Brush)_win.Resources[accentKey];
-                btn.Background  = (Brush)_win.Resources["CardHoverBg"];
-                lbl.Foreground  = (Brush)_win.Resources[accentKey];
-            }
-            else
-            {
-                btn.BorderBrush = (Brush)_win.Resources["CardRim"];
-                btn.Background  = (Brush)_win.Resources["CardBg"];
-                lbl.Foreground  = (Brush)_win.Resources["TextPrimary"];
-            }
+            btn.BorderBrush = (Brush)_win.Resources[selected ? "HoverRim" : "CardRim"];
+            btn.Background  = (Brush)_win.Resources[selected ? "CardHoverBg" : "CardBg"];
+            dot.Visibility  = selected ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 }

@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Build HwCharge CLI and MagicHub v2 GUI executables using built-in .NET Framework csc.exe.
+  Build HwCharge CLI and MagicHub v3 GUI executables using built-in .NET Framework csc.exe.
   No Visual Studio, MSBuild, or SDK installation required.
 #>
 $ErrorActionPreference = 'Stop'
@@ -57,7 +57,7 @@ Write-Host "Building HwChargeCli.exe ..." -ForegroundColor Cyan
 if ($LASTEXITCODE -ne 0) { Write-Error "CLI build failed."; exit 1 }
 Write-Host ("  -> {0} ({1:N0} bytes)" -f $cliOut, (Get-Item $cliOut).Length) -ForegroundColor Green
 
-# --- GUI build (MagicHub v2 — 独立 XAML 资源嵌入) ---
+# --- GUI build (MagicHub v3 — 独立 XAML 资源嵌入) ---
 $wpfDir = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\WPF'
 $guiSources = $shared + @(
     (Join-Path $srcDir 'HardwareControls.cs'),
@@ -72,7 +72,6 @@ $guiSources = $shared + @(
     (Join-Path $srcDir 'UI\Pages\TuningPage.cs'),
     (Join-Path $srcDir 'UI\Pages\MonitorPage.cs'),
     (Join-Path $srcDir 'UI\Pages\BatteryPage.cs'),
-    (Join-Path $srcDir 'UI\Pages\DisplayAudioPage.cs'),
     (Join-Path $srcDir 'UI\Pages\SettingsPage.cs'),
     (Join-Path $srcDir 'TrayHost.cs'),
     (Join-Path $srcDir 'GuiProgram.cs')
@@ -85,13 +84,12 @@ $xamlResources = @(
     ("/resource:" + (Join-Path $srcDir 'UI\Pages\TuningPage.xaml') + ",TuningPage.xaml"),
     ("/resource:" + (Join-Path $srcDir 'UI\Pages\MonitorPage.xaml') + ",MonitorPage.xaml"),
     ("/resource:" + (Join-Path $srcDir 'UI\Pages\BatteryPage.xaml') + ",BatteryPage.xaml"),
-    ("/resource:" + (Join-Path $srcDir 'UI\Pages\DisplayAudioPage.xaml') + ",DisplayAudioPage.xaml"),
     ("/resource:" + (Join-Path $srcDir 'UI\Pages\SettingsPage.xaml') + ",SettingsPage.xaml")
 )
 
 $guiOut = Join-Path $binDir 'HwCharge.exe'
 
-Write-Host "Building HwCharge.exe (MagicHub v2 WPF Fluent 2) ..." -ForegroundColor Cyan
+Write-Host "Building HwCharge.exe (MagicHub v3 WPF Fluent 2) ..." -ForegroundColor Cyan
 & $csc /nologo /codepage:65001 /utf8output /optimize+ /target:winexe /platform:anycpu `
     /r:System.Management.dll `
     /r:System.Windows.Forms.dll `

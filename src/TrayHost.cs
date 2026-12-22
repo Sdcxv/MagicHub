@@ -507,28 +507,20 @@ namespace HwCharge
             ChargeControlMode mode = SettingsStore.GetMode();
             bool canHz = LastDisplay.HasInternalPanel && !LastDisplay.IsCloned && LastDisplay.MaxHz > LastDisplay.MinHz;
             bool audOk = AudioMode != NahimicAudioMode.Unavailable;
-            string kbdText = (KbdBacklightLevel < 0)
-                ? "键盘背光 · 点击切换"
-                : ("键盘背光 · 上次：" + (KbdBacklightLevel == 0 ? "关" : (KbdBacklightLevel == 1 ? "低" : "高")));
-            string fnText = !FnLockOn.HasValue
-                ? "Fn 键锁 · 需管理员"
-                : (FnLockOn.Value ? "Fn 键锁 · F1–F12" : "Fn 键锁 · 快捷键");
 
             var items = new List<FluentMenuItem>
             {
-                new FluentMenuItem { IconGlyph = "\uEC4A", Text = "省电模式", IsChecked = CurrentPerfTier == PerfTier.QuietMeeting, OnClick = delegate { SetPerfTierAsync(PerfTier.QuietMeeting); } },
-                new FluentMenuItem { IconGlyph = "\uE950", Text = "平衡模式", IsChecked = CurrentPerfTier == PerfTier.BalancedOffice, IsEnabled = !lowBatLocked, OnClick = delegate { SetPerfTierAsync(PerfTier.BalancedOffice); } },
-                new FluentMenuItem { IconGlyph = "\uE945", Text = "高能模式", IsChecked = CurrentPerfTier == PerfTier.FullBoost, IsEnabled = !lowBatLocked, OnClick = delegate { SetPerfTierAsync(PerfTier.FullBoost); } },
+                new FluentMenuItem { IconGlyph = "\uEC4A", Text = "省电", IsChecked = CurrentPerfTier == PerfTier.QuietMeeting, OnClick = delegate { SetPerfTierAsync(PerfTier.QuietMeeting); } },
+                new FluentMenuItem { IconGlyph = "\uE950", Text = "平衡", IsChecked = CurrentPerfTier == PerfTier.BalancedOffice, IsEnabled = !lowBatLocked, OnClick = delegate { SetPerfTierAsync(PerfTier.BalancedOffice); } },
+                new FluentMenuItem { IconGlyph = "\uE945", Text = "高能", IsChecked = CurrentPerfTier == PerfTier.FullBoost, IsEnabled = !lowBatLocked, OnClick = delegate { SetPerfTierAsync(PerfTier.FullBoost); } },
                 FluentMenuItem.Separator(),
-                new FluentMenuItem { IconGlyph = "\uE83F", Text = "充电 · 自适应", IsChecked = mode == ChargeControlMode.Adaptive, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.Adaptive); } },
-                new FluentMenuItem { IconGlyph = "\uEA18", Text = "充电 · 保护", IsChecked = mode == ChargeControlMode.Protect70, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.Protect70); } },
-                new FluentMenuItem { IconGlyph = "\uEBA7", Text = "充电 · 充满一次", IsChecked = mode == ChargeControlMode.FullOnce, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.FullOnce); } },
+                new FluentMenuItem { IconGlyph = "\uE83F", Text = "自适应", IsChecked = mode == ChargeControlMode.Adaptive, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.Adaptive); } },
+                new FluentMenuItem { IconGlyph = "\uEA18", Text = "保护", IsChecked = mode == ChargeControlMode.Protect70, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.Protect70); } },
+                new FluentMenuItem { IconGlyph = "\uEBA7", Text = "充满一次", IsChecked = mode == ChargeControlMode.FullOnce, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.FullOnce); } },
                 FluentMenuItem.Separator(),
-                new FluentMenuItem { IconGlyph = MicMuted ? "\uEC54" : "\uE720", Text = MicMuted ? "取消麦克风静音" : "麦克风静音", IsChecked = MicMuted, OnClick = delegate { ToggleMicMuteAsync(); } },
+                new FluentMenuItem { IconGlyph = MicMuted ? "\uEC54" : "\uE720", Text = "麦克风静音", IsChecked = MicMuted, OnClick = delegate { ToggleMicMuteAsync(); } },
                 new FluentMenuItem { IconGlyph = "\uEA80", Text = "保持亮屏", IsChecked = KeepAwakeOn, OnClick = delegate { ToggleKeepAwake(); } },
-                new FluentMenuItem { IconGlyph = "\uE72E", Text = fnText, IsChecked = FnLockOn.HasValue && FnLockOn.Value, IsEnabled = FnLockOn.HasValue, OnClick = delegate { ToggleFnLockAsync(); } },
-                new FluentMenuItem { IconGlyph = "\uE7F6", Text = "音效 · " + FormatAudioMode(AudioMode), IsEnabled = audOk, OnClick = delegate { CycleAudioModeAsync(); } },
-                new FluentMenuItem { IconGlyph = "\uE92E", Text = kbdText, OnClick = delegate { CycleKeyboardBacklightLevelAsync(); } }
+                new FluentMenuItem { IconGlyph = "\uE7F6", Text = "音效 · " + FormatAudioMode(AudioMode), IsEnabled = audOk, OnClick = delegate { CycleAudioModeAsync(); } }
             };
             if (canHz)
                 items.Add(new FluentMenuItem { IconGlyph = "\uE7F4", Text = string.Format("刷新率 · {0} Hz", LastDisplay.CurrentHz), OnClick = delegate { ToggleRefreshRateAsync(); } });
@@ -598,7 +590,7 @@ namespace HwCharge
             {
                 SettingsStore.SetFullUntilUtc(DateTime.UtcNow.AddHours(FullOnceHours));
                 SettingsStore.SetFullReachedHigh(false);
-                ShowNotice("已开启充满一次，充满或拔电后自动恢复", false);
+                ShowNotice("已开启充满一次，充满后自动恢复", false);
             }
             else
             {
@@ -621,7 +613,7 @@ namespace HwCharge
         {
             if (_rules.LowBatteryLocked && target != PerfTier.QuietMeeting)
             {
-                ShowNoticeInternal("电量低于 20%，已锁定省电模式", false, true);
+                ShowNoticeInternal("电量低于 20%，已切换省电", false, true);
                 return;
             }
             PerfTier prev = CurrentPerfTier;
@@ -662,7 +654,7 @@ namespace HwCharge
                 if (!ok)
                 {
                     if (CurrentPerfTier != target) CurrentPerfTier = prev;
-                    ShowNoticeInternal("性能档位写入未生效，需要管理员权限", true, true);
+                    ShowNoticeInternal("切换性能模式需要管理员权限", true, true);
                 }
                 LastTelemetry = HardwareControls.ReadTelemetry(HasLimit ? LastLimit.Upper : 0, BiosTurboActive);
                 UpdateTelemetryAndRing(LastTelemetry, false);
@@ -674,7 +666,7 @@ namespace HwCharge
         {
             if (_rules.LowBatteryLocked)
             {
-                ShowNoticeInternal("电量低于 20%，已锁定省电模式", false, true);
+                ShowNoticeInternal("电量低于 20%，已切换省电", false, true);
                 return;
             }
             CurrentTuningPreset = preset;
@@ -719,11 +711,11 @@ namespace HwCharge
                 LastSmu = SmuTuner.Read();
 
                 if (smuOk && powerOk)
-                    ShowNotice("已应用调优预设：" + SmuTuner.FormatPresetName(preset), false);
+                    ShowNotice("已应用" + SmuTuner.FormatPresetName(preset) + "设置", false);
                 else if (powerOk)
-                    ShowNotice("已应用频率策略，功耗墙需要管理员权限", false);
+                    ShowNotice("已应用频率上限，调节功耗墙需要管理员权限", false);
                 else
-                    ShowNotice("调优写入失败", true);
+                    ShowNotice("应用失败", true);
 
                 NotifyUiUpdated();
             });
@@ -733,7 +725,7 @@ namespace HwCharge
         {
             if (_rules.LowBatteryLocked)
             {
-                ShowNoticeInternal("电量低于 20%，已锁定省电模式", false, true);
+                ShowNoticeInternal("电量低于 20%，已切换省电", false, true);
                 return;
             }
             SettingsStore.SetTuneStapmW(stapmW);
@@ -748,7 +740,7 @@ namespace HwCharge
         {
             if (_rules.LowBatteryLocked)
             {
-                ShowNoticeInternal("电量低于 20%，已锁定省电模式", false, true);
+                ShowNoticeInternal("电量低于 20%，已切换省电", false, true);
                 return;
             }
             CurrentTuningPreset = TuningPreset.Balanced;
@@ -771,11 +763,11 @@ namespace HwCharge
                 LastSmu = SmuTuner.Read();
 
                 if (smuOk && powerOk)
-                    ShowNotice("已恢复出厂策略", false);
+                    ShowNotice("已恢复默认设置", false);
                 else if (powerOk)
-                    ShowNotice("已恢复电源策略，功耗墙需要管理员权限", false);
+                    ShowNotice("已恢复频率设置，调节功耗墙需要管理员权限", false);
                 else
-                    ShowNotice("恢复出厂策略失败", true);
+                    ShowNotice("恢复默认设置失败", true);
 
                 NotifyUiUpdated();
             });
@@ -793,7 +785,7 @@ namespace HwCharge
                 DisplayTopologyInfo d = HardwareControls.QueryDisplayTopology();
                 LastDisplay = d;
                 if (!d.HasInternalPanel) { ShowNotice("当前未启用内屏", true); return; }
-                if (d.IsCloned) { ShowNotice("复制显示模式暂不修改刷新率", true); return; }
+                if (d.IsCloned) { ShowNotice("复制模式无法修改刷新率", true); return; }
                 if (d.MaxHz > d.MinHz)
                 {
                     int target = wantHigh ? d.MaxHz : d.MinHz;
@@ -823,7 +815,7 @@ namespace HwCharge
                 else
                 {
                     CurrentBrightness = prev;
-                    ShowNoticeInternal("调节内屏亮度失败", true, true);
+                    ShowNoticeInternal("调节亮度失败", true, true);
                     NotifyUiUpdated();
                 }
             });
@@ -833,7 +825,7 @@ namespace HwCharge
         {
             if (!FnLockOn.HasValue)
             {
-                ShowNoticeInternal("Fn 键锁需要管理员权限", true, true);
+                ShowNoticeInternal("锁定 Fn 键需要管理员权限", true, true);
                 return;
             }
             SetFnLockAsync(!FnLockOn.Value);
@@ -850,7 +842,7 @@ namespace HwCharge
                 {
                     bool? real = HardwareControls.GetFnLock();
                     FnLockOn = real.HasValue ? real : prev;
-                    ShowNoticeInternal("切换 Fn 键锁失败，需要管理员权限", true, true);
+                    ShowNoticeInternal("切换 Fn 键锁定失败，需要管理员权限", true, true);
                 }
                 NotifyUiUpdated();
             });
@@ -871,7 +863,7 @@ namespace HwCharge
                 bool ok = HardwareControls.SetAllMicsMuted(target);
                 bool? real = HardwareControls.GetAllMicsMuted();
                 MicMuted = real.HasValue ? real.Value : (ok ? target : prev);
-                if (!ok) ShowNoticeInternal("麦克风静音操作失败", true, true);
+                if (!ok) ShowNoticeInternal("切换麦克风静音失败", true, true);
                 NotifyUiUpdated();
             });
         }
@@ -888,10 +880,10 @@ namespace HwCharge
         {
             switch (m)
             {
-                case NahimicAudioMode.Smart:         return "智能音效";
-                case NahimicAudioMode.Communication: return "人声增强";
-                case NahimicAudioMode.Music:         return "音乐音效";
-                case NahimicAudioMode.PureOff:       return "原始音频";
+                case NahimicAudioMode.Smart:         return "智能";
+                case NahimicAudioMode.Communication: return "人声";
+                case NahimicAudioMode.Music:         return "音乐";
+                case NahimicAudioMode.PureOff:       return "原声";
                 default:                             return "不可用";
             }
         }
@@ -913,7 +905,7 @@ namespace HwCharge
                 bool ok = NahimicController.ApplyMode(next);
                 NahimicAudioMode real = NahimicController.ReadCurrentMode();
                 AudioMode = (real != NahimicAudioMode.Unavailable) ? real : (ok ? next : prev);
-                if (!ok) ShowNotice("切换 Nahimic 音效失败", true);
+                if (!ok) ShowNotice("切换音效失败", true);
                 NotifyUiUpdated();
             });
         }
@@ -955,7 +947,7 @@ namespace HwCharge
                 bool ok = HardwareControls.SetKeyboardTimeoutSeconds(next);
                 int real = HardwareControls.GetKeyboardTimeoutSeconds();
                 KbdTimeoutSec = (real >= 0) ? real : (ok ? next : prev);
-                if (!ok) ShowNotice("设置自动熄灭失败，需要管理员权限", true);
+                if (!ok) ShowNotice("设置背光熄灭失败，需要管理员权限", true);
                 NotifyUiUpdated();
             });
         }
@@ -975,7 +967,7 @@ namespace HwCharge
             StringBuilder sb = new StringBuilder();
             sb.AppendLine("MagicHub 硬件读数快照  " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             sb.AppendLine("----------------------------------------");
-            sb.AppendFormat("处理器: 负载 {0}% | 主频 {1} | 封装功耗 {2} | 温度 {3}\r\n",
+            sb.AppendFormat("处理器: 负载 {0}% | 主频 {1} | CPU 功耗 {2} | 温度 {3}\r\n",
                 t.CpuLoadPct,
                 t.CpuFreqGhz > 0.1 ? string.Format("{0:F2} GHz", t.CpuFreqGhz) : "--",
                 t.CpuPackageWatts > 0.05 ? string.Format("{0:F1} W", t.CpuPackageWatts) : "--",
@@ -1100,7 +1092,7 @@ namespace HwCharge
                         SettingsStore.SetFullUntilUtc(null);
                         SettingsStore.SetFullReachedHigh(false);
                         _ecMismatchCount = 0;
-                        ShowNotice("充满一次已结束，已恢复原充电模式", false);
+                        ShowNotice("充满一次已完成，已恢复原模式", false);
                     }
 
                     // 拔电自动切省电，插电恢复之前档位
@@ -1115,7 +1107,7 @@ namespace HwCharge
                                 CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(false);
                                 CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(false);
                                 if (SmuTuner.IsInitialized) { _lastSmuRefreshUtc = DateTime.UtcNow; LastSmu = SmuTuner.Read(); }
-                                if (ok) ShowNotice("已拔电，自动切至省电模式", false);
+                                if (ok) ShowNotice("已拔掉电源，切换至省电模式", false);
                                 NotifyUiUpdated();
                             });
                         }
@@ -1129,7 +1121,7 @@ namespace HwCharge
                                 CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(true);
                                 if (SmuTuner.IsInitialized) { _lastSmuRefreshUtc = DateTime.UtcNow; LastSmu = SmuTuner.Read(); }
                                 string tName = (restoreTier == PerfTier.QuietMeeting) ? "省电" : (restoreTier == PerfTier.FullBoost ? "高能" : "平衡");
-                                if (ok) ShowNotice("已插电，恢复" + tName + "模式", false);
+                                if (ok) ShowNotice("已接通电源，恢复" + tName + "模式", false);
                                 NotifyUiUpdated();
                             });
                         }
@@ -1373,7 +1365,7 @@ namespace HwCharge
 
             string lim = HasLimit ? (LastLimit.Upper == 100 && LastLimit.Lower == 0 ? "100%" : string.Format("{0}–{1}%", LastLimit.Lower, LastLimit.Upper)) : "--";
             string pwrPart = (_lastFastPowerW > 0.2)
-                ? (_lastFastOnAc ? string.Format(" 封装 {0:F1}W", _lastFastPowerW) : string.Format(" 整机 {0:F1}W", _lastFastPowerW))
+                ? (_lastFastOnAc ? string.Format(" CPU {0:F1}W", _lastFastPowerW) : string.Format(" 整机 {0:F1}W", _lastFastPowerW))
                 : "";
             string tempPart = (_lastFastTempC > 0) ? (" " + _lastFastTempC + "℃") : "";
             string tip = string.Format("MagicHub · 负载 {0}%{1}{2} · 电量 {3}% 上限 {4}", _lastFastCpuLoad, pwrPart, tempPart, LastPower.Percent, lim);

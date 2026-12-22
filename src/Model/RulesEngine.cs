@@ -79,7 +79,7 @@ namespace HwCharge
                 {
                     Kind = RuleActionKind.ForcePowerSaverLowBat,
                     RuleKey = "low_bat_lock",
-                    Message = ShouldEmitNotice("low_bat_lock", nowUtc) ? "电量低于 20%，已锁定省电模式" : null,
+                    Message = ShouldEmitNotice("low_bat_lock", nowUtc) ? "电量低于 20%，已切换省电" : null,
                     IsError = false
                 });
             }
@@ -107,7 +107,7 @@ namespace HwCharge
                         {
                             Kind = RuleActionKind.NotifyHighTemp,
                             RuleKey = "high_temp",
-                            Message = "温度持续偏高，建议调低性能档位",
+                            Message = "温度偏高，建议调低性能",
                             IsError = true
                         });
                     }
@@ -134,7 +134,7 @@ namespace HwCharge
                         {
                             Kind = RuleActionKind.NotifySlowCharger,
                             RuleKey = "slow_charge",
-                            Message = "充电功率偏低，请检查适配器或线材",
+                            Message = "充电功率偏低，请检查充电器或线材",
                             IsError = false
                         });
                     }
