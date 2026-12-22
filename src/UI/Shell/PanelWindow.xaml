@@ -5,18 +5,36 @@
     <Border x:Name="RootBorder" CornerRadius="8" Background="{DynamicResource PanelBg}"
             BorderBrush="{DynamicResource PanelRim}" BorderThickness="1" ClipToBounds="True">
         <Grid>
-            <!-- 高能模式顶部极细微光晕（仅面板可见且高能模式生效） -->
-            <Border x:Name="TurboTopGlow" Height="44" VerticalAlignment="Top" CornerRadius="8,8,0,0" IsHitTestVisible="False" Opacity="0">
-                <Border.Background>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Color="#28F43F5E" Offset="0"/>
-                        <GradientStop Color="#00F43F5E" Offset="1"/>
-                    </LinearGradientBrush>
-                </Border.Background>
-            </Border>
+            <!-- 高能模式顶部极细微光晕（动态跟随 TurboColor） -->
+            <Border x:Name="TurboTopGlow" Height="44" VerticalAlignment="Top" CornerRadius="8,8,0,0" IsHitTestVisible="False" Opacity="0"/>
 
             <!-- 页面宿主（所有页面严格共享 360×560 固定容器，零高度跳动） -->
             <Grid x:Name="PageHost"/>
+
+            <!-- 公共顶栏置顶图钉按钮（固定后可拖动标题区并常驻置顶） -->
+            <Button x:Name="BtnPin" Panel.ZIndex="40"
+                    Width="24" Height="24" Padding="0"
+                    HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,14,0"
+                    Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                    Cursor="Hand" ToolTip="固定窗口">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" CornerRadius="4"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverTint}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Button.Template>
+                <TextBlock x:Name="IcoPin" FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE718;"
+                           Foreground="{DynamicResource TextSecondary}"/>
+            </Button>
 
             <!-- 浮动通知层（脱离文档流，不透明实底，绝不挤压布局，不透字） -->
             <Border x:Name="ToastBar" Visibility="Collapsed" Panel.ZIndex="50"

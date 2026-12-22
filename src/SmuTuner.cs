@@ -47,6 +47,11 @@ namespace HwCharge
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] private static extern float get_slow_value(IntPtr ry);
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] private static extern float get_tctl_temp_value(IntPtr ry);
 
+        public static bool IsInitialized
+        {
+            get { lock (_lock) { return _ra != IntPtr.Zero; } }
+        }
+
         public static void ResetInitError()
         {
             lock (_lock) { _initError = null; }
@@ -116,7 +121,7 @@ namespace HwCharge
                 if (fastW != 0)  { int rc = set_fast_limit(_ra, (uint)(fastW * 1000)); if (rc != 0) fails++; sb.Append("瞬时功率 " + rc + "; "); }
                 if (tctlC != 0)  { int rc = set_tctl_temp(_ra, (uint)tctlC); if (rc != 0) fails++; sb.Append("温度墙 " + rc + "; "); }
                 ok = (fails == 0);
-                return "返回码（0 成功）：" + sb.ToString();
+                return "返回码：" + sb.ToString();
             }
         }
 

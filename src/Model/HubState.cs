@@ -22,7 +22,7 @@ namespace HwCharge
         public SmuLimits Smu;
         public int MaxFreqMhz;
         public int BrightnessPct;
-        public bool FnLockOn;
+        public bool? FnLockOn;
         public bool MicMuted;
         public bool KeepAwakeOn;
         public int KbdBacklightLevel;
@@ -37,13 +37,12 @@ namespace HwCharge
         public double[] CpuLoadHist;
         public double[] PowerHist;
         public double[] NetBatPowerHist;
-        public double[] CpuFreqHist;
         public double[] TempHist;
         public double[] DiskHist;
         public double[] NetHist;
     }
 
-    /// <summary>60 秒时间对齐环形缓冲。</summary>
+    /// <summary>60 秒时间对齐环形缓冲（30 点 × 2 秒）。</summary>
     internal sealed class TelemetryRingBuffer
     {
         private readonly int _cap;
@@ -51,7 +50,6 @@ namespace HwCharge
         private readonly List<double> _cpuLoad;
         private readonly List<double> _powerW;
         private readonly List<double> _netBatW;
-        private readonly List<double> _cpuFreq;
         private readonly List<double> _tempC;
         private readonly List<double> _diskMBs;
         private readonly List<double> _netKBs;
@@ -62,20 +60,18 @@ namespace HwCharge
             _cpuLoad = new List<double>(_cap);
             _powerW  = new List<double>(_cap);
             _netBatW = new List<double>(_cap);
-            _cpuFreq = new List<double>(_cap);
             _tempC   = new List<double>(_cap);
             _diskMBs = new List<double>(_cap);
             _netKBs  = new List<double>(_cap);
         }
 
-        public void Push(double cpuLoad, double powerW, double netBatW, double cpuFreq, double tempC, double diskMBs, double netKBs)
+        public void Push(double cpuLoad, double powerW, double netBatW, double tempC, double diskMBs, double netKBs)
         {
             lock (_lock)
             {
                 AddTrim(_cpuLoad, cpuLoad);
                 AddTrim(_powerW,  powerW);
                 AddTrim(_netBatW, netBatW);
-                AddTrim(_cpuFreq, cpuFreq);
                 AddTrim(_tempC,   tempC);
                 AddTrim(_diskMBs, diskMBs);
                 AddTrim(_netKBs,  netKBs);
@@ -95,7 +91,6 @@ namespace HwCharge
                 s.CpuLoadHist     = _cpuLoad.ToArray();
                 s.PowerHist       = _powerW.ToArray();
                 s.NetBatPowerHist = _netBatW.ToArray();
-                s.CpuFreqHist     = _cpuFreq.ToArray();
                 s.TempHist        = _tempC.ToArray();
                 s.DiskHist        = _diskMBs.ToArray();
                 s.NetHist         = _netKBs.ToArray();

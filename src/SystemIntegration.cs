@@ -168,62 +168,20 @@ namespace HwCharge
             WriteString("FullUntilUtcTicks", dtUtc.HasValue ? dtUtc.Value.ToUniversalTime().Ticks.ToString() : "0");
         }
 
+        public static string GetAppVersionText()
+        {
+            try
+            {
+                Version v = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
+                if (v != null && (v.Major > 0 || v.Minor > 0))
+                    return string.Format("MagicHub v{0}.{1}", v.Major, v.Minor);
+            }
+            catch { }
+            return "MagicHub v2.0";
+        }
+
         public static bool GetFullReachedHigh() { return ReadInt("FullReachedHigh", 0) != 0; }
         public static void SetFullReachedHigh(bool val) { WriteInt("FullReachedHigh", val ? 1 : 0); }
-
-        /// <summary>
-        /// 按日桶记录近 3 天非工作时段离电分钟数（格式：20261218=12;20261217=5），
-        /// 彻底解决单计数器滚雪球永不归零 Bug。
-        /// </summary>
-        public static int GetOffHoursDcMinutesLast3Days()
-        {
-            Dictionary<string, int> buckets = LoadDayBuckets();
-            int total = 0;
-            foreach (var kv in buckets) total += kv.Value;
-            return total;
-        }
-
-        public static void AddOffHoursDcMinutesToday(int delta)
-        {
-            if (delta <= 0) return;
-            Dictionary<string, int> buckets = LoadDayBuckets();
-            string today = DateTime.Now.ToString("yyyyMMdd");
-            int cur;
-            buckets.TryGetValue(today, out cur);
-            buckets[today] = Math.Min(720, cur + delta);
-            SaveDayBuckets(buckets);
-        }
-
-        private static Dictionary<string, int> LoadDayBuckets()
-        {
-            var dict = new Dictionary<string, int>();
-            DateTime cutoff = DateTime.Today.AddDays(-2);
-            string raw = ReadString("OffHoursDayBuckets", "");
-            foreach (string part in raw.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
-            {
-                string[] kv = part.Split('=');
-                if (kv.Length != 2) continue;
-                DateTime dt;
-                int mins;
-                if (DateTime.TryParseExact(kv[0], "yyyyMMdd", null, System.Globalization.DateTimeStyles.None, out dt)
-                    && dt >= cutoff && int.TryParse(kv[1], out mins) && mins > 0)
-                {
-                    dict[kv[0]] = mins;
-                }
-            }
-            return dict;
-        }
-
-        private static void SaveDayBuckets(Dictionary<string, int> dict)
-        {
-            var sb = new StringBuilder();
-            foreach (var kv in dict)
-            {
-                if (sb.Length > 0) sb.Append(';');
-                sb.Append(kv.Key).Append('=').Append(kv.Value);
-            }
-            WriteString("OffHoursDayBuckets", sb.ToString());
-        }
 
         public static void SaveCustomRange(byte lower, byte upper)
         {
@@ -253,20 +211,20 @@ namespace HwCharge
             if (mode != ChargeControlMode.FullOnce) WriteInt("PrevControlMode", (int)mode);
         }
 
-        // 工作时段设置（区分工作日与周末）
+        // 工作时段设置（区分工作日与周末，结束时间支持至 24:00）
         public static bool GetWorkdayEnabled() { return ReadInt("WorkdayEnabled", 1) != 0; }
         public static void SetWorkdayEnabled(bool v) { WriteInt("WorkdayEnabled", v ? 1 : 0); }
-        public static int GetWorkdayStartHour() { return Math.Max(0, Math.Min(22, ReadInt("WorkdayStartHour", 8))); }
-        public static void SetWorkdayStartHour(int h) { WriteInt("WorkdayStartHour", Math.Max(0, Math.Min(22, h))); }
-        public static int GetWorkdayEndHour() { return Math.Max(1, Math.Min(23, ReadInt("WorkdayEndHour", 18))); }
-        public static void SetWorkdayEndHour(int h) { WriteInt("WorkdayEndHour", Math.Max(1, Math.Min(23, h))); }
+        public static int GetWorkdayStartHour() { return Math.Max(0, Math.Min(23, ReadInt("WorkdayStartHour", 8))); }
+        public static void SetWorkdayStartHour(int h) { WriteInt("WorkdayStartHour", Math.Max(0, Math.Min(23, h))); }
+        public static int GetWorkdayEndHour() { return Math.Max(1, Math.Min(24, ReadInt("WorkdayEndHour", 18))); }
+        public static void SetWorkdayEndHour(int h) { WriteInt("WorkdayEndHour", Math.Max(1, Math.Min(24, h))); }
 
         public static bool GetWeekendEnabled() { return ReadInt("WeekendEnabled", 0) != 0; }
         public static void SetWeekendEnabled(bool v) { WriteInt("WeekendEnabled", v ? 1 : 0); }
-        public static int GetWeekendStartHour() { return Math.Max(0, Math.Min(22, ReadInt("WeekendStartHour", 9))); }
-        public static void SetWeekendStartHour(int h) { WriteInt("WeekendStartHour", Math.Max(0, Math.Min(22, h))); }
-        public static int GetWeekendEndHour() { return Math.Max(1, Math.Min(23, ReadInt("WeekendEndHour", 18))); }
-        public static void SetWeekendEndHour(int h) { WriteInt("WeekendEndHour", Math.Max(1, Math.Min(23, h))); }
+        public static int GetWeekendStartHour() { return Math.Max(0, Math.Min(23, ReadInt("WeekendStartHour", 9))); }
+        public static void SetWeekendStartHour(int h) { WriteInt("WeekendStartHour", Math.Max(0, Math.Min(23, h))); }
+        public static int GetWeekendEndHour() { return Math.Max(1, Math.Min(24, ReadInt("WeekendEndHour", 18))); }
+        public static void SetWeekendEndHour(int h) { WriteInt("WeekendEndHour", Math.Max(1, Math.Min(24, h))); }
 
         public static bool IsInWorkWindow(DateTime localNow)
         {

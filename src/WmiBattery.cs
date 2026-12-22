@@ -336,7 +336,7 @@ namespace HwCharge
 
         public static bool SetBrightness(int percent)
         {
-            int clamped = Math.Max(10, Math.Min(100, percent));
+            int clamped = Math.Max(0, Math.Min(100, percent));
             lock (_wmiLock)
             {
                 try

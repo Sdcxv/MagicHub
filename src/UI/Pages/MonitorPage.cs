@@ -54,6 +54,10 @@ namespace HwCharge
 
             _monTabTrack  = (Grid)Root.FindName("MonTabTrack");
             _monTabPillTx = (TranslateTransform)Root.FindName("MonTabPillTx");
+            _monTabTrack.SizeChanged += delegate
+            {
+                PanelWindow.MoveSegmentedPill(_monTabTrack, _monTabPillTx, 5, _activeTab, false, 322.0);
+            };
             _tabLabels = new[]
             {
                 (TextBlock)Root.FindName("LblTabPerf"),
@@ -131,25 +135,15 @@ namespace HwCharge
                 _tabLabels[i].FontWeight = (i == _activeTab) ? FontWeights.SemiBold : FontWeights.Normal;
             }
 
-            double trackW = _monTabTrack.ActualWidth > 40 ? _monTabTrack.ActualWidth : 322.0;
-            double targetX = (trackW / 5.0) * _activeTab;
-            if (_lastTab >= 0 && _lastTab != _activeTab && _win.IsVisible && PanelWindow.AnimationsAllowed)
-            {
-                CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-                _monTabPillTx.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(165)) { EasingFunction = ease });
-            }
-            else
-            {
-                _monTabPillTx.BeginAnimation(TranslateTransform.XProperty, null);
-                _monTabPillTx.X = targetX;
-            }
+            bool animateTab = (_lastTab >= 0 && _lastTab != _activeTab && _win.IsVisible && PanelWindow.AnimationsAllowed);
+            PanelWindow.MoveSegmentedPill(_monTabTrack, _monTabPillTx, 5, _activeTab, animateTab, 322.0);
             _lastTab = _activeTab;
 
             HardwareTelemetry t = s.Telemetry;
             Color accent = (Color)_win.Resources["AccentColor"];
             Color turbo  = (Color)_win.Resources["TurboColor"];
             Color warn   = (Color)_win.Resources["WarnColor"];
-            Color chg    = (Color)_win.Resources["ChargeColor"];
+            Brush mutedBrush = (Brush)_win.Resources["TextMuted"];
 
             if (_activeTab == 0) // 性能
             {
@@ -157,7 +151,7 @@ namespace HwCharge
                 _txtUnit.Text = "%";
                 _txtSub.Text  = "处理器 60 秒占用";
                 Color c = (s.PerfTier == PerfTier.FullBoost) ? turbo : accent;
-                Charts.DrawSparkline(_chartCanvas, s.CpuLoadHist, c, 0, 100, false, 300, 68);
+                Charts.DrawSparkline(_chartCanvas, s.CpuLoadHist, c, 0, 100, false, 300, 68, "%", mutedBrush);
 
                 _mCpuFreq.Text  = (t.CpuFreqGhz > 0.1) ? string.Format("{0:F2} GHz", t.CpuFreqGhz) : "--";
                 _mCpuPkg.Text   = (t.CpuPackageWatts > 0.05) ? string.Format("{0:F1} W", t.CpuPackageWatts) : "--";
@@ -184,20 +178,24 @@ namespace HwCharge
                 if (t.PalmTempC > 0)    items.Add(new ThermalSensorItem { Label = "掌托", TempC = t.PalmTempC });
                 if (t.BatteryTempC > 0) items.Add(new ThermalSensorItem { Label = "电芯", TempC = t.BatteryTempC });
 
-                int maxT = t.CpuTempC;
-                for (int i = 0; i < items.Count; i++) if (items[i].TempC > maxT) maxT = items[i].TempC;
+                int heroT = t.CpuTempC;
+                if (heroT <= 0)
+                {
+                    for (int i = 0; i < items.Count; i++) if (items[i].TempC > heroT) heroT = items[i].TempC;
+                }
 
-                _txtHero.Text = (maxT > 0) ? maxT.ToString() : "--";
+                _txtHero.Text = (heroT > 0) ? heroT.ToString() : "--";
                 _txtUnit.Text = "℃";
-                _txtSub.Text  = "最高温区 60 秒趋势";
-                Charts.DrawSparkline(_chartCanvas, s.TempHist, (maxT >= 75) ? turbo : warn, 30, 100, false, 300, 68);
+                _txtSub.Text  = "处理器 60 秒温度";
+                Charts.DrawSparkline(_chartCanvas, s.TempHist, (heroT >= 75) ? turbo : warn, 30, 100, false, 300, 68, "℃", mutedBrush);
 
-                _mFanL.Text = (t.Fan0Rpm >= 0) ? (t.Fan0Rpm + " 转") : "--";
-                _mFanR.Text = (t.Fan1Rpm >= 0) ? (t.Fan1Rpm + " 转") : "--";
+                _mFanL.Text = (t.Fan0Rpm < 0) ? "--" : (t.Fan0Rpm == 0 ? "停转" : (t.Fan0Rpm + " RPM"));
+                _mFanR.Text = (t.Fan1Rpm < 0) ? "--" : (t.Fan1Rpm == 0 ? "停转" : (t.Fan1Rpm + " RPM"));
 
                 Charts.RenderHeatBars(
                     _heatBarsHost, items,
-                    (Brush)_win.Resources["AccentBrush"],
+                    (Brush)_win.Resources["EcoBrush"],
+                    (Brush)_win.Resources["WarnBrush"],
                     (Brush)_win.Resources["TurboBrush"],
                     (Brush)_win.Resources["TrackBg"],
                     (Brush)_win.Resources["TextPrimary"],
@@ -210,7 +208,7 @@ namespace HwCharge
                 _txtHero.Text = (w > 0.05) ? string.Format("{0:F1}", w) : "--";
                 _txtUnit.Text = "W";
                 _txtSub.Text  = showSys ? "整机功耗 60 秒趋势" : "封装功耗 60 秒趋势";
-                Charts.DrawSparkline(_chartCanvas, s.PowerHist, (t.FlowKind == PowerFlowKind.AcCharging) ? chg : accent, 0, 50, true, 300, 68);
+                Charts.DrawSparkline(_chartCanvas, s.PowerHist, showSys ? warn : accent, 0, 50, true, 300, 68, " W", mutedBrush);
 
                 _mPdPort.Text = t.OnAc ? (t.PdPort > 0 ? ("USB-C " + t.PdPort) : "已接电源") : "未接电源";
                 _mPdSpec.Text = (t.OnAc && t.PdVolts > 1.0 && t.PdCurrentAmps > 0.1)
@@ -222,8 +220,8 @@ namespace HwCharge
                 _mBatFlow.Text = (t.FlowKind == PowerFlowKind.AcCharging) ? string.Format("充电 +{0:F1} W", Math.Abs(t.PowerWatts))
                                : (t.FlowKind == PowerFlowKind.AcBypass)   ? "插电直供"
                                                                           : string.Format("放电 -{0:F1} W", Math.Abs(t.PowerWatts));
-                _mBatV.Text = (t.BatteryVolts > 1.0) ? string.Format("{0:F2} V", t.BatteryVolts) : "--";
-                _mBatA.Text = (t.BatteryVolts > 1.0) ? string.Format("{0:+0.00;-0.00;0.00} A", t.BatteryCurrentMa / 1000.0) : "--";
+                _mBatV.Text = t.BatteryVoltsOk ? string.Format("{0:F2} V", t.BatteryVolts) : "--";
+                _mBatA.Text = t.BatteryCurrentOk ? string.Format("{0:+0.00;-0.00;0.00} A", t.BatteryCurrentMa / 1000.0) : "--";
                 _mBatT.Text = (t.BatteryTempC > 0) ? (t.BatteryTempC + " ℃") : "--";
             }
             else if (_activeTab == 3) // 存储
@@ -232,7 +230,7 @@ namespace HwCharge
                 _txtHero.Text = string.Format("{0:F1}", totalMB);
                 _txtUnit.Text = "MB/s";
                 _txtSub.Text  = "系统盘读写 60 秒趋势";
-                Charts.DrawSparkline(_chartCanvas, s.DiskHist, accent, 0, 20, true, 300, 68);
+                Charts.DrawSparkline(_chartCanvas, s.DiskHist, accent, 0, 20, true, 300, 68, " MB/s", mutedBrush);
 
                 _mDiskFree.Text = (t.DiskCTotalGb > 1) ? string.Format("{0:F0} / {1:F0} GB", t.DiskCFreeGb, t.DiskCTotalGb) : "--";
                 _mDiskAct.Text  = t.DiskActivePct + "%";
@@ -253,7 +251,7 @@ namespace HwCharge
                     _txtUnit.Text = "KB/s";
                 }
                 _txtSub.Text = "网络吞吐 60 秒趋势";
-                Charts.DrawSparkline(_chartCanvas, s.NetHist, accent, 0, 500, true, 300, 68);
+                Charts.DrawSparkline(_chartCanvas, s.NetHist, accent, 0, 500, true, 300, 68, " KB/s", mutedBrush);
 
                 _mNetKind.Text = string.IsNullOrEmpty(t.NetKind) ? "离线" : t.NetKind;
                 _mNetLink.Text = (t.NetConnected && t.NetLinkMbps > 0) ? (t.NetLinkMbps + " Mbps") : "--";

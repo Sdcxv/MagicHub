@@ -23,32 +23,34 @@ namespace HwCharge
     /// <summary>
     /// 自动化规则引擎（纯逻辑，支持离线单元测试）：
     /// 1. 电量 <= 20% 且未插电 -> 强制省电并锁定，提示原因
-    /// 2. 温度 >= 85℃ 持续 10 秒 -> 提示建议降档，不自动降档
-    /// 3. 充电中功率 < 协议上限 70%（且电量 < 80%）持续 2 分钟 -> 提示检查适配器或线材
-    /// 同类通知 30 秒内不重复。
+    /// 2. 温度 >= 85℃ 持续 10 秒 -> 提示建议降档，不自动降档（前台 30s 去重，后台 5 分钟去重）
+    /// 3. 低功率 PD 协议 (<45W) 或低温低电量极慢充电 (<10W) 持续 2 分钟 -> 提示检查适配器或线材
     /// </summary>
     internal sealed class RulesEngine
     {
         private const int LowBatteryPct = 20;
         private const int HighTempThresholdC = 85;
         private const double HighTempDurationSec = 10.0;
-        private const double SlowChargeRatio = 0.70;
+        private const int LowPdAdapterThresholdW = 45;
         private const double SlowChargeDurationSec = 120.0;
         private const double DedupWindowSec = 30.0;
+        private const double BackgroundHighTempDedupSec = 300.0;
 
         private DateTime? _highTempSinceUtc;
         private DateTime? _slowChargeSinceUtc;
         private bool _lowBatLocked;
         private readonly Dictionary<string, DateTime> _lastNotifiedUtc = new Dictionary<string, DateTime>();
 
+        public bool BackgroundMode { get; set; }
         public bool LowBatteryLocked { get { return _lowBatLocked; } }
         public bool HighTempActive { get { return _highTempSinceUtc.HasValue; } }
         public bool SlowChargeActive { get { return _slowChargeSinceUtc.HasValue; } }
 
         public bool ShouldEmitNotice(string key, DateTime nowUtc)
         {
+            double win = (BackgroundMode && key == "high_temp") ? BackgroundHighTempDedupSec : DedupWindowSec;
             DateTime last;
-            if (_lastNotifiedUtc.TryGetValue(key, out last) && (nowUtc - last).TotalSeconds < DedupWindowSec)
+            if (_lastNotifiedUtc.TryGetValue(key, out last) && (nowUtc - last).TotalSeconds < win)
                 return false;
             _lastNotifiedUtc[key] = nowUtc;
             return true;
@@ -116,10 +118,11 @@ namespace HwCharge
                 _highTempSinceUtc = null;
             }
 
-            // 3. 充电功率 < 协议上限 70%（电量 < 80% 避免恒压涓流误报）持续 2 分钟 -> 提示适配器或线材不足
-            double estimatedInW = Math.Max(0, batChargeWatts) + Math.Max(0, cpuPkgWatts);
-            bool isSlow = alertsEnabled && onAc && isCharging && batteryPct > 0 && batteryPct < 80
-                && pdContractWatts >= 30 && estimatedInW > 1.0 && estimatedInW < pdContractWatts * SlowChargeRatio;
+            // 3. 仅在低功率 PD 协议 (<45W) 或低温低电量下充电极慢 (<10W) 持续 2 分钟时提醒，杜绝 65W/100W 正常充电误报
+            bool lowPdAdapter = onAc && pdContractWatts > 0 && pdContractWatts < LowPdAdapterThresholdW;
+            bool lowRateCharge = onAc && isCharging && batteryPct > 0 && batteryPct < 60
+                && maxTempC < 45 && batChargeWatts > 0.2 && batChargeWatts < 10.0;
+            bool isSlow = alertsEnabled && (lowPdAdapter || lowRateCharge);
             if (isSlow)
             {
                 if (!_slowChargeSinceUtc.HasValue) _slowChargeSinceUtc = nowUtc;

@@ -13,10 +13,10 @@ namespace HwCharge
         public int TempC;
     }
 
-    /// <summary>MagicHub v2 矢量图表绘制器：折线 1.5px、12% 面积填充、4px 当前点，极简无冗余坐标。</summary>
+    /// <summary>MagicHub v2 矢量图表绘制器：折线 1.5px、12% 面积填充、当前点与极轻峰值参考标注。</summary>
     internal static class Charts
     {
-        public static void DrawSparkline(Canvas canvas, double[] data, Color strokeColor, double minVal, double maxVal, bool autoScale, double fallbackWidth, double fallbackHeight)
+        public static void DrawSparkline(Canvas canvas, double[] data, Color strokeColor, double minVal, double maxVal, bool autoScale, double fallbackWidth, double fallbackHeight, string refUnit = null, Brush refLabelBrush = null)
         {
             canvas.Children.Clear();
             double w = canvas.ActualWidth > 10 ? canvas.ActualWidth : fallbackWidth;
@@ -96,6 +96,37 @@ namespace HwCharge
             Canvas.SetLeft(dot, lastPt.Value.X - 2.5);
             Canvas.SetTop(dot, lastPt.Value.Y - 2.5);
             canvas.Children.Add(dot);
+
+            // 监控大图左上 / 左下极轻 9.5px 峰值参考标注
+            if (refLabelBrush != null && h >= 54)
+            {
+                string hiStr = (hi >= 100 ? Math.Round(hi).ToString("F0") : (hi >= 10 ? hi.ToString("F0") : hi.ToString("F1"))) + (refUnit ?? "");
+                string loStr = Math.Round(lo).ToString("F0") + (refUnit ?? "");
+
+                TextBlock lblHi = new TextBlock
+                {
+                    Text = hiStr,
+                    FontSize = 9.5,
+                    Foreground = refLabelBrush,
+                    Opacity = 0.72,
+                    IsHitTestVisible = false
+                };
+                Canvas.SetLeft(lblHi, 2);
+                Canvas.SetTop(lblHi, 0);
+                canvas.Children.Add(lblHi);
+
+                TextBlock lblLo = new TextBlock
+                {
+                    Text = loStr,
+                    FontSize = 9.5,
+                    Foreground = refLabelBrush,
+                    Opacity = 0.65,
+                    IsHitTestVisible = false
+                };
+                Canvas.SetLeft(lblLo, 2);
+                Canvas.SetTop(lblLo, h - 13);
+                canvas.Children.Add(lblLo);
+            }
         }
 
         /// <summary>正负双向充放电功率曲线：0 线居中，正值充电绿、负值放电琥珀。</summary>
@@ -165,30 +196,32 @@ namespace HwCharge
             }
         }
 
-        /// <summary>散热热源排行横向条形图：按温度降序，≥75℃ 变红。</summary>
-        public static void RenderHeatBars(StackPanel host, List<ThermalSensorItem> items, Brush normalBar, Brush hotBar, Brush trackBg, Brush textPrimary, Brush textMuted)
+        /// <summary>散热热源排行横向条形图：最多 8 个传感器，按温度分色（<60℃ 青绿、60–74℃ 琥珀、>=75℃ 红）。</summary>
+        public static void RenderHeatBars(StackPanel host, List<ThermalSensorItem> items, Brush coolBar, Brush warmBar, Brush hotBar, Brush trackBg, Brush textPrimary, Brush textMuted)
         {
             host.Children.Clear();
             if (items == null || items.Count == 0) return;
 
             items.Sort(delegate(ThermalSensorItem a, ThermalSensorItem b) { return b.TempC.CompareTo(a.TempC); });
 
-            int maxCount = Math.Min(items.Count, 7);
+            int maxCount = Math.Min(items.Count, 8);
             for (int i = 0; i < maxCount; i++)
             {
                 ThermalSensorItem it = items[i];
                 bool hot = it.TempC >= 75;
+                bool warm = it.TempC >= 60 && !hot;
+                Brush barBrush = hot ? hotBar : (warm ? warmBar : coolBar);
                 double ratio = Math.Max(0.06, Math.Min(1.0, (it.TempC - 20.0) / 80.0));
 
-                Grid row = new Grid { Margin = new Thickness(0, i == 0 ? 0 : 6, 0, 0) };
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(72) });
+                Grid row = new Grid { Margin = new Thickness(0, i == 0 ? 0 : 5, 0, 0) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(68) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(42) });
 
                 TextBlock lbl = new TextBlock
                 {
                     Text = it.Label,
-                    FontSize = 12,
+                    FontSize = 11.5,
                     Foreground = textMuted,
                     VerticalAlignment = VerticalAlignment.Center
                 };
@@ -201,7 +234,7 @@ namespace HwCharge
                 Grid fillGrid = new Grid();
                 fillGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio, GridUnitType.Star) });
                 fillGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.001, 1.0 - ratio), GridUnitType.Star) });
-                Border fill = new Border { CornerRadius = new CornerRadius(3), Background = hot ? hotBar : normalBar };
+                Border fill = new Border { CornerRadius = new CornerRadius(3), Background = barBrush };
                 Grid.SetColumn(fill, 0);
                 fillGrid.Children.Add(fill);
                 barHost.Children.Add(fillGrid);
@@ -212,9 +245,9 @@ namespace HwCharge
                 TextBlock val = new TextBlock
                 {
                     Text = it.TempC + " ℃",
-                    FontSize = 12,
+                    FontSize = 11.5,
                     FontWeight = hot ? FontWeights.SemiBold : FontWeights.Normal,
-                    Foreground = hot ? hotBar : textPrimary,
+                    Foreground = hot ? hotBar : (warm ? warmBar : textPrimary),
                     HorizontalAlignment = HorizontalAlignment.Right,
                     VerticalAlignment = VerticalAlignment.Center
                 };

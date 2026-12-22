@@ -1,8 +1,9 @@
 using System;
+using System.Diagnostics;
+using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace HwCharge
@@ -13,14 +14,14 @@ namespace HwCharge
         private readonly PanelWindow _win;
         public readonly Grid Root;
 
-        private readonly CheckBox _chkWorkday, _chkWeekend, _chkFnLock, _chkMeetingAuto, _chkLowBatLock, _chkSmartAlerts, _chkAutoStart;
-        private readonly TextBlock _txtWdStart, _txtWdEnd, _txtWeStart, _txtWeEnd, _txtMeetBright;
-        private readonly TextBlock _lblKbd0, _lblKbd1, _lblKbd2;
-        private readonly TranslateTransform _kbdPillTx;
-        private readonly Button _btnKbdTimeout;
+        private readonly CheckBox _chkMeetingAuto, _chkLowBatLock, _chkSmartAlerts, _chkAutoStart;
+        private readonly Grid _meetBrightRow;
+        private readonly TextBlock _txtMeetBright, _txtPrivStatus, _txtVersion;
         private readonly Slider _sldMeetBright;
+        private readonly Button _btnElevate;
         private readonly DispatcherTimer _sliderSaveTimer;
         private bool _suppress;
+        private bool _meetDragging;
 
         public SettingsPageController(TrayHost host, PanelWindow win)
         {
@@ -31,49 +32,35 @@ namespace HwCharge
             ((Button)Root.FindName("BtnBack")).Click += delegate { _win.NavigateTo(PanelPage.Home); };
             ((Button)Root.FindName("BtnExit")).Click += delegate { _host.ExitApplication(); };
 
-            _chkWorkday     = (CheckBox)Root.FindName("ChkWorkday");
-            _chkWeekend     = (CheckBox)Root.FindName("ChkWeekend");
-            _txtWdStart     = (TextBlock)Root.FindName("TxtWdStart");
-            _txtWdEnd       = (TextBlock)Root.FindName("TxtWdEnd");
-            _txtWeStart     = (TextBlock)Root.FindName("TxtWeStart");
-            _txtWeEnd       = (TextBlock)Root.FindName("TxtWeEnd");
-            _kbdPillTx      = (TranslateTransform)Root.FindName("KbdPillTx");
-            _lblKbd0        = (TextBlock)Root.FindName("LblKbd0");
-            _lblKbd1        = (TextBlock)Root.FindName("LblKbd1");
-            _lblKbd2        = (TextBlock)Root.FindName("LblKbd2");
-            _btnKbdTimeout  = (Button)Root.FindName("BtnKbdTimeout");
-            _chkFnLock      = (CheckBox)Root.FindName("ChkFnLock");
             _chkMeetingAuto = (CheckBox)Root.FindName("ChkMeetingAuto");
+            _meetBrightRow  = (Grid)Root.FindName("MeetBrightRow");
             _sldMeetBright  = (Slider)Root.FindName("SldMeetBright");
             _txtMeetBright  = (TextBlock)Root.FindName("TxtMeetBright");
             _chkLowBatLock  = (CheckBox)Root.FindName("ChkLowBatLock");
             _chkSmartAlerts = (CheckBox)Root.FindName("ChkSmartAlerts");
             _chkAutoStart   = (CheckBox)Root.FindName("ChkAutoStart");
+            _txtPrivStatus  = (TextBlock)Root.FindName("TxtPrivStatus");
+            _btnElevate     = (Button)Root.FindName("BtnElevate");
+            _txtVersion     = (TextBlock)Root.FindName("TxtVersion");
 
-            _chkWorkday.Checked   += delegate { if (!_suppress) { SettingsStore.SetWorkdayEnabled(true);  _host.RefreshAllAsync(false); } };
-            _chkWorkday.Unchecked += delegate { if (!_suppress) { SettingsStore.SetWorkdayEnabled(false); _host.RefreshAllAsync(false); } };
-            _chkWeekend.Checked   += delegate { if (!_suppress) { SettingsStore.SetWeekendEnabled(true);  _host.RefreshAllAsync(false); } };
-            _chkWeekend.Unchecked += delegate { if (!_suppress) { SettingsStore.SetWeekendEnabled(false); _host.RefreshAllAsync(false); } };
+            _txtVersion.Text = SettingsStore.GetAppVersionText();
 
-            ((Button)Root.FindName("BtnWdStartMinus")).Click += delegate { AdjustHour(true,  true,  -1); };
-            ((Button)Root.FindName("BtnWdStartPlus")).Click  += delegate { AdjustHour(true,  true,   1); };
-            ((Button)Root.FindName("BtnWdEndMinus")).Click   += delegate { AdjustHour(true,  false, -1); };
-            ((Button)Root.FindName("BtnWdEndPlus")).Click    += delegate { AdjustHour(true,  false,  1); };
-            ((Button)Root.FindName("BtnWeStartMinus")).Click += delegate { AdjustHour(false, true,  -1); };
-            ((Button)Root.FindName("BtnWeStartPlus")).Click  += delegate { AdjustHour(false, true,   1); };
-            ((Button)Root.FindName("BtnWeEndMinus")).Click   += delegate { AdjustHour(false, false, -1); };
-            ((Button)Root.FindName("BtnWeEndPlus")).Click    += delegate { AdjustHour(false, false,  1); };
-
-            ((Button)Root.FindName("BtnKbd0")).Click += delegate { _host.SetKeyboardBacklightLevelAsync(0); };
-            ((Button)Root.FindName("BtnKbd1")).Click += delegate { _host.SetKeyboardBacklightLevelAsync(1); };
-            ((Button)Root.FindName("BtnKbd2")).Click += delegate { _host.SetKeyboardBacklightLevelAsync(2); };
-            _btnKbdTimeout.Click += delegate { _host.CycleKeyboardTimeoutAsync(); };
-
-            _chkFnLock.Checked   += delegate { if (!_suppress) _host.ToggleFnLockAsync(); };
-            _chkFnLock.Unchecked += delegate { if (!_suppress) _host.ToggleFnLockAsync(); };
-
-            _chkMeetingAuto.Checked   += delegate { if (!_suppress) _host.SetMeetingAutoEnabledAsync(true); };
-            _chkMeetingAuto.Unchecked += delegate { if (!_suppress) _host.SetMeetingAutoEnabledAsync(false); };
+            _chkMeetingAuto.Checked += delegate
+            {
+                if (!_suppress)
+                {
+                    _host.SetMeetingAutoEnabledAsync(true);
+                    UpdateMeetingBrightEnabled(true);
+                }
+            };
+            _chkMeetingAuto.Unchecked += delegate
+            {
+                if (!_suppress)
+                {
+                    _host.SetMeetingAutoEnabledAsync(false);
+                    UpdateMeetingBrightEnabled(false);
+                }
+            };
 
             _sliderSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
             _sliderSaveTimer.Tick += delegate
@@ -81,52 +68,75 @@ namespace HwCharge
                 _sliderSaveTimer.Stop();
                 SettingsStore.SetMeetingBrightness((int)_sldMeetBright.Value);
             };
+            _sldMeetBright.PreviewMouseLeftButtonDown += delegate { _meetDragging = true; };
+            _sldMeetBright.PreviewMouseLeftButtonUp   += delegate { _meetDragging = false; };
+            _sldMeetBright.LostMouseCapture           += delegate { _meetDragging = false; };
             _sldMeetBright.ValueChanged += delegate
             {
                 _txtMeetBright.Text = ((int)_sldMeetBright.Value) + "%";
                 if (!_suppress) { _sliderSaveTimer.Stop(); _sliderSaveTimer.Start(); }
             };
 
-            _chkLowBatLock.Checked    += delegate { if (!_suppress) SettingsStore.SetLowBatteryLockEnabled(true); };
-            _chkLowBatLock.Unchecked  += delegate { if (!_suppress) SettingsStore.SetLowBatteryLockEnabled(false); };
-            _chkSmartAlerts.Checked   += delegate { if (!_suppress) SettingsStore.SetSmartAlertsEnabled(true); };
-            _chkSmartAlerts.Unchecked += delegate { if (!_suppress) SettingsStore.SetSmartAlertsEnabled(false); };
+            _chkLowBatLock.Checked += delegate
+            {
+                if (!_suppress) { SettingsStore.SetLowBatteryLockEnabled(true); _host.ReevaluateRulesNow(); }
+            };
+            _chkLowBatLock.Unchecked += delegate
+            {
+                if (!_suppress) { SettingsStore.SetLowBatteryLockEnabled(false); _host.ReevaluateRulesNow(); }
+            };
+            _chkSmartAlerts.Checked += delegate
+            {
+                if (!_suppress) { SettingsStore.SetSmartAlertsEnabled(true); _host.ReevaluateRulesNow(); }
+            };
+            _chkSmartAlerts.Unchecked += delegate
+            {
+                if (!_suppress) { SettingsStore.SetSmartAlertsEnabled(false); _host.ReevaluateRulesNow(); }
+            };
 
             _chkAutoStart.Checked   += delegate { if (!_suppress) ApplyAutoStartAsync(true); };
             _chkAutoStart.Unchecked += delegate { if (!_suppress) ApplyAutoStartAsync(false); };
+
+            _btnElevate.Click += delegate { RestartAsAdministrator(); };
+
+            bool elevated = WmiBatteryClient.IsElevated();
+            _txtPrivStatus.Text = elevated ? "已以管理员身份运行" : "标准权限，部分硬件控制受限";
+            _btnElevate.Visibility = elevated ? Visibility.Collapsed : Visibility.Visible;
         }
 
-        private void AdjustHour(bool isWorkday, bool isStart, int delta)
+        public bool IsMeetBrightBusy
         {
-            int s = isWorkday ? SettingsStore.GetWorkdayStartHour() : SettingsStore.GetWeekendStartHour();
-            int e = isWorkday ? SettingsStore.GetWorkdayEndHour()   : SettingsStore.GetWeekendEndHour();
-            if (isStart)
-            {
-                s = Math.Max(0, Math.Min(e - 1, s + delta));
-                if (isWorkday) SettingsStore.SetWorkdayStartHour(s);
-                else           SettingsStore.SetWeekendStartHour(s);
-            }
-            else
-            {
-                e = Math.Max(s + 1, Math.Min(23, e + delta));
-                if (isWorkday) SettingsStore.SetWorkdayEndHour(e);
-                else           SettingsStore.SetWeekendEndHour(e);
-            }
-            UpdateScheduleTexts();
-            _host.RefreshAllAsync(false);
+            get { return _meetDragging || _sldMeetBright.IsMouseCaptureWithin || _sliderSaveTimer.IsEnabled; }
         }
 
-        private void UpdateScheduleTexts()
+        private void UpdateMeetingBrightEnabled(bool enabled)
         {
-            _txtWdStart.Text = string.Format("{0:D2}:00", SettingsStore.GetWorkdayStartHour());
-            _txtWdEnd.Text   = string.Format("{0:D2}:00", SettingsStore.GetWorkdayEndHour());
-            _txtWeStart.Text = string.Format("{0:D2}:00", SettingsStore.GetWeekendStartHour());
-            _txtWeEnd.Text   = string.Format("{0:D2}:00", SettingsStore.GetWeekendEndHour());
+            _sldMeetBright.IsEnabled = enabled;
+            _meetBrightRow.Opacity = enabled ? 1.0 : 0.45;
+        }
+
+        private void RestartAsAdministrator()
+        {
+            try
+            {
+                string exe = Assembly.GetExecutingAssembly().Location;
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = exe,
+                    UseShellExecute = true,
+                    Verb = "runas"
+                });
+                _host.ExitApplication();
+            }
+            catch
+            {
+                _host.ShowNotice("已取消管理员提权重启", false);
+            }
         }
 
         private void ApplyAutoStartAsync(bool enable)
         {
-            string exe = System.Reflection.Assembly.GetExecutingAssembly().Location;
+            string exe = Assembly.GetExecutingAssembly().Location;
             Task.Run(delegate
             {
                 try
@@ -159,29 +169,19 @@ namespace HwCharge
 
         public void Render(HubState s)
         {
+            bool meetOn = SettingsStore.GetMeetingAutoEnabled();
             _suppress = true;
-            _chkWorkday.IsChecked     = SettingsStore.GetWorkdayEnabled();
-            _chkWeekend.IsChecked     = SettingsStore.GetWeekendEnabled();
-            _chkFnLock.IsChecked      = s.FnLockOn;
-            _chkMeetingAuto.IsChecked = SettingsStore.GetMeetingAutoEnabled();
-            _sldMeetBright.Value      = SettingsStore.GetMeetingBrightness();
-            _txtMeetBright.Text       = ((int)_sldMeetBright.Value) + "%";
+            _chkMeetingAuto.IsChecked = meetOn;
+            if (!IsMeetBrightBusy)
+            {
+                _sldMeetBright.Value = SettingsStore.GetMeetingBrightness();
+                _txtMeetBright.Text  = ((int)_sldMeetBright.Value) + "%";
+            }
             _chkLowBatLock.IsChecked  = SettingsStore.GetLowBatteryLockEnabled();
             _chkSmartAlerts.IsChecked = SettingsStore.GetSmartAlertsEnabled();
             _suppress = false;
 
-            UpdateScheduleTexts();
-
-            int lv = Math.Max(0, Math.Min(2, s.KbdBacklightLevel));
-            _kbdPillTx.X = (148.0 / 3.0) * lv;
-            Brush pri = (Brush)_win.Resources["TextPrimary"];
-            Brush sec = (Brush)_win.Resources["TextSecondary"];
-            _lblKbd0.Foreground = (lv == 0) ? pri : sec;
-            _lblKbd1.Foreground = (lv == 1) ? pri : sec;
-            _lblKbd2.Foreground = (lv == 2) ? pri : sec;
-
-            int secT = s.KbdTimeoutSec;
-            _btnKbdTimeout.Content = (secT <= 0) ? "常亮" : ((secT >= 60 && secT % 60 == 0) ? ((secT / 60) + " 分钟") : (secT + " 秒"));
+            UpdateMeetingBrightEnabled(meetOn);
         }
     }
 }

@@ -19,6 +19,7 @@ namespace HwCharge
         public bool IsChecked;
         public bool IsSeparator;
         public bool IsDanger;
+        public bool IsEnabled = true;
         public Action OnClick;
 
         public static FluentMenuItem Separator() { return new FluentMenuItem { IsSeparator = true }; }
@@ -38,6 +39,12 @@ namespace HwCharge
 
         [DllImport("shcore.dll")]
         private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+        private const uint SWP_NOZORDER = 0x0004;
+        private const uint SWP_NOACTIVATE = 0x0010;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct POINT { public int X; public int Y; }
@@ -81,7 +88,9 @@ namespace HwCharge
             WindowChrome.SetWindowChrome(this, chrome);
 
             bool dark = SettingsStore.IsTaskbarDark();
-            SolidColorBrush accentBrush = new SolidColorBrush(dark ? Color.FromRgb(96, 165, 250) : Color.FromRgb(37, 99, 235));
+            byte ar, ag, ab;
+            SettingsStore.GetFluentAccentRgb(dark, out ar, out ag, out ab);
+            SolidColorBrush accentBrush = new SolidColorBrush(Color.FromRgb(ar, ag, ab));
             SolidColorBrush bgTint      = new SolidColorBrush(dark ? Color.FromArgb(224, 28, 29, 34) : Color.FromArgb(236, 246, 247, 249));
             SolidColorBrush borderBrush = new SolidColorBrush(dark ? Color.FromArgb(32, 255, 255, 255) : Color.FromArgb(24, 15, 23, 42));
             SolidColorBrush fgBrush     = new SolidColorBrush(dark ? Color.FromRgb(244, 246, 250) : Color.FromRgb(18, 23, 34));
@@ -113,7 +122,8 @@ namespace HwCharge
                     CornerRadius = new CornerRadius(4),
                     Padding = new Thickness(10, 7, 10, 7),
                     Background = Brushes.Transparent,
-                    Cursor = Cursors.Hand
+                    Cursor = captured.IsEnabled ? Cursors.Hand : Cursors.Arrow,
+                    Opacity = captured.IsEnabled ? 1.0 : 0.42
                 };
 
                 Grid g = new Grid();
@@ -163,16 +173,19 @@ namespace HwCharge
                 _rowItems.Add(captured);
 
                 row.Child = g;
-                row.MouseEnter += delegate { SetSelectedRow(rowIdx); };
-                row.MouseLeave += delegate { if (_selectedIndex == rowIdx) SetSelectedRow(-1); if (_pressedIndex == rowIdx) _pressedIndex = -1; };
-                row.MouseLeftButtonDown += delegate { _pressedIndex = rowIdx; };
-                row.MouseLeftButtonUp += delegate
+                if (captured.IsEnabled)
                 {
-                    if (_pressedIndex != rowIdx) return;
-                    _pressedIndex = -1;
-                    Close();
-                    if (captured.OnClick != null) captured.OnClick();
-                };
+                    row.MouseEnter += delegate { SetSelectedRow(rowIdx); };
+                    row.MouseLeave += delegate { if (_selectedIndex == rowIdx) SetSelectedRow(-1); if (_pressedIndex == rowIdx) _pressedIndex = -1; };
+                    row.MouseLeftButtonDown += delegate { _pressedIndex = rowIdx; };
+                    row.MouseLeftButtonUp += delegate
+                    {
+                        if (_pressedIndex != rowIdx) return;
+                        _pressedIndex = -1;
+                        Close();
+                        if (captured.OnClick != null) captured.OnClick();
+                    };
+                }
                 _panel.Children.Add(row);
             }
 
@@ -208,16 +221,35 @@ namespace HwCharge
             {
                 if (e.Key == Key.Escape) Close();
                 else if (e.Key == Key.Down && _rowBorders.Count > 0)
-                    SetSelectedRow((_selectedIndex + 1) % _rowBorders.Count);
+                    MoveSelection(1);
                 else if (e.Key == Key.Up && _rowBorders.Count > 0)
-                    SetSelectedRow((_selectedIndex <= 0) ? (_rowBorders.Count - 1) : (_selectedIndex - 1));
+                    MoveSelection(-1);
                 else if ((e.Key == Key.Enter || e.Key == Key.Space) && _selectedIndex >= 0 && _selectedIndex < _rowItems.Count)
                 {
                     FluentMenuItem it = _rowItems[_selectedIndex];
-                    Close();
-                    if (it.OnClick != null) it.OnClick();
+                    if (it.IsEnabled)
+                    {
+                        Close();
+                        if (it.OnClick != null) it.OnClick();
+                    }
                 }
             };
+        }
+
+        private void MoveSelection(int dir)
+        {
+            int n = _rowItems.Count;
+            if (n == 0) return;
+            int idx = _selectedIndex;
+            for (int step = 0; step < n; step++)
+            {
+                idx = (idx + dir + n) % n;
+                if (_rowItems[idx].IsEnabled)
+                {
+                    SetSelectedRow(idx);
+                    return;
+                }
+            }
         }
 
         private void SetSelectedRow(int idx)
@@ -253,20 +285,21 @@ namespace HwCharge
             System.Drawing.Rectangle wa = scr.WorkingArea;
             double dpiScale = GetScreenDpiScale(cur);
 
-            double curX = cur.X / dpiScale;
-            double curY = cur.Y / dpiScale;
-            double waLeft = wa.Left / dpiScale;
-            double waTop = wa.Top / dpiScale;
-            double waRight = wa.Right / dpiScale;
-            double waBottom = wa.Bottom / dpiScale;
+            int physW = (int)Math.Round(Width * dpiScale);
+            int physH = (int)Math.Round(desiredH * dpiScale);
+            int pad = (int)Math.Round(8.0 * dpiScale);
 
-            double x = Math.Min(curX, waRight - Width - 8);
-            x = Math.Max(waLeft + 8, x);
-            double y = (curY - desiredH - 8 >= waTop + 8) ? (curY - desiredH - 8) : Math.Min(curY + 8, waBottom - desiredH - 8);
+            int px = Math.Min(cur.X, wa.Right - physW - pad);
+            px = Math.Max(wa.Left + pad, px);
+            int py = (cur.Y - physH - pad >= wa.Top + pad)
+                ? (cur.Y - physH - pad)
+                : Math.Min(cur.Y + pad, wa.Bottom - physH - pad);
+            py = Math.Max(wa.Top + pad, py);
 
-            Left = x;
-            Top = y;
+            IntPtr hwnd = new WindowInteropHelper(this).EnsureHandle();
+            SetWindowPos(hwnd, IntPtr.Zero, px, py, physW, physH, SWP_NOZORDER | SWP_NOACTIVATE);
             Show();
+            SetWindowPos(hwnd, IntPtr.Zero, px, py, physW, physH, SWP_NOZORDER);
             Activate();
 
             DoubleAnimation fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(110));

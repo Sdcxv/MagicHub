@@ -86,8 +86,13 @@ namespace HwCharge
 
         private readonly object _sampleLock = new object();
         private DateTime _lastSampleUtc = DateTime.MinValue;
-        private readonly TelemetryRingBuffer _ring = new TelemetryRingBuffer(60);
+        private DateTime _lastRingPushUtc = DateTime.MinValue;
+        private DateTime _lastSmuRefreshUtc = DateTime.MinValue;
+        private readonly TelemetryRingBuffer _ring = new TelemetryRingBuffer(30);
         private readonly RulesEngine _rules = new RulesEngine();
+        private volatile bool _panelVisible;
+        private bool _ecErrorDismissed;
+        private string _lastEcErrorRaw;
 
         private int _lastFastCpuLoad = 0;
         private double _lastFastPowerW = 0;
@@ -112,7 +117,7 @@ namespace HwCharge
         public SmuLimits LastSmu { get; private set; }
         public int CurrentMaxFreqMhz { get; private set; }
         public int CurrentBrightness { get; private set; }
-        public bool FnLockOn { get; private set; }
+        public bool? FnLockOn { get; private set; }
         public bool MicMuted { get; private set; }
         public bool KeepAwakeOn { get; private set; }
         public int KbdTimeoutSec { get; private set; }
@@ -144,7 +149,9 @@ namespace HwCharge
             _dispatcher = Dispatcher.CurrentDispatcher;
             _showEvent = showEvent;
             EcErrorText = null;
-            KbdTimeoutSec = 15;
+            KbdTimeoutSec = -1;
+            KbdBacklightLevel = -1;
+            FnLockOn = null;
             CurrentPerfTier = PerfTier.BalancedOffice;
             CurrentTuningPreset = (TuningPreset)SettingsStore.GetTuningPreset();
             CurrentBrightness = -1;
@@ -182,12 +189,12 @@ namespace HwCharge
                     ProcessEfficiencyHelper.SetEcoMode(true);
             };
 
-            // 开机延迟 30 秒自动应用调优预设（防启动即崩溃循环）
+            // 开机延迟 30 秒自动应用调优预设（仅插电且未触发低电量锁定时执行，避免离电冲掉省电模式）
             _bootTuneTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
             _bootTuneTimer.Tick += delegate
             {
                 _bootTuneTimer.Stop();
-                if (SettingsStore.GetTuneAutoApplyBoot())
+                if (SettingsStore.GetTuneAutoApplyBoot() && LastPower.OnAc && !_rules.LowBatteryLocked)
                 {
                     TuningPreset saved = (TuningPreset)SettingsStore.GetTuningPreset();
                     if (saved != TuningPreset.Balanced) ApplyTuningPresetAsync(saved);
@@ -230,7 +237,7 @@ namespace HwCharge
                 KbdBacklightLevel  = KbdBacklightLevel,
                 KbdTimeoutSec      = KbdTimeoutSec,
                 AudioMode          = AudioMode,
-                EcErrorText        = EcErrorText,
+                EcErrorText        = _ecErrorDismissed ? null : EcErrorText,
                 StandbyAuditNote   = StandbyAuditNote,
                 NoticeText         = LastNotice,
                 NoticeIsError      = LastNoticeIsError,
@@ -242,9 +249,26 @@ namespace HwCharge
 
         public void ShowNotice(string msg, bool isError)
         {
+            ShowNoticeInternal(msg, isError, false);
+        }
+
+        private void ShowNoticeInternal(string msg, bool isError, bool balloonIfHidden)
+        {
             LastNotice = msg;
             LastNoticeIsError = isError;
             LastNoticeExpireUtc = DateTime.UtcNow.AddSeconds(isError ? 4.5 : 3.0);
+            if (balloonIfHidden && !_panelVisible && !string.IsNullOrEmpty(msg) && !_disposed)
+            {
+                _dispatcher.BeginInvoke((Action)delegate
+                {
+                    try
+                    {
+                        if (!_disposed && _trayIcon != null)
+                            _trayIcon.ShowBalloonTip(3500, "MagicHub", msg, isError ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
+                    }
+                    catch { }
+                });
+            }
             NotifyUiUpdated();
         }
 
@@ -253,10 +277,16 @@ namespace HwCharge
             LastNotice = null;
             LastNoticeIsError = false;
             StandbyAuditNote = null;
+            _ecErrorDismissed = true;
             NotifyUiUpdated();
         }
 
         private void PushTelemetrySample(HardwareTelemetry t)
+        {
+            UpdateTelemetryAndRing(t, true);
+        }
+
+        private void UpdateTelemetryAndRing(HardwareTelemetry t, bool forceRingPush)
         {
             _lastFastCpuLoad = t.CpuLoadPct;
             double graphW = (!t.OnAc && t.SystemWatts > 0.2)
@@ -269,31 +299,54 @@ namespace HwCharge
             if (t.GpuTempC > maxT) maxT = t.GpuTempC;
             if (t.BoardTempC > maxT) maxT = t.BoardTempC;
             if (t.SocTempC > maxT) maxT = t.SocTempC;
-            _lastFastTempC = (maxT > 0) ? maxT : -1;
+            if (t.MemTempC > maxT) maxT = t.MemTempC;
+            if (t.ChargerTempC > maxT) maxT = t.ChargerTempC;
+            if (t.PalmTempC > maxT) maxT = t.PalmTempC;
+            if (t.BatteryTempC > maxT) maxT = t.BatteryTempC;
 
-            _ring.Push(
-                t.CpuLoadPct,
-                graphW > 0.05 ? graphW : double.NaN,
-                t.PowerWatts,
-                t.CpuFreqGhz > 0.1 ? t.CpuFreqGhz : double.NaN,
-                maxT > 0 ? (double)maxT : double.NaN,
-                t.DiskReadMBs + t.DiskWriteMBs,
-                t.NetDownKBs + t.NetUpKBs);
+            // 温度历史前后台统一采用 CpuTempC（无有效值时回退 maxT）
+            int histT = (t.CpuTempC > 0) ? t.CpuTempC : maxT;
+            _lastFastTempC = (histT > 0) ? histT : -1;
 
-            EvaluateRules(t, maxT);
+            DateTime now = DateTime.UtcNow;
+            if (forceRingPush || _lastRingPushUtc == DateTime.MinValue || (now - _lastRingPushUtc).TotalMilliseconds >= 1900)
+            {
+                _lastRingPushUtc = now;
+                _ring.Push(
+                    t.CpuLoadPct,
+                    graphW > 0.05 ? graphW : double.NaN,
+                    t.PowerWatts,
+                    histT > 0 ? (double)histT : double.NaN,
+                    t.DiskReadMBs + t.DiskWriteMBs,
+                    t.NetDownKBs + t.NetUpKBs);
+            }
+
+            EvaluateRules(t.OnAc, t.IsCharging, LastPower.Percent >= 0 ? LastPower.Percent : t.BatteryPercent, maxT, t.PowerWatts, t.CpuPackageWatts, t.PdContractWatts, false);
         }
 
-        private void EvaluateRules(HardwareTelemetry t, int maxTempC)
+        public void ReevaluateRulesNow()
         {
+            HardwareTelemetry t = LastTelemetry;
+            int maxT = t.CpuTempC;
+            if (t.GpuTempC > maxT) maxT = t.GpuTempC;
+            if (t.BoardTempC > maxT) maxT = t.BoardTempC;
+            if (t.SocTempC > maxT) maxT = t.SocTempC;
             int pct = LastPower.Percent >= 0 ? LastPower.Percent : t.BatteryPercent;
+            EvaluateRules(t.OnAc, t.IsCharging, pct, maxT, t.PowerWatts, t.CpuPackageWatts, t.PdContractWatts, false);
+            NotifyUiUpdated();
+        }
+
+        private void EvaluateRules(bool onAc, bool isCharging, int pct, int maxTempC, double batChargeW, double cpuPkgW, int pdContractW, bool isBackground)
+        {
+            _rules.BackgroundMode = isBackground;
             List<RuleAction> actions = _rules.Evaluate(
-                t.OnAc,
-                t.IsCharging,
+                onAc,
+                isCharging,
                 pct,
                 maxTempC,
-                t.PowerWatts,
-                t.CpuPackageWatts,
-                t.PdContractWatts,
+                batChargeW,
+                cpuPkgW,
+                pdContractW,
                 SettingsStore.GetLowBatteryLockEnabled(),
                 SettingsStore.GetSmartAlertsEnabled(),
                 DateTime.UtcNow);
@@ -307,12 +360,20 @@ namespace HwCharge
                     {
                         HardwareControls.ApplyPerfTier(PerfTier.QuietMeeting, false);
                         CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(false);
+                        CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(false);
+                        if (CurrentTuningPreset != TuningPreset.Custom)
+                            CurrentTuningPreset = TuningPreset.Quiet;
                     }
-                    if (!string.IsNullOrEmpty(a.Message)) ShowNotice(a.Message, false);
+                    if (!string.IsNullOrEmpty(a.Message)) ShowNoticeInternal(a.Message, false, isBackground);
+                    else NotifyUiUpdated();
+                }
+                else if (a.Kind == RuleActionKind.ClearLowBatLock)
+                {
+                    NotifyUiUpdated();
                 }
                 else if (a.Kind == RuleActionKind.NotifyHighTemp || a.Kind == RuleActionKind.NotifySlowCharger)
                 {
-                    if (!string.IsNullOrEmpty(a.Message)) ShowNotice(a.Message, a.IsError);
+                    if (!string.IsNullOrEmpty(a.Message)) ShowNoticeInternal(a.Message, a.IsError, isBackground);
                 }
             }
         }
@@ -320,12 +381,13 @@ namespace HwCharge
         private void OnTrayCpuTick()
         {
             if (_disposed || !_isScreenOn) return;
-            if (_flyout != null && _flyout.IsVisible) return;
+            if (_panelVisible) return;
 
+            DateTime now = DateTime.UtcNow;
             lock (_sampleLock)
             {
-                if ((DateTime.UtcNow - _lastSampleUtc).TotalMilliseconds < 1200) return;
-                _lastSampleUtc = DateTime.UtcNow;
+                if ((now - _lastSampleUtc).TotalMilliseconds < 1800) return;
+                _lastSampleUtc = now;
             }
 
             int load = HardwareControls.ReadCpuLoadFast();
@@ -339,20 +401,27 @@ namespace HwCharge
             bool netUp; string netKind; int netMbps; double dnKBs, upKBs;
             HardwareControls.ReadPhysicalNetworkFast(out netUp, out netKind, out netMbps, out dnKBs, out upKBs);
 
+            BatteryPowerStatus pwr = WmiBatteryClient.GetBatteryPowerStatus();
+            LastPower = pwr;
+
             _lastFastCpuLoad = load;
             _lastFastPowerW  = graphW;
             _lastFastOnAc    = onAc;
             _lastFastTempC   = (tempC > 0) ? tempC : -1;
 
-            _ring.Push(
-                load,
-                graphW > 0.05 ? graphW : double.NaN,
-                batRateW,
-                double.NaN,
-                tempC > 0 ? (double)tempC : double.NaN,
-                diskMBs,
-                dnKBs + upKBs);
+            if (_lastRingPushUtc == DateTime.MinValue || (now - _lastRingPushUtc).TotalMilliseconds >= 1900)
+            {
+                _lastRingPushUtc = now;
+                _ring.Push(
+                    load,
+                    graphW > 0.05 ? graphW : double.NaN,
+                    batRateW,
+                    tempC > 0 ? (double)tempC : double.NaN,
+                    diskMBs,
+                    dnKBs + upKBs);
+            }
 
+            EvaluateRules(onAc, pwr.IsCharging, pwr.Percent, tempC, batRateW, pkgW, onAc ? LastTelemetry.PdContractWatts : 0, true);
             UpdateTrayVisuals(!HasLimit);
         }
 
@@ -406,10 +475,12 @@ namespace HwCharge
                 _flyout = new PanelWindow(this);
                 _flyout.IsVisibleChanged += delegate
                 {
+                    _panelVisible = _flyout.IsVisible;
                     if (!_flyout.IsVisible) _trimTimer.Start();
                 };
             }
 
+            _panelVisible = true;
             _flyout.OpenAtActiveTrayScreen();
             RefreshAllAsync(false);
         }
@@ -427,28 +498,40 @@ namespace HwCharge
             if (_flyout != null && _flyout.IsVisible) _flyout.HideFlyout();
             if (_ctxMenu != null) { try { _ctxMenu.Close(); } catch { } }
 
+            // 弹出前轻量刷新状态，避免过期显示
+            LastPower = WmiBatteryClient.GetBatteryPowerStatus();
+            CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(LastPower.OnAc);
+            LastDisplay = HardwareControls.QueryDisplayTopology();
+            bool lowBatLocked = _rules.LowBatteryLocked;
+
             ChargeControlMode mode = SettingsStore.GetMode();
-            string hzText = (LastDisplay.HasInternalPanel && !LastDisplay.IsCloned && LastDisplay.MaxHz > LastDisplay.MinHz)
-                ? string.Format("刷新率 · {0} Hz", LastDisplay.CurrentHz)
-                : null;
+            bool canHz = LastDisplay.HasInternalPanel && !LastDisplay.IsCloned && LastDisplay.MaxHz > LastDisplay.MinHz;
+            bool audOk = AudioMode != NahimicAudioMode.Unavailable;
+            string kbdText = (KbdBacklightLevel < 0)
+                ? "键盘背光 · 点击切换"
+                : ("键盘背光 · 上次：" + (KbdBacklightLevel == 0 ? "关" : (KbdBacklightLevel == 1 ? "低" : "高")));
+            string fnText = !FnLockOn.HasValue
+                ? "Fn 键锁 · 需管理员"
+                : (FnLockOn.Value ? "Fn 键锁 · F1–F12" : "Fn 键锁 · 快捷键");
 
             var items = new List<FluentMenuItem>
             {
                 new FluentMenuItem { IconGlyph = "\uEC4A", Text = "省电模式", IsChecked = CurrentPerfTier == PerfTier.QuietMeeting, OnClick = delegate { SetPerfTierAsync(PerfTier.QuietMeeting); } },
-                new FluentMenuItem { IconGlyph = "\uE950", Text = "平衡模式", IsChecked = CurrentPerfTier == PerfTier.BalancedOffice, OnClick = delegate { SetPerfTierAsync(PerfTier.BalancedOffice); } },
-                new FluentMenuItem { IconGlyph = "\uE945", Text = "高能模式", IsChecked = CurrentPerfTier == PerfTier.FullBoost, OnClick = delegate { SetPerfTierAsync(PerfTier.FullBoost); } },
+                new FluentMenuItem { IconGlyph = "\uE950", Text = "平衡模式", IsChecked = CurrentPerfTier == PerfTier.BalancedOffice, IsEnabled = !lowBatLocked, OnClick = delegate { SetPerfTierAsync(PerfTier.BalancedOffice); } },
+                new FluentMenuItem { IconGlyph = "\uE945", Text = "高能模式", IsChecked = CurrentPerfTier == PerfTier.FullBoost, IsEnabled = !lowBatLocked, OnClick = delegate { SetPerfTierAsync(PerfTier.FullBoost); } },
                 FluentMenuItem.Separator(),
                 new FluentMenuItem { IconGlyph = "\uE83F", Text = "充电 · 自适应", IsChecked = mode == ChargeControlMode.Adaptive, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.Adaptive); } },
                 new FluentMenuItem { IconGlyph = "\uEA18", Text = "充电 · 保护", IsChecked = mode == ChargeControlMode.Protect70, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.Protect70); } },
                 new FluentMenuItem { IconGlyph = "\uEBA7", Text = "充电 · 充满一次", IsChecked = mode == ChargeControlMode.FullOnce, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.FullOnce); } },
                 FluentMenuItem.Separator(),
                 new FluentMenuItem { IconGlyph = MicMuted ? "\uEC54" : "\uE720", Text = MicMuted ? "取消麦克风静音" : "麦克风静音", IsChecked = MicMuted, OnClick = delegate { ToggleMicMuteAsync(); } },
-                new FluentMenuItem { IconGlyph = "\uEC32", Text = "保持亮屏", IsChecked = KeepAwakeOn, OnClick = delegate { ToggleKeepAwake(); } },
-                new FluentMenuItem { IconGlyph = "\uE7F6", Text = "音效 · " + FormatAudioMode(AudioMode), OnClick = delegate { CycleAudioModeAsync(); } },
-                new FluentMenuItem { IconGlyph = "\uE706", Text = "键盘背光 · " + (KbdBacklightLevel == 0 ? "关闭" : (KbdBacklightLevel == 1 ? "低" : "高")), OnClick = delegate { CycleKeyboardBacklightLevelAsync(); } }
+                new FluentMenuItem { IconGlyph = "\uEA80", Text = "保持亮屏", IsChecked = KeepAwakeOn, OnClick = delegate { ToggleKeepAwake(); } },
+                new FluentMenuItem { IconGlyph = "\uE72E", Text = fnText, IsChecked = FnLockOn.HasValue && FnLockOn.Value, IsEnabled = FnLockOn.HasValue, OnClick = delegate { ToggleFnLockAsync(); } },
+                new FluentMenuItem { IconGlyph = "\uE7F6", Text = "音效 · " + FormatAudioMode(AudioMode), IsEnabled = audOk, OnClick = delegate { CycleAudioModeAsync(); } },
+                new FluentMenuItem { IconGlyph = "\uE92E", Text = kbdText, OnClick = delegate { CycleKeyboardBacklightLevelAsync(); } }
             };
-            if (hzText != null)
-                items.Add(new FluentMenuItem { IconGlyph = "\uE7F4", Text = hzText, OnClick = delegate { ToggleRefreshRateAsync(); } });
+            if (canHz)
+                items.Add(new FluentMenuItem { IconGlyph = "\uE7F4", Text = string.Format("刷新率 · {0} Hz", LastDisplay.CurrentHz), OnClick = delegate { ToggleRefreshRateAsync(); } });
             items.Add(FluentMenuItem.Separator());
             items.Add(new FluentMenuItem { IconGlyph = "\uE713", Text = "打开面板", OnClick = delegate { ShowFlyout(); } });
             items.Add(new FluentMenuItem { IconGlyph = "\uE7E8", Text = "退出", IsDanger = true, OnClick = delegate { ExitApplication(); } });
@@ -464,6 +547,7 @@ namespace HwCharge
                 if (resetBreaker)
                 {
                     _ecMismatchCount = 0;
+                    _ecErrorDismissed = false;
                     WmiBatteryClient.ResetAccessBackoff();
                 }
                 SyncEcAndHardwareSnapshot(resetBreaker);
@@ -475,14 +559,20 @@ namespace HwCharge
         {
             Task.Run(delegate
             {
+                DateTime now = DateTime.UtcNow;
                 lock (_sampleLock)
                 {
-                    if ((DateTime.UtcNow - _lastSampleUtc).TotalMilliseconds < 800) return;
-                    _lastSampleUtc = DateTime.UtcNow;
+                    if ((now - _lastSampleUtc).TotalMilliseconds < 800) return;
+                    _lastSampleUtc = now;
                 }
                 LastPower = WmiBatteryClient.GetBatteryPowerStatus();
                 LastTelemetry = HardwareControls.ReadTelemetry(HasLimit ? LastLimit.Upper : 0, BiosTurboActive);
-                PushTelemetrySample(LastTelemetry);
+                if (SmuTuner.IsInitialized && (now - _lastSmuRefreshUtc).TotalSeconds >= 4.0)
+                {
+                    _lastSmuRefreshUtc = now;
+                    LastSmu = SmuTuner.Read();
+                }
+                UpdateTelemetryAndRing(LastTelemetry, false);
                 NotifyUiUpdated();
             });
         }
@@ -491,6 +581,7 @@ namespace HwCharge
         {
             Task.Run(delegate
             {
+                _lastSmuRefreshUtc = DateTime.UtcNow;
                 LastSmu = SmuTuner.Read();
                 NotifyUiUpdated();
             });
@@ -519,15 +610,27 @@ namespace HwCharge
             RefreshAllAsync(true);
         }
 
+        private static TuningPreset MapPerfTierToTuningPreset(PerfTier tier)
+        {
+            if (tier == PerfTier.QuietMeeting) return TuningPreset.Quiet;
+            if (tier == PerfTier.FullBoost) return TuningPreset.Performance;
+            return TuningPreset.Balanced;
+        }
+
         public void SetPerfTierAsync(PerfTier target)
         {
             if (_rules.LowBatteryLocked && target != PerfTier.QuietMeeting)
             {
-                ShowNotice("电量低于 20%，已锁定省电模式", false);
+                ShowNoticeInternal("电量低于 20%，已锁定省电模式", false, true);
                 return;
             }
             PerfTier prev = CurrentPerfTier;
             CurrentPerfTier = target;
+            if (CurrentTuningPreset != TuningPreset.Custom)
+            {
+                CurrentTuningPreset = MapPerfTierToTuningPreset(target);
+                SettingsStore.SetTuningPreset((int)CurrentTuningPreset);
+            }
             NotifyUiUpdated();
 
             Task.Run(delegate
@@ -539,22 +642,46 @@ namespace HwCharge
                     BiosTurboActive = HardwareControls.GetBiosTurboMode();
                     if (ok) _savedAcPerfTier = target;
                 }
+
+                // 若处于非自定义模式且 SMU 可用，同步写入对应预设功耗墙并刷新 SMU 读数
+                if (SmuTuner.IsInitialized)
+                {
+                    if (CurrentTuningPreset != TuningPreset.Custom)
+                    {
+                        int st, fa, sl, tc, fm;
+                        SmuTuner.GetPresetParams(CurrentTuningPreset, out st, out fa, out sl, out tc, out fm);
+                        bool smuOk;
+                        SmuTuner.ApplyWithStatus(st, fa, sl, tc, out smuOk);
+                    }
+                    _lastSmuRefreshUtc = DateTime.UtcNow;
+                    LastSmu = SmuTuner.Read();
+                }
+
                 CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(onAc);
+                CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(onAc);
                 if (!ok)
                 {
                     if (CurrentPerfTier != target) CurrentPerfTier = prev;
-                    ShowNotice("性能档位写入未生效，需要管理员权限", true);
+                    ShowNoticeInternal("性能档位写入未生效，需要管理员权限", true, true);
                 }
                 LastTelemetry = HardwareControls.ReadTelemetry(HasLimit ? LastLimit.Upper : 0, BiosTurboActive);
-                PushTelemetrySample(LastTelemetry);
+                UpdateTelemetryAndRing(LastTelemetry, false);
                 NotifyUiUpdated();
             });
         }
 
         public void ApplyTuningPresetAsync(TuningPreset preset)
         {
+            if (_rules.LowBatteryLocked)
+            {
+                ShowNoticeInternal("电量低于 20%，已锁定省电模式", false, true);
+                return;
+            }
             CurrentTuningPreset = preset;
             SettingsStore.SetTuningPreset((int)preset);
+            if (preset == TuningPreset.Quiet) CurrentPerfTier = PerfTier.QuietMeeting;
+            else if (preset == TuningPreset.Balanced) CurrentPerfTier = PerfTier.BalancedOffice;
+            else if (preset == TuningPreset.Performance) CurrentPerfTier = PerfTier.FullBoost;
             NotifyUiUpdated();
 
             Task.Run(delegate
@@ -563,17 +690,38 @@ namespace HwCharge
                 SmuTuner.GetPresetParams(preset, out st, out fa, out sl, out tc, out fm);
                 bool onAc = WmiBatteryClient.GetBatteryPowerStatus().OnAc;
 
-                bool freqOk = HardwareControls.SetMaxProcessorFreqMhz(onAc, fm);
+                bool powerOk;
+                if (preset == TuningPreset.Quiet)
+                {
+                    powerOk = HardwareControls.ApplyPowerPolicyRaw(onAc, 0u, (uint)fm, 0u, onAc ? (bool?)false : null);
+                }
+                else if (preset == TuningPreset.Balanced)
+                {
+                    powerOk = HardwareControls.ApplyPowerPolicyRaw(onAc, 4u, onAc ? 0u : 3500u, 1u, onAc ? (bool?)false : null);
+                }
+                else if (preset == TuningPreset.Performance)
+                {
+                    powerOk = HardwareControls.ApplyPowerPolicyRaw(onAc, 2u, 0u, 1u, onAc ? (bool?)true : null);
+                }
+                else
+                {
+                    powerOk = HardwareControls.SetMaxProcessorFreqMhz(onAc, fm);
+                }
+
+                if (onAc) BiosTurboActive = HardwareControls.GetBiosTurboMode();
+                CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(onAc);
                 CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(onAc);
+                if (onAc && powerOk) _savedAcPerfTier = CurrentPerfTier;
 
                 bool smuOk;
                 SmuTuner.ApplyWithStatus(st, fa, sl, tc, out smuOk);
+                _lastSmuRefreshUtc = DateTime.UtcNow;
                 LastSmu = SmuTuner.Read();
 
-                if (smuOk)
+                if (smuOk && powerOk)
                     ShowNotice("已应用调优预设：" + SmuTuner.FormatPresetName(preset), false);
-                else if (freqOk)
-                    ShowNotice("已应用频率上限，功耗墙需要管理员权限", false);
+                else if (powerOk)
+                    ShowNotice("已应用频率策略，功耗墙需要管理员权限", false);
                 else
                     ShowNotice("调优写入失败", true);
 
@@ -583,6 +731,11 @@ namespace HwCharge
 
         public void ApplyCustomTuningAsync(int stapmW, int fastW, int slowW, int tctlC, int maxFreqMhz)
         {
+            if (_rules.LowBatteryLocked)
+            {
+                ShowNoticeInternal("电量低于 20%，已锁定省电模式", false, true);
+                return;
+            }
             SettingsStore.SetTuneStapmW(stapmW);
             SettingsStore.SetTuneFastW(fastW);
             SettingsStore.SetTuneSlowW(slowW);
@@ -593,19 +746,37 @@ namespace HwCharge
 
         public void ResetTuningFactoryAsync()
         {
+            if (_rules.LowBatteryLocked)
+            {
+                ShowNoticeInternal("电量低于 20%，已锁定省电模式", false, true);
+                return;
+            }
             CurrentTuningPreset = TuningPreset.Balanced;
+            CurrentPerfTier = PerfTier.BalancedOffice;
             SettingsStore.SetTuningPreset((int)TuningPreset.Balanced);
             SettingsStore.SetTuneMaxFreqMhz(0);
+            NotifyUiUpdated();
 
             Task.Run(delegate
             {
                 bool onAc = WmiBatteryClient.GetBatteryPowerStatus().OnAc;
-                HardwareControls.SetMaxProcessorFreqMhz(onAc, 0);
-                CurrentMaxFreqMhz = 0;
-                bool ok;
-                SmuTuner.ApplyWithStatus(35, 54, 45, 100, out ok);
+                bool powerOk = HardwareControls.ApplyPowerPolicyRaw(onAc, 4u, 0u, 1u, onAc ? (bool?)false : null);
+                if (onAc) BiosTurboActive = HardwareControls.GetBiosTurboMode();
+                CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(onAc);
+                CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(onAc);
+
+                bool smuOk;
+                SmuTuner.ApplyWithStatus(35, 54, 45, 100, out smuOk);
+                _lastSmuRefreshUtc = DateTime.UtcNow;
                 LastSmu = SmuTuner.Read();
-                ShowNotice("已恢复出厂功耗墙与频率策略", false);
+
+                if (smuOk && powerOk)
+                    ShowNotice("已恢复出厂策略", false);
+                else if (powerOk)
+                    ShowNotice("已恢复电源策略，功耗墙需要管理员权限", false);
+                else
+                    ShowNotice("恢复出厂策略失败", true);
+
                 NotifyUiUpdated();
             });
         }
@@ -639,21 +810,38 @@ namespace HwCharge
 
         public void SetBrightnessAsync(int pct)
         {
-            CurrentBrightness = Math.Max(10, Math.Min(100, pct));
+            int prev = CurrentBrightness;
+            int target = Math.Max(0, Math.Min(100, pct));
+            CurrentBrightness = target;
             Task.Run(delegate
             {
-                if (WmiBatteryClient.SetBrightness(CurrentBrightness))
+                if (WmiBatteryClient.SetBrightness(target))
                 {
-                    if (WmiBatteryClient.GetBatteryPowerStatus().OnAc && CurrentBrightness >= 40)
-                        SettingsStore.SetSavedAcBrightness(CurrentBrightness);
+                    if (WmiBatteryClient.GetBatteryPowerStatus().OnAc && target >= 40)
+                        SettingsStore.SetSavedAcBrightness(target);
+                }
+                else
+                {
+                    CurrentBrightness = prev;
+                    ShowNoticeInternal("调节内屏亮度失败", true, true);
+                    NotifyUiUpdated();
                 }
             });
         }
 
         public void ToggleFnLockAsync()
         {
-            bool prev = FnLockOn;
-            bool target = !FnLockOn;
+            if (!FnLockOn.HasValue)
+            {
+                ShowNoticeInternal("Fn 键锁需要管理员权限", true, true);
+                return;
+            }
+            SetFnLockAsync(!FnLockOn.Value);
+        }
+
+        public void SetFnLockAsync(bool target)
+        {
+            bool? prev = FnLockOn;
             FnLockOn = target;
             NotifyUiUpdated();
             Task.Run(delegate
@@ -661,8 +849,8 @@ namespace HwCharge
                 if (!HardwareControls.SetFnLock(target))
                 {
                     bool? real = HardwareControls.GetFnLock();
-                    FnLockOn = real.HasValue ? real.Value : prev;
-                    ShowNotice("切换 Fn 键锁失败，需要管理员权限", true);
+                    FnLockOn = real.HasValue ? real : prev;
+                    ShowNoticeInternal("切换 Fn 键锁失败，需要管理员权限", true, true);
                 }
                 NotifyUiUpdated();
             });
@@ -670,8 +858,12 @@ namespace HwCharge
 
         public void ToggleMicMuteAsync()
         {
+            SetMicMuteAsync(!MicMuted);
+        }
+
+        public void SetMicMuteAsync(bool target)
+        {
             bool prev = MicMuted;
-            bool target = !MicMuted;
             MicMuted = target;
             NotifyUiUpdated();
             Task.Run(delegate
@@ -679,7 +871,7 @@ namespace HwCharge
                 bool ok = HardwareControls.SetAllMicsMuted(target);
                 bool? real = HardwareControls.GetAllMicsMuted();
                 MicMuted = real.HasValue ? real.Value : (ok ? target : prev);
-                if (!ok) ShowNotice("麦克风静音操作失败", true);
+                if (!ok) ShowNoticeInternal("麦克风静音操作失败", true, true);
                 NotifyUiUpdated();
             });
         }
@@ -730,7 +922,6 @@ namespace HwCharge
         {
             int prev = KbdBacklightLevel;
             int clamped = Math.Max(0, Math.Min(2, level));
-            if (KbdBacklightLevel == clamped) return;
             KbdBacklightLevel = clamped;
             NotifyUiUpdated();
             Task.Run(delegate
@@ -738,7 +929,7 @@ namespace HwCharge
                 if (!HardwareControls.SetKeyboardBacklightLevel(clamped))
                 {
                     KbdBacklightLevel = prev;
-                    ShowNotice("设置键盘背光失败，需要管理员权限", true);
+                    ShowNoticeInternal("设置键盘背光失败，需要管理员权限", true, true);
                     NotifyUiUpdated();
                 }
             });
@@ -746,7 +937,8 @@ namespace HwCharge
 
         public void CycleKeyboardBacklightLevelAsync()
         {
-            SetKeyboardBacklightLevelAsync((KbdBacklightLevel + 1) % 3);
+            int next = (KbdBacklightLevel < 0) ? 1 : ((KbdBacklightLevel + 1) % 3);
+            SetKeyboardBacklightLevelAsync(next);
         }
 
         public void CycleKeyboardTimeoutAsync()
@@ -774,25 +966,49 @@ namespace HwCharge
             Task.Run(delegate { HardwareControls.EnsureMeetingEnergySaverPolicy(enabled); });
         }
 
+        private static string FmtTemp(int c) { return (c > 0) ? (c + " ℃") : "--"; }
+        private static string FmtFan(int rpm) { return (rpm < 0) ? "--" : (rpm == 0 ? "停转" : (rpm + " RPM")); }
+
         public string BuildAllReadingsText()
         {
             HardwareTelemetry t = LastTelemetry;
             StringBuilder sb = new StringBuilder();
             sb.AppendLine("MagicHub 硬件读数快照  " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             sb.AppendLine("----------------------------------------");
-            sb.AppendFormat("处理器: 负载 {0}% | 主频 {1:F2} GHz | 封装功耗 {2:F1} W | 温度 {3} ℃\r\n", t.CpuLoadPct, t.CpuFreqGhz, t.CpuPackageWatts, t.CpuTempC);
+            sb.AppendFormat("处理器: 负载 {0}% | 主频 {1} | 封装功耗 {2} | 温度 {3}\r\n",
+                t.CpuLoadPct,
+                t.CpuFreqGhz > 0.1 ? string.Format("{0:F2} GHz", t.CpuFreqGhz) : "--",
+                t.CpuPackageWatts > 0.05 ? string.Format("{0:F1} W", t.CpuPackageWatts) : "--",
+                FmtTemp(t.CpuTempC));
             if (LastSmu != null && LastSmu.Ok)
                 sb.AppendFormat("SMU 限制: 持续 {0:F0} W | 瞬时 {1:F0} W | 慢速 {2:F0} W | 温度墙 {3:F0} ℃\r\n", LastSmu.StapmLimit, LastSmu.FastLimit, LastSmu.SlowLimit, LastSmu.TctlTemp);
-            sb.AppendFormat("核显: 图形 {0}% | 专用显存 {1} MB | 共享内存 {2} MB\r\n", t.GpuLoadPct, t.GpuDedMemMb, t.GpuSharedMemMb);
+            sb.AppendFormat("核显: 图形 {0}% | 专用显存 {1} | 共享内存 {2}\r\n",
+                t.GpuLoadPct,
+                t.GpuDedMemMb > 0 ? (t.GpuDedMemMb + " MB") : "--",
+                t.GpuSharedMemMb > 0 ? (t.GpuSharedMemMb + " MB") : "--");
             sb.AppendFormat("内存: {0:F1} / {1:F1} GB ({2}%)\r\n", t.RamUsedGb, t.RamTotalGb, t.RamLoadPct);
-            sb.AppendFormat("风扇: 左 {0} 转 | 右 {1} 转\r\n", t.Fan0Rpm, t.Fan1Rpm);
-            sb.AppendFormat("温区(℃): 处理器 {0} | 核显 {1} | 主板 {2} | 供电 {3} | 内存 {4} | 充电 {5} | 掌托 {6} | 电芯 {7}\r\n",
-                t.CpuTempC, t.GpuTempC, t.BoardTempC, t.SocTempC, t.MemTempC, t.ChargerTempC, t.PalmTempC, t.BatteryTempC);
-            sb.AppendFormat("供电: {0} | PD {1:F0}V/{2:F2}A ({3}W) | 电池 {4}% | 净功率 {5:F1}W | {6:F2}V {7}mA\r\n",
-                t.OnAc ? "插电" : "离电", t.PdVolts, t.PdCurrentAmps, t.PdContractWatts, LastPower.Percent, t.PowerWatts, t.BatteryVolts, t.BatteryCurrentMa);
-            sb.AppendFormat("电池档案: 健康度 {0:F1}% | 满充 {1} mWh | 设计 {2} mWh | 循环 {3} 次\r\n", t.HealthPercent, t.FullCapMwh, t.DesignCapMwh, t.CycleCount);
+            sb.AppendFormat("风扇: 左 {0} | 右 {1}\r\n", FmtFan(t.Fan0Rpm), FmtFan(t.Fan1Rpm));
+            sb.AppendFormat("温区: 处理器 {0} | 核显 {1} | 主板 {2} | 供电 {3} | 内存 {4} | 充电 {5} | 掌托 {6} | 电芯 {7}\r\n",
+                FmtTemp(t.CpuTempC), FmtTemp(t.GpuTempC), FmtTemp(t.BoardTempC), FmtTemp(t.SocTempC),
+                FmtTemp(t.MemTempC), FmtTemp(t.ChargerTempC), FmtTemp(t.PalmTempC), FmtTemp(t.BatteryTempC));
+            string pdPart = (t.OnAc && t.PdContractWatts > 0)
+                ? string.Format(" | PD {0:F0} V / {1:F2} A ({2} W)", t.PdVolts, t.PdCurrentAmps, t.PdContractWatts)
+                : "";
+            string pctStr = LastPower.Percent >= 0 ? (LastPower.Percent + "%") : "--";
+            string voltStr = t.BatteryVoltsOk ? string.Format("{0:F2} V", t.BatteryVolts) : "--";
+            string ampStr = t.BatteryCurrentOk ? string.Format("{0:+0;-0;0} mA", t.BatteryCurrentMa) : "--";
+            sb.AppendFormat("供电: {0}{1} | 电池 {2} | 净功率 {3:F1} W | {4} {5}\r\n",
+                t.OnAc ? "插电" : "离电", pdPart, pctStr, t.PowerWatts, voltStr, ampStr);
+            sb.AppendFormat("电池档案: 健康度 {0} | 满充 {1} | 设计 {2} | 循环 {3}\r\n",
+                t.HealthPercent > 1.0 ? string.Format("{0:F1}%", t.HealthPercent) : "--",
+                t.FullCapMwh > 0 ? (t.FullCapMwh + " mWh") : "--",
+                t.DesignCapMwh > 0 ? (t.DesignCapMwh + " mWh") : "--",
+                t.CycleCount > 0 ? (t.CycleCount + " 次") : "--");
             sb.AppendFormat("存储: C 盘可用 {0:F1}/{1:F1} GB | 读 {2:F1} MB/s | 写 {3:F1} MB/s\r\n", t.DiskCFreeGb, t.DiskCTotalGb, t.DiskReadMBs, t.DiskWriteMBs);
-            sb.AppendFormat("网络: {0} {1} Mbps | 下行 {2:F0} KB/s | 上行 {3:F0} KB/s\r\n", t.NetKind, t.NetLinkMbps, t.NetDownKBs, t.NetUpKBs);
+            sb.AppendFormat("网络: {0} {1} | 下行 {2:F0} KB/s | 上行 {3:F0} KB/s\r\n",
+                string.IsNullOrEmpty(t.NetKind) ? "离线" : t.NetKind,
+                t.NetConnected && t.NetLinkMbps > 0 ? (t.NetLinkMbps + " Mbps") : "--",
+                t.NetDownKBs, t.NetUpKBs);
             return sb.ToString();
         }
 
@@ -897,6 +1113,8 @@ namespace HwCharge
                             {
                                 bool ok = HardwareControls.ApplyPerfTier(PerfTier.QuietMeeting, false);
                                 CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(false);
+                                CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(false);
+                                if (SmuTuner.IsInitialized) { _lastSmuRefreshUtc = DateTime.UtcNow; LastSmu = SmuTuner.Read(); }
                                 if (ok) ShowNotice("已拔电，自动切至省电模式", false);
                                 NotifyUiUpdated();
                             });
@@ -908,6 +1126,8 @@ namespace HwCharge
                             {
                                 bool ok = HardwareControls.ApplyPerfTier(restoreTier, true);
                                 CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(true);
+                                CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(true);
+                                if (SmuTuner.IsInitialized) { _lastSmuRefreshUtc = DateTime.UtcNow; LastSmu = SmuTuner.Read(); }
                                 string tName = (restoreTier == PerfTier.QuietMeeting) ? "省电" : (restoreTier == PerfTier.FullBoost ? "高能" : "平衡");
                                 if (ok) ShowNotice("已插电，恢复" + tName + "模式", false);
                                 NotifyUiUpdated();
@@ -1000,21 +1220,25 @@ namespace HwCharge
             CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(LastPower.OnAc);
 
             int br = WmiBatteryClient.GetBrightness();
-            if (br >= 0) CurrentBrightness = br;
+            CurrentBrightness = br;
 
-            bool? fn = HardwareControls.GetFnLock();
-            if (fn.HasValue) FnLockOn = fn.Value;
+            FnLockOn = HardwareControls.GetFnLock();
 
             bool? mic = HardwareControls.GetAllMicsMuted();
             if (mic.HasValue) MicMuted = mic.Value;
 
-            int sec = HardwareControls.GetKeyboardTimeoutSeconds();
-            if (sec >= 0) KbdTimeoutSec = sec;
+            KbdTimeoutSec = HardwareControls.GetKeyboardTimeoutSeconds();
 
             AudioMode = NahimicController.ReadCurrentMode();
 
+            if (SmuTuner.IsInitialized)
+            {
+                _lastSmuRefreshUtc = DateTime.UtcNow;
+                LastSmu = SmuTuner.Read();
+            }
+
             LastTelemetry = HardwareControls.ReadTelemetry(HasLimit ? LastLimit.Upper : 0, BiosTurboActive);
-            PushTelemetrySample(LastTelemetry);
+            UpdateTelemetryAndRing(LastTelemetry, false);
         }
 
         private void SyncEcOnly(bool forceCheck)
@@ -1028,7 +1252,8 @@ namespace HwCharge
             {
                 if (LastPower.Percent >= 98) SettingsStore.SetFullReachedHigh(true);
                 DateTime? until = SettingsStore.GetFullUntilUtc();
-                if (LastPower.Percent >= 99 || !until.HasValue || nowUtc >= until.Value)
+                // 仅在已停充且 >=99%、或拔电、或超时时才退回原充电模式（避免 99% 刚点击即弹回）
+                if ((!LastPower.IsCharging && LastPower.Percent >= 99) || !LastPower.OnAc || !until.HasValue || nowUtc >= until.Value)
                 {
                     mode = SettingsStore.GetPrevChargeMode();
                     SettingsStore.SetMode(mode);
@@ -1100,6 +1325,8 @@ namespace HwCharge
                 ChargeSyncMismatch = !satisfied;
                 ChargePending = false;
                 EcErrorText = null;
+                _lastEcErrorRaw = null;
+                _ecErrorDismissed = false;
                 SettingsStore.SaveLastLimit(cur.Lower, cur.Upper);
             }
             catch (Exception ex)
@@ -1107,7 +1334,13 @@ namespace HwCharge
                 HasLimit = false;
                 ChargeSyncMismatch = false;
                 ChargePending = false;
-                EcErrorText = WmiBatteryClient.FormatFriendlyError(ex);
+                string err = WmiBatteryClient.FormatFriendlyError(ex);
+                if (!string.Equals(err, _lastEcErrorRaw, StringComparison.Ordinal))
+                {
+                    _lastEcErrorRaw = err;
+                    _ecErrorDismissed = false;
+                }
+                EcErrorText = err;
             }
         }
 

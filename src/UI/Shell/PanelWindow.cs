@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Markup;
@@ -40,7 +41,7 @@ namespace HwCharge
 
     /// <summary>
     /// MagicHub v2 主壳窗口：固定 360×560 dip，所有页面同高零跳动，
-    /// Win11 Fluent 2 Mica Alt 背景、8px 同心外圆角、浮动不透明通知层与页面路由。
+    /// Win11 Fluent 2 Mica Alt 背景、8px 同心外圆角、置顶图钉、异构多屏物理像素定位与页面路由。
     /// </summary>
     internal sealed class PanelWindow : Window
     {
@@ -53,6 +54,9 @@ namespace HwCharge
         [DllImport("shcore.dll")]
         private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
         [StructLayout(LayoutKind.Sequential)]
         private struct POINT { public int X; public int Y; }
 
@@ -62,6 +66,8 @@ namespace HwCharge
         private const int DWMWCP_ROUND = 2;
         private const int DWMSBT_TRANSIENTWINDOW = 3;
         private const int DWMSBT_TABBEDWINDOW = 4;
+        private const uint SWP_NOZORDER = 0x0004;
+        private const uint SWP_NOACTIVATE = 0x0010;
 
         private readonly TrayHost _host;
         private readonly DispatcherTimer _liveTimer;
@@ -71,10 +77,13 @@ namespace HwCharge
         private bool _isDarkTheme = true;
         private PanelPage _currentPage = PanelPage.Home;
         private bool _toastVisible;
+        private bool _isPinned;
+        private DateTime _lastHiddenUtc = DateTime.MinValue;
 
         public DateTime LastDeactivateUtc { get; private set; }
         public PanelPage CurrentPage { get { return _currentPage; } }
         public bool IsDarkTheme { get { return _isDarkTheme; } }
+        public bool IsPinned { get { return _isPinned; } }
 
         private Grid _pageHost;
         private Border _turboTopGlow;
@@ -82,6 +91,8 @@ namespace HwCharge
         private TranslateTransform _toastTx;
         private TextBlock _icoToast;
         private TextBlock _txtToast;
+        private Button _btnPin;
+        private TextBlock _icoPin;
 
         private HomePageController _homePage;
         private TuningPageController _tuningPage;
@@ -96,6 +107,23 @@ namespace HwCharge
             {
                 try { return SystemParameters.ClientAreaAnimation; }
                 catch { return true; }
+            }
+        }
+
+        public static void MoveSegmentedPill(Grid track, TranslateTransform tx, int count, int idx, bool animate, double fallbackW)
+        {
+            if (track == null || tx == null || count <= 0) return;
+            double w = track.ActualWidth > 40 ? track.ActualWidth : fallbackW;
+            double targetX = (w / count) * idx;
+            if (animate)
+            {
+                CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                tx.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(170)) { EasingFunction = ease });
+            }
+            else
+            {
+                tx.BeginAnimation(TranslateTransform.XProperty, null);
+                tx.X = targetX;
             }
         }
 
@@ -136,7 +164,6 @@ namespace HwCharge
                     Application.Current.Resources.MergedDictionaries.Add(tokens);
             }
             Resources.MergedDictionaries.Add(tokens);
-            ApplyThemeResources(SettingsStore.IsTaskbarDark());
 
             Grid shell = XamlLoader.LoadResource<Grid>("PanelWindow.xaml");
             Content = shell;
@@ -147,8 +174,13 @@ namespace HwCharge
             _toastTx      = (TranslateTransform)shell.FindName("ToastTx");
             _icoToast     = (TextBlock)shell.FindName("IcoToast");
             _txtToast     = (TextBlock)shell.FindName("TxtToast");
-            Button btnToastClose = (Button)shell.FindName("BtnToastClose");
-            btnToastClose.Click += delegate { _host.DismissNotice(); };
+            _btnPin       = (Button)shell.FindName("BtnPin");
+            _icoPin       = (TextBlock)shell.FindName("IcoPin");
+
+            ((Button)shell.FindName("BtnToastClose")).Click += delegate { _host.DismissNotice(); };
+            _btnPin.Click += delegate { TogglePin(); };
+
+            ApplyThemeResources(SettingsStore.IsTaskbarDark());
 
             _homePage         = new HomePageController(_host, this);
             _tuningPage       = new TuningPageController(_host, this);
@@ -164,12 +196,15 @@ namespace HwCharge
             _pageHost.Children.Add(_displayAudioPage.Root);
             _pageHost.Children.Add(_settingsPage.Root);
 
+            _homePage.RefreshThemeBrushes();
             SetPageVisibility(PanelPage.Home);
+            UpdatePinVisual();
 
             SourceInitialized += OnSourceInitialized;
             Deactivated += OnWindowDeactivated;
             KeyDown += OnWindowKeyDown;
             Closing += OnWindowClosing;
+            PreviewMouseLeftButtonDown += OnShellMouseLeftButtonDown;
 
             _host.StateUpdated += OnHostStateUpdated;
 
@@ -182,6 +217,48 @@ namespace HwCharge
                 if (!string.IsNullOrEmpty(_host.LastNotice) && DateTime.UtcNow >= _host.LastNoticeExpireUtc)
                     _host.DismissNotice();
             };
+        }
+
+        private void OnShellMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (e.ButtonState != MouseButtonState.Pressed) return;
+            Point pt = e.GetPosition(this);
+            if (pt.Y > 38) return; // 仅标题区支持拖拽
+
+            DependencyObject dep = e.OriginalSource as DependencyObject;
+            while (dep != null)
+            {
+                if (dep is ButtonBase || dep is Slider || dep is Thumb) return;
+                dep = VisualTreeHelper.GetParent(dep);
+            }
+            try { DragMove(); } catch { }
+        }
+
+        public void TogglePin()
+        {
+            _isPinned = !_isPinned;
+            UpdatePinVisual();
+        }
+
+        private void UpdatePinVisual()
+        {
+            if (_btnPin == null || _icoPin == null) return;
+            if (_isPinned)
+            {
+                _btnPin.Background  = (Brush)Resources["TileActiveBg"];
+                _btnPin.BorderBrush = (Brush)Resources["TileActiveRim"];
+                _icoPin.Foreground  = (Brush)Resources["AccentBrush"];
+                _icoPin.Text        = "\uE840";
+                _btnPin.ToolTip     = "取消固定";
+            }
+            else
+            {
+                _btnPin.Background  = Brushes.Transparent;
+                _btnPin.BorderBrush = Brushes.Transparent;
+                _icoPin.Foreground  = (Brush)Resources["TextSecondary"];
+                _icoPin.Text        = "\uE718";
+                _btnPin.ToolTip     = "固定窗口";
+            }
         }
 
         private void OnSourceInitialized(object sender, EventArgs e)
@@ -227,10 +304,10 @@ namespace HwCharge
             Color accent = Color.FromRgb(ar, ag, ab);
 
             // 语义色严格遵循 v2 规范
-            Color ecoCol   = Color.FromRgb(0x2B, 0xB5, 0xA0); // 省电青
-            Color turboCol = dark ? Color.FromRgb(0xF4, 0x3F, 0x5E) : Color.FromRgb(0xDC, 0x26, 0x26); // 高能红
-            Color chgCol   = Color.FromRgb(0x2E, 0xB8, 0x72); // 充电绿
-            Color warnCol  = Color.FromRgb(0xF5, 0xA5, 0x24); // 警告琥珀
+            Color ecoCol   = dark ? Color.FromRgb(0x2B, 0xB5, 0xA0) : Color.FromRgb(0x0D, 0x94, 0x88);
+            Color turboCol = dark ? Color.FromRgb(0xF4, 0x3F, 0x5E) : Color.FromRgb(0xDC, 0x26, 0x26);
+            Color chgCol   = dark ? Color.FromRgb(0x2E, 0xB8, 0x72) : Color.FromRgb(0x16, 0xA3, 0x4A);
+            Color warnCol  = dark ? Color.FromRgb(0xF5, 0xA5, 0x24) : Color.FromRgb(0xD9, 0x77, 0x06);
             Color errCol   = turboCol;
 
             Resources["AccentColor"]    = accent;
@@ -257,6 +334,8 @@ namespace HwCharge
                 Resources["SubSurfaceBg"]  = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255));
                 Resources["SubtleRim"]     = new SolidColorBrush(Color.FromArgb(18, 255, 255, 255));
                 Resources["TrackBg"]       = new SolidColorBrush(Color.FromArgb(32, 0, 0, 0));
+                Resources["SegPillBg"]     = new SolidColorBrush(Color.FromArgb(50, 255, 255, 255));
+                Resources["SegPillRim"]    = new SolidColorBrush(Color.FromArgb(68, 255, 255, 255));
                 Resources["HoverTint"]     = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255));
                 Resources["HoverRim"]      = new SolidColorBrush(Color.FromArgb(62, 255, 255, 255));
                 Resources["DividerBrush"]  = new SolidColorBrush(Color.FromArgb(22, 255, 255, 255));
@@ -266,7 +345,6 @@ namespace HwCharge
                 Resources["SwitchOffBg"]   = new SolidColorBrush(Color.FromArgb(28, 255, 255, 255));
                 Resources["SwitchOffRim"]  = new SolidColorBrush(Color.FromArgb(80, 255, 255, 255));
                 Resources["ThumbOuterBg"]  = new SolidColorBrush(Color.FromRgb(0x2F, 0x33, 0x3B));
-                // 严格不透明浮动通知（alpha = 255，绝不透出底部文字）
                 Resources["ToastInfoBg"]   = new SolidColorBrush(Color.FromRgb(0x23, 0x28, 0x33));
                 Resources["ToastInfoRim"]  = new SolidColorBrush(Color.FromRgb(0x3D, 0x46, 0x59));
                 Resources["ToastErrBg"]    = new SolidColorBrush(Color.FromRgb(0x33, 0x1B, 0x20));
@@ -274,8 +352,8 @@ namespace HwCharge
                 Resources["TurboCardRim"]  = new SolidColorBrush(Color.FromArgb(140, 0xF4, 0x3F, 0x5E));
                 Resources["TileActiveBg"]  = new SolidColorBrush(Color.FromArgb(46, ar, ag, ab));
                 Resources["TileActiveRim"] = new SolidColorBrush(Color.FromArgb(140, ar, ag, ab));
-                Resources["TileDangerBg"]  = new SolidColorBrush(Color.FromArgb(48, 0xF4, 0x3F, 0x5E));
-                Resources["TileDangerRim"] = new SolidColorBrush(Color.FromArgb(150, 0xF4, 0x3F, 0x5E));
+                Resources["TileWarnBg"]    = new SolidColorBrush(Color.FromArgb(44, 0xF5, 0xA5, 0x24));
+                Resources["TileWarnRim"]   = new SolidColorBrush(Color.FromArgb(145, 0xF5, 0xA5, 0x24));
             }
             else
             {
@@ -286,13 +364,15 @@ namespace HwCharge
                 Resources["CardRim"]       = new SolidColorBrush(Color.FromArgb(24, 0, 0, 0));
                 Resources["SubSurfaceBg"]  = new SolidColorBrush(Color.FromArgb(14, 0, 0, 0));
                 Resources["SubtleRim"]     = new SolidColorBrush(Color.FromArgb(18, 0, 0, 0));
-                Resources["TrackBg"]       = new SolidColorBrush(Color.FromArgb(16, 0, 0, 0));
+                Resources["TrackBg"]       = new SolidColorBrush(Color.FromArgb(18, 0, 0, 0));
+                Resources["SegPillBg"]     = new SolidColorBrush(Colors.White);
+                Resources["SegPillRim"]    = new SolidColorBrush(Color.FromArgb(32, 0, 0, 0));
                 Resources["HoverTint"]     = new SolidColorBrush(Color.FromArgb(14, 0, 0, 0));
                 Resources["HoverRim"]      = new SolidColorBrush(Color.FromArgb(48, 0, 0, 0));
                 Resources["DividerBrush"]  = new SolidColorBrush(Color.FromArgb(18, 0, 0, 0));
                 Resources["TextPrimary"]   = new SolidColorBrush(Color.FromRgb(0x18, 0x1A, 0x1F));
                 Resources["TextSecondary"] = new SolidColorBrush(Color.FromRgb(0x52, 0x5A, 0x67));
-                Resources["TextMuted"]     = new SolidColorBrush(Color.FromRgb(0x74, 0x7D, 0x8B));
+                Resources["TextMuted"]     = new SolidColorBrush(Color.FromRgb(0x6B, 0x74, 0x82));
                 Resources["SwitchOffBg"]   = new SolidColorBrush(Color.FromArgb(24, 0, 0, 0));
                 Resources["SwitchOffRim"]  = new SolidColorBrush(Color.FromArgb(72, 0, 0, 0));
                 Resources["ThumbOuterBg"]  = new SolidColorBrush(Colors.White);
@@ -303,9 +383,19 @@ namespace HwCharge
                 Resources["TurboCardRim"]  = new SolidColorBrush(Color.FromArgb(150, 0xDC, 0x26, 0x26));
                 Resources["TileActiveBg"]  = new SolidColorBrush(Color.FromArgb(32, ar, ag, ab));
                 Resources["TileActiveRim"] = new SolidColorBrush(Color.FromArgb(130, ar, ag, ab));
-                Resources["TileDangerBg"]  = new SolidColorBrush(Color.FromArgb(30, 0xDC, 0x26, 0x26));
-                Resources["TileDangerRim"] = new SolidColorBrush(Color.FromArgb(140, 0xDC, 0x26, 0x26));
+                Resources["TileWarnBg"]    = new SolidColorBrush(Color.FromArgb(32, 0xD9, 0x77, 0x06));
+                Resources["TileWarnRim"]   = new SolidColorBrush(Color.FromArgb(145, 0xD9, 0x77, 0x06));
             }
+
+            if (_turboTopGlow != null)
+            {
+                LinearGradientBrush glow = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+                glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x28, turboCol.R, turboCol.G, turboCol.B), 0.0));
+                glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, turboCol.R, turboCol.G, turboCol.B), 1.0));
+                _turboTopGlow.Background = glow;
+            }
+            if (_homePage != null) _homePage.RefreshThemeBrushes();
+            UpdatePinVisual();
         }
 
         private FrameworkElement GetPageElement(PanelPage page)
@@ -329,10 +419,16 @@ namespace HwCharge
             _batteryPage.Root.Visibility      = (page == PanelPage.Battery)      ? Visibility.Visible : Visibility.Collapsed;
             _displayAudioPage.Root.Visibility = (page == PanelPage.DisplayAudio) ? Visibility.Visible : Visibility.Collapsed;
             _settingsPage.Root.Visibility     = (page == PanelPage.Settings)     ? Visibility.Visible : Visibility.Collapsed;
+
+            if (_toastBar != null)
+                _toastBar.Margin = (page == PanelPage.Home) ? new Thickness(16, 0, 16, 46) : new Thickness(16, 0, 16, 12);
         }
 
         public void NavigateTo(PanelPage target)
         {
+            if (_currentPage == PanelPage.Home && target != PanelPage.Home)
+                _homePage.StopAnimations();
+
             bool deeper = (target != PanelPage.Home && _currentPage == PanelPage.Home);
             _currentPage = target;
             SetPageVisibility(target);
@@ -365,37 +461,46 @@ namespace HwCharge
 
         public void OpenAtActiveTrayScreen()
         {
-            _currentPage = PanelPage.Home;
-            SetPageVisibility(PanelPage.Home);
+            // 15 秒内重新打开保留上次页面；超时则回首页
+            if (_lastHiddenUtc == DateTime.MinValue || (DateTime.UtcNow - _lastHiddenUtc).TotalSeconds > 15.0)
+            {
+                _currentPage = PanelPage.Home;
+            }
+            SetPageVisibility(_currentPage);
+            if (_currentPage == PanelPage.Settings) _settingsPage.OnNavigatedTo();
+            else if (_currentPage == PanelPage.Tuning) _tuningPage.OnNavigatedTo();
             RenderFromHostSnapshot();
 
             System.Drawing.Point mouse = Forms.Control.MousePosition;
             Forms.Screen screen = Forms.Screen.FromPoint(mouse);
             double dpiScale = GetScreenDpiScale(mouse);
 
-            double waLeft   = screen.WorkingArea.Left / dpiScale;
-            double waTop    = screen.WorkingArea.Top / dpiScale;
-            double waRight  = screen.WorkingArea.Right / dpiScale;
-            double waBottom = screen.WorkingArea.Bottom / dpiScale;
-            double margin   = 12.0;
+            int physW = (int)Math.Round(Width * dpiScale);
+            int physH = (int)Math.Round(Height * dpiScale);
+            int margin = (int)Math.Round(12.0 * dpiScale);
+            System.Drawing.Rectangle wa = screen.WorkingArea;
 
-            if (screen.WorkingArea.Top > screen.Bounds.Top)
+            int px, py;
+            if (wa.Top > screen.Bounds.Top)
             {
-                Left = waRight - margin - Width;
-                Top  = waTop + margin;
+                px = wa.Right - margin - physW;
+                py = wa.Top + margin;
             }
-            else if (screen.WorkingArea.Left > screen.Bounds.Left)
+            else if (wa.Left > screen.Bounds.Left)
             {
-                Left = waLeft + margin;
-                Top  = Math.Max(waTop + margin, waBottom - margin - Height);
+                px = wa.Left + margin;
+                py = Math.Max(wa.Top + margin, wa.Bottom - margin - physH);
             }
             else
             {
-                Left = Math.Max(waLeft + margin, waRight - margin - Width);
-                Top  = Math.Max(waTop + margin, waBottom - margin - Height);
+                px = Math.Max(wa.Left + margin, wa.Right - margin - physW);
+                py = Math.Max(wa.Top + margin, wa.Bottom - margin - physH);
             }
 
+            IntPtr hwnd = new WindowInteropHelper(this).EnsureHandle();
+            SetWindowPos(hwnd, IntPtr.Zero, px, py, physW, physH, SWP_NOZORDER | SWP_NOACTIVATE);
             Show();
+            SetWindowPos(hwnd, IntPtr.Zero, px, py, physW, physH, SWP_NOZORDER);
             Activate();
 
             if (AnimationsAllowed)
@@ -432,6 +537,7 @@ namespace HwCharge
 
         public void HideFlyout()
         {
+            _lastHiddenUtc = DateTime.UtcNow;
             _liveTimer.Stop();
             _noticeTimer.Stop();
             _homePage.StopAnimations();
@@ -466,6 +572,7 @@ namespace HwCharge
         private void OnWindowDeactivated(object sender, EventArgs e)
         {
             LastDeactivateUtc = DateTime.UtcNow;
+            if (_isPinned) return;
             HideFlyout();
         }
 
@@ -487,7 +594,6 @@ namespace HwCharge
         {
             HubState state = _host.BuildSnapshot();
 
-            // 高能顶部微光晕
             bool isTurbo = (state.PerfTier == PerfTier.FullBoost);
             _turboTopGlow.Opacity = isTurbo ? 1.0 : 0.0;
 

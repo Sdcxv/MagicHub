@@ -30,6 +30,8 @@ namespace HwCharge
         public double PowerWatts;      // 电池净功率: >0 充电(+W), <0 放电(-W), 0 直供
         public double BatteryVolts;    // EC GCVA(0x20) 电芯实时电压 (V)
         public int BatteryCurrentMa;   // EC GCVA(0x30) 电芯实时电流 (带符号 mA)
+        public bool BatteryVoltsOk;    // 电芯电压读数有效标志
+        public bool BatteryCurrentOk;  // 电芯电流读数有效标志
         public double CpuPackageWatts; // AMD 5800H RAPL 实时封装功耗 (W)
         public double AcInputWatts;    // EC GPCI(00) 读值 (ACCH:ACCL×PD电压，高功率适配器下常为协议上限)
         public double PdVolts;         // Type-C PD 协商电压 (V, GCVA 0x00/01)
@@ -62,9 +64,6 @@ namespace HwCharge
         public int GpuDedMemMb;        // 核显专用显存 MB
         public int GpuSharedMemMb;     // 核显共享内存 MB
         public int BoardTempC;         // 0x06 TP0A 主板关键控温区
-        public int ExtraTemp07C;       // 0x07 TP02 扩展温区
-        public int ExtraTemp15C;       // 0x15 TP07 扩展温区
-        public int ExtraTemp16C;       // 0x16 TP08 扩展温区
         public double RamUsedGb;
         public double RamTotalGb;
         public int RamLoadPct;
@@ -124,12 +123,6 @@ namespace HwCharge
         [DllImport("powrprof.dll")]
         private static extern uint PowerWriteDCValueIndex(IntPtr RootPowerKey, ref Guid SchemeGuid, ref Guid SubGroupOfPowerSettingsGuid, ref Guid PowerSettingGuid, uint DcValueIndex);
 
-        [DllImport("powrprof.dll", EntryPoint = "PowerSetActiveOverlayScheme")]
-        private static extern uint PowerSetActiveOverlayScheme(ref Guid OverlaySchemeGuid);
-
-        [DllImport("powrprof.dll", EntryPoint = "PowerGetEffectiveOverlayScheme")]
-        private static extern uint PowerGetEffectiveOverlayScheme(out Guid EffectiveOverlayGuid);
-
         [DllImport("kernel32.dll")]
         private static extern IntPtr LocalFree(IntPtr hMem);
 
@@ -162,10 +155,6 @@ namespace HwCharge
         private static Guid SubEnergySaver   = new Guid("de830923-a562-41af-a086-e3a2c6bad2da");
         private static Guid GuidEsThreshold  = new Guid("e69653ca-cf7f-4f05-aa73-cb833fa90ad4");
         private static Guid GuidEsBrightness = new Guid("13d09884-f74e-474a-a852-b6bde8ad03a8");
-
-        private static Guid OverlayBetterBattery  = new Guid("961cc777-2547-4f9d-8174-7d86181b8a7a");
-        private static Guid OverlayBalanced       = Guid.Empty;
-        private static Guid OverlayMaxPerformance = new Guid("ded574b5-45a0-4f42-8737-46345c09c238");
 
         private static bool TryGetActiveScheme(out Guid scheme)
         {
@@ -246,17 +235,38 @@ namespace HwCharge
             return PerfTier.FullBoost;
         }
 
-        public static bool ApplyPerfTier(PerfTier tier, bool onAc)
+        public static bool ApplyPowerPolicyRaw(bool onAc, uint boost, uint fmaxMhz, uint cool, bool? biosTurbo)
         {
             bool biosOk = true;
-            if (onAc)
+            if (onAc && biosTurbo.HasValue)
             {
-                biosOk = SetBiosTurboMode(tier == PerfTier.FullBoost);
+                biosOk = SetBiosTurboMode(biosTurbo.Value);
             }
 
             Guid scheme;
             if (!TryGetActiveScheme(out scheme)) return false;
 
+            uint fval = (fmaxMhz == 0 || fmaxMhz >= 4450) ? 0u : Math.Max(1800u, Math.Min(4400u, fmaxMhz));
+            uint r1, r2, r3, r4;
+            if (onAc)
+            {
+                r1 = PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidBoostMode, boost);
+                r2 = PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidProcFreqMax, fval);
+                r3 = PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidSysCoolPol, cool);
+            }
+            else
+            {
+                r1 = PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidBoostMode, boost);
+                r2 = PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidProcFreqMax, fval);
+                r3 = PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidSysCoolPol, cool);
+            }
+            r4 = PowerSetActiveScheme(IntPtr.Zero, ref scheme);
+            bool needBiosOk = onAc && biosTurbo.HasValue && biosTurbo.Value;
+            return (r1 == 0 && r2 == 0 && r3 == 0 && r4 == 0) && (!needBiosOk || biosOk);
+        }
+
+        public static bool ApplyPerfTier(PerfTier tier, bool onAc)
+        {
             uint boost, fmax, cool;
             switch (tier)
             {
@@ -270,22 +280,7 @@ namespace HwCharge
                     boost = 2; fmax = 0; cool = 1;
                     break;
             }
-
-            uint r1, r2, r3, r4;
-            if (onAc)
-            {
-                r1 = PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidBoostMode, boost);
-                r2 = PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidProcFreqMax, fmax);
-                r3 = PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidSysCoolPol, cool);
-            }
-            else
-            {
-                r1 = PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidBoostMode, boost);
-                r2 = PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidProcFreqMax, fmax);
-                r3 = PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidSysCoolPol, cool);
-            }
-            r4 = PowerSetActiveScheme(IntPtr.Zero, ref scheme);
-            return (r1 == 0 && r2 == 0 && r3 == 0 && r4 == 0) && (!onAc || tier != PerfTier.FullBoost || biosOk);
+            return ApplyPowerPolicyRaw(onAc, boost, fmax, cool, onAc ? (bool?)(tier == PerfTier.FullBoost) : null);
         }
 
         public static int GetMaxProcessorFreqMhz(bool onAc)
@@ -310,28 +305,38 @@ namespace HwCharge
         private static int _cachedPdPort = -1; // 0=Port1, 1=Port2
         private static DateTime _lastAuxEcUtc = DateTime.MinValue;
         private static int _auxGpuT = -1, _auxSocT = -1, _auxBoardT = -1, _auxChgT = -1, _auxMemT = -1, _auxPalmT = -1;
-        private static int _auxT07 = -1, _auxT15 = -1, _auxT16 = -1;
         private static double _auxBatVolts = 0;
         private static int _auxBatMa = 0;
+        private static bool _auxBatVoltsOk = false;
+        private static bool _auxBatCurrentOk = false;
 
         /// <summary>
-        /// 读取 DSDT GCVA (02 09 20 / 30) 电芯实时电压 (V) 与有符号电流 (mA)。
+        /// 读取 DSDT GCVA (02 09 20 / 30) 电芯实时电压 (V) 与有符号电流 (mA)，带有效标志。
         /// </summary>
-        public static void ReadBatteryElectricalEc(out double volts, out int signedMa)
+        public static void ReadBatteryElectricalEc(out double volts, out int signedMa, out bool voltsOk, out bool currentOk)
         {
             volts = 0;
             signedMa = 0;
+            voltsOk = false;
+            currentOk = false;
             try
             {
                 int mv = ReadGcvaWord(0x20);
-                if (mv > 5000 && mv < 25000) volts = Math.Round(mv / 1000.0, 2);
+                if (mv > 5000 && mv < 25000)
+                {
+                    volts = Math.Round(mv / 1000.0, 2);
+                    voltsOk = true;
+                }
 
                 byte[] r = WmiBatteryClient.InvokeRaw(0x02, 0x09, 0x30);
                 if (r != null && r.Length >= 4 && r[0] == 0)
                 {
                     int mag = r[2] | (r[3] << 8);
                     if (mag >= 0 && mag < 20000)
+                    {
                         signedMa = (r[1] != 0) ? -mag : mag;
+                        currentOk = true;
+                    }
                 }
             }
             catch { }
@@ -615,7 +620,7 @@ namespace HwCharge
             DisplayTopologyInfo info = new DisplayTopologyInfo
             {
                 SupportedRates = new HashSet<int>(),
-                CurrentHz = 60, MinHz = 60, MaxHz = 60
+                CurrentHz = 0, MinHz = 0, MaxHz = 0
             };
 
             try
@@ -682,8 +687,16 @@ namespace HwCharge
             }
             catch { }
 
-            // 优先操作内屏；若合盖仅外接屏则展示当前主屏刷新率（自动拔电联动仅允许操作内屏）
-            info.ActiveTargetDevice = info.HasInternalPanel ? info.InternalDeviceName : null;
+            // 严格仅枚举内屏刷新率；合盖仅外接屏时绝不枚举外接屏冒充内屏
+            if (!info.HasInternalPanel || string.IsNullOrEmpty(info.InternalDeviceName))
+            {
+                info.ActiveTargetDevice = null;
+                info.CurrentHz = 0;
+                info.MinHz = 0;
+                info.MaxHz = 0;
+                return info;
+            }
+            info.ActiveTargetDevice = info.InternalDeviceName;
 
             try
             {
@@ -909,12 +922,6 @@ namespace HwCharge
             catch { return false; }
         }
 
-        public static void LaunchNahimic()
-        {
-            try { Process.Start("explorer.exe", @"shell:AppsFolder\A-Volute.Nahimic_w2gh52qy24etm!App"); }
-            catch { }
-        }
-
         // ==================== 6. 超轻量实时遥测（内核 API + BIOS 2.12 EC 传感器） ====================
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
@@ -1123,6 +1130,7 @@ namespace HwCharge
         private static bool? _rateLastOnAc = null;
         private static readonly Queue<double> _rateWindow = new Queue<double>();
         private static bool? _lastTelemetryOnAc = null;
+        private static bool? _lastTelemetryCharging = null;
         private static int _lastGoodAcpiTempC = -1;
 
         // 物理网卡流量差分状态
@@ -1442,6 +1450,7 @@ namespace HwCharge
                 try
                 {
                     if (EnsureDiskCountersLocked()) return 0;
+                    _diskTimeCounter.NextValue(); // 同步采样避免首拍多小时均值污染
                     double r = Math.Max(0, _diskReadCounter.NextValue()) / (1024.0 * 1024.0);
                     double w = Math.Max(0, _diskWriteCounter.NextValue()) / (1024.0 * 1024.0);
                     return Math.Round(r + w, 1);
@@ -1459,8 +1468,9 @@ namespace HwCharge
             t.Fan0Rpm = -1; t.Fan1Rpm = -1;
 
             // 1. 0.05ms 内核直读电池功率/容量
-            SYSTEM_BATTERY_STATE sbs;
-            if (CallNtPowerInformation(SystemBatteryStateLevel, IntPtr.Zero, 0, out sbs, (uint)Marshal.SizeOf(typeof(SYSTEM_BATTERY_STATE))) == 0)
+            SYSTEM_BATTERY_STATE sbs = new SYSTEM_BATTERY_STATE();
+            bool sbsValid = (CallNtPowerInformation(SystemBatteryStateLevel, IntPtr.Zero, 0, out sbs, (uint)Marshal.SizeOf(typeof(SYSTEM_BATTERY_STATE))) == 0);
+            if (sbsValid)
             {
                 t.OnAc           = sbs.AcOnLine;
                 t.IsCharging     = sbs.Charging;
@@ -1532,14 +1542,18 @@ namespace HwCharge
                 }
             }
 
-            // 拔插电状态变化时立即作废旧的 6s EC 电气缓存，杜绝跨状态误覆写
-            if (_lastTelemetryOnAc.HasValue && _lastTelemetryOnAc.Value != t.OnAc)
+            // 拔插电或充停状态变化时立即作废旧的 6s EC 电气缓存，杜绝跨状态误覆写
+            if ((_lastTelemetryOnAc.HasValue && _lastTelemetryOnAc.Value != t.OnAc) ||
+                (_lastTelemetryCharging.HasValue && _lastTelemetryCharging.Value != t.IsCharging))
             {
                 _auxBatVolts = 0;
                 _auxBatMa = 0;
+                _auxBatVoltsOk = false;
+                _auxBatCurrentOk = false;
                 _lastAuxEcUtc = DateTime.MinValue;
             }
             _lastTelemetryOnAc = t.OnAc;
+            _lastTelemetryCharging = t.IsCharging;
 
             // 2. 实时 RAPL CPU 封装功耗 + ACPI 热区 + BIOS 2.12 EC 全传感器（次级温区每 6s 低频刷新，兼顾全接口与极低开销）
             t.CpuPackageWatts = ReadCpuPackageWattsFast();
@@ -1558,10 +1572,7 @@ namespace HwCharge
                 _auxChgT   = GetEcTempC(0x08);
                 _auxMemT   = GetEcTempC(0x0B);
                 _auxPalmT  = GetEcTempC(0x0F);
-                _auxT07    = GetEcTempC(0x07);
-                _auxT15    = GetEcTempC(0x15);
-                _auxT16    = GetEcTempC(0x16);
-                ReadBatteryElectricalEc(out _auxBatVolts, out _auxBatMa);
+                ReadBatteryElectricalEc(out _auxBatVolts, out _auxBatMa, out _auxBatVoltsOk, out _auxBatCurrentOk);
             }
             t.GpuTempC         = _auxGpuT;
             t.SocTempC         = _auxSocT;
@@ -1569,15 +1580,15 @@ namespace HwCharge
             t.ChargerTempC     = _auxChgT;
             t.MemTempC         = _auxMemT;
             t.PalmTempC        = _auxPalmT;
-            t.ExtraTemp07C     = _auxT07;
-            t.ExtraTemp15C     = _auxT15;
-            t.ExtraTemp16C     = _auxT16;
             t.ChassisTempC     = (_auxPalmT > 0) ? _auxPalmT : _auxSocT;
             t.BatteryVolts     = _auxBatVolts;
             t.BatteryCurrentMa = _auxBatMa;
+            t.BatteryVoltsOk   = _auxBatVoltsOk;
+            t.BatteryCurrentOk = _auxBatCurrentOk;
 
-            // 若内核 Rate 为 0 但 EC 电流显著 (>40mA)，用 EC V*I 修正电池净功率
-            if (Math.Abs(t.PowerWatts) < 0.2 && t.BatteryVolts > 5.0 && Math.Abs(t.BatteryCurrentMa) > 40)
+            // 内核确认已停充直供 (!Charging && !Discharging) 时，禁止用 6s 旧缓存反写电池功率
+            bool kernelIdleBypass = sbsValid && !sbs.Charging && !sbs.Discharging;
+            if (!kernelIdleBypass && Math.Abs(t.PowerWatts) < 0.2 && t.BatteryVoltsOk && t.BatteryCurrentOk && Math.Abs(t.BatteryCurrentMa) > 40)
             {
                 t.PowerWatts = Math.Round(t.BatteryVolts * t.BatteryCurrentMa / 1000.0, 2);
             }
@@ -1592,10 +1603,20 @@ namespace HwCharge
                 t.PdPort          = port;
                 t.PdContractWatts = (v > 1.0 && a > 0.1) ? (int)Math.Round(v * a) : 0;
                 t.AcInputWatts    = acW;
-                // 注意：GPCI(02 05 00) 为 ACCH:ACCL×PD电压，高功率 PD 适配器下常表现为协议上限（如 95W）。
-                // AC 下 SystemWatts 保持 0，不误报为整机待机功耗；PD 协议上限单独在协议字段清晰标注。
-                t.SystemWatts = 0;
-                t.FlowKind = (t.IsCharging || t.PowerWatts > 0.35) ? PowerFlowKind.AcCharging : PowerFlowKind.AcBypass;
+                t.SystemWatts     = 0;
+
+                // 杜绝“插电直供 0 W”与“+2.0 A”电流矛盾：有效电流 >=150mA 即判充电
+                bool ecCurrentCharging = t.BatteryCurrentOk && t.BatteryCurrentMa >= 150;
+                if (t.IsCharging || t.PowerWatts > 0.4 || ecCurrentCharging)
+                {
+                    t.FlowKind = PowerFlowKind.AcCharging;
+                    if (t.PowerWatts <= 0.2 && t.BatteryVoltsOk && ecCurrentCharging)
+                        t.PowerWatts = Math.Round(t.BatteryVolts * t.BatteryCurrentMa / 1000.0, 2);
+                }
+                else
+                {
+                    t.FlowKind = PowerFlowKind.AcBypass;
+                }
             }
             else
             {
