@@ -12,16 +12,44 @@ namespace HwCharge
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool DestroyIcon(IntPtr hIcon);
 
-        /// <summary>
-        /// 数字 + 图形化融合的 Win11 任务栏实时 CPU 负载图标：
-        /// - 上半区：锐利像素适配的实时两位 CPU 百分比数字（0~99，一眼读准）
-        /// - 下半区：连续比例水平进度条（绝不粗分档导致等高），融入 Win11 单色体系 + 强调色/热负载语义色
-        /// </summary>
-        public static Icon CreateCpuBadgeIcon(int cpuPercent, bool hasError, bool keepAwake)
+        [DllImport("user32.dll")]
+        private static extern int GetSystemMetricsForDpi(int nIndex, uint dpi);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForSystem();
+
+        private const int SM_CXSMICON = 49;
+
+        public static int GetTaskbarIconSize()
         {
-            int size = Math.Max(16, Math.Min(64, SystemInformation.SmallIconSize.Width));
+            try
+            {
+                uint dpi = GetDpiForSystem();
+                if (dpi >= 96)
+                {
+                    int px = GetSystemMetricsForDpi(SM_CXSMICON, dpi);
+                    if (px >= 16 && px <= 64) return px;
+                }
+            }
+            catch { }
+            return Math.Max(16, Math.Min(64, SystemInformation.SmallIconSize.Width));
+        }
+
+        /// <summary>
+        /// Win11 原生风格托盘圆环仪表图标：
+        /// - 270° 开口圆环（视觉分量与旁边的输入法、Wi-Fi、电池图标协调）
+        /// - 圆环颜色随当前性能档位（省电青绿 / 平衡强调蓝 / 高能猩红），高负载或异常自动警示
+        /// - 中央居中粗体 CPU 占用数字（高 DPI 超采样抗锯齿，杜绝低分辨率模糊与孤立细线）
+        /// - 保持亮屏开启时在底部开口处亮起一颗微型圆点
+        /// </summary>
+        public static Icon CreateCpuBadgeIcon(int cpuPercent, bool hasError, bool keepAwake, PerfTier perfTier = PerfTier.BalancedOffice)
+        {
+            int targetPx = GetTaskbarIconSize();
+            // 始终用高分辨率（至少 32px）绘制，由系统平滑缩放至实际托盘尺寸，保证弧线与数字锐利
+            int renderPx = Math.Max(32, targetPx * 2);
+            if (renderPx > 64) renderPx = 64;
             bool darkTaskbar = SettingsStore.IsTaskbarDark();
-            using (Bitmap bmp = RenderCpuBadgeBitmap(cpuPercent, darkTaskbar, hasError, keepAwake, size))
+            using (Bitmap bmp = RenderCpuBadgeBitmap(cpuPercent, darkTaskbar, hasError, keepAwake, renderPx, perfTier))
             {
                 IntPtr hIcon = bmp.GetHicon();
                 try
@@ -38,7 +66,7 @@ namespace HwCharge
             }
         }
 
-        public static Bitmap RenderCpuBadgeBitmap(int cpuPercent, bool darkTaskbar, bool hasError, bool keepAwake, int size)
+        public static Bitmap RenderCpuBadgeBitmap(int cpuPercent, bool darkTaskbar, bool hasError, bool keepAwake, int size, PerfTier perfTier = PerfTier.BalancedOffice)
         {
             int pct = Math.Max(0, Math.Min(100, cpuPercent));
             Bitmap bmp = new Bitmap(size, size);
@@ -46,61 +74,84 @@ namespace HwCharge
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 g.Clear(Color.Transparent);
 
-                Color textColor = darkTaskbar ? Color.FromArgb(246, 248, 252) : Color.FromArgb(24, 26, 32);
-                Color trackColor = darkTaskbar ? Color.FromArgb(72, 255, 255, 255) : Color.FromArgb(62, 24, 26, 32);
+                // 基础色与 Win11 系统图标统一
+                Color textColor  = darkTaskbar ? Color.FromArgb(245, 247, 250) : Color.FromArgb(24, 27, 34);
+                Color trackColor = darkTaskbar ? Color.FromArgb(72, 255, 255, 255) : Color.FromArgb(58, 24, 27, 34);
 
                 byte ar, ag, ab;
                 SettingsStore.GetFluentAccentRgb(darkTaskbar, out ar, out ag, out ab);
-                Color barColor;
+                Color ringColor;
                 if (hasError)
-                    barColor = Color.FromArgb(232, 72, 72);
-                else if (pct >= 85)
-                    barColor = Color.FromArgb(239, 68, 68);
-                else if (pct >= 65)
-                    barColor = darkTaskbar ? Color.FromArgb(255, 185, 0) : Color.FromArgb(217, 119, 6);
-                else
-                    barColor = Color.FromArgb(ar, ag, ab);
-
-                // 1. 下半区：连续比例水平负载条（整数像素定位，绝不模糊）
-                int barH = (size >= 24) ? 3 : 2;
-                int padX = (size >= 24) ? 2 : 1;
-                int barW = size - padX * 2;
-                int barY = size - barH - ((size >= 24) ? 2 : 1);
-
-                g.SmoothingMode = SmoothingMode.None;
-                using (SolidBrush tb = new SolidBrush(trackColor))
                 {
-                    g.FillRectangle(tb, padX, barY, barW, barH);
+                    ringColor = Color.FromArgb(235, 78, 78);
                 }
-                int fillW = (pct <= 0) ? 0 : Math.Max(1, (int)Math.Round(barW * (pct / 100.0)));
-                if (fillW > 0)
+                else if (pct >= 88)
                 {
-                    using (SolidBrush fb = new SolidBrush(barColor))
+                    ringColor = darkTaskbar ? Color.FromArgb(239, 68, 91) : Color.FromArgb(220, 38, 38);
+                }
+                else if (pct >= 70)
+                {
+                    ringColor = darkTaskbar ? Color.FromArgb(238, 162, 42) : Color.FromArgb(217, 119, 6);
+                }
+                else if (perfTier == PerfTier.QuietMeeting)
+                {
+                    ringColor = darkTaskbar ? Color.FromArgb(46, 196, 168) : Color.FromArgb(13, 148, 136);
+                }
+                else if (perfTier == PerfTier.FullBoost)
+                {
+                    ringColor = darkTaskbar ? Color.FromArgb(229, 62, 91) : Color.FromArgb(220, 38, 38);
+                }
+                else
+                {
+                    ringColor = Color.FromArgb(ar, ag, ab);
+                }
+
+                // 270° 开口圆环几何（底边开口，与 16~48px 尺寸严格等比）
+                float stroke = Math.Max(1.6f, size * 0.105f);
+                float pad = stroke * 0.55f + size * 0.03f;
+                float diam = size - pad * 2f;
+                RectangleF arcRect = new RectangleF(pad, pad, diam, diam);
+                const float startAngle = 135f;
+                const float maxSweep = 270f;
+
+                using (Pen trackPen = new Pen(trackColor, stroke))
+                {
+                    trackPen.StartCap = LineCap.Round;
+                    trackPen.EndCap = LineCap.Round;
+                    g.DrawArc(trackPen, arcRect, startAngle, maxSweep);
+                }
+
+                if (pct > 0)
+                {
+                    float sweep = Math.Max(4f, maxSweep * (pct / 100f));
+                    using (Pen activePen = new Pen(ringColor, stroke))
                     {
-                        g.FillRectangle(fb, padX, barY, Math.Min(barW, fillW), barH);
+                        activePen.StartCap = LineCap.Round;
+                        activePen.EndCap = LineCap.Round;
+                        g.DrawArc(activePen, arcRect, startAngle, sweep);
                     }
                 }
 
-                // 防休眠角标（开启时右上角 2px 强调色微点）
+                // 保持亮屏指示点：落在底部圆环开口正中，不破坏外轮廓
                 if (keepAwake)
                 {
-                    int dot = (size >= 24) ? 3 : 2;
+                    float dotSz = Math.Max(2.2f, stroke * 1.15f);
+                    float dotX = (size - dotSz) / 2f;
+                    float dotY = size - pad - dotSz * 0.72f;
                     using (SolidBrush db = new SolidBrush(Color.FromArgb(ar, ag, ab)))
                     {
-                        g.FillRectangle(db, size - dot - 1, 1, dot, dot);
+                        g.FillEllipse(db, dotX, dotY, dotSz, dotSz);
                     }
                 }
 
-                // 2. 上半区：清晰等宽风格实时 CPU 数字
-                g.SmoothingMode = SmoothingMode.AntiAlias;
+                // 中央粗体数字（微调垂直偏移以对齐 270° 圆环的视觉中心）
                 string txt = pct.ToString();
-                float fontPx;
-                if (size <= 16)      fontPx = (txt.Length == 1) ? 11.5f : ((txt.Length == 2) ? 10.5f : 8.5f);
-                else if (size <= 20) fontPx = (txt.Length == 1) ? 13.5f : ((txt.Length == 2) ? 12.2f : 9.8f);
-                else                 fontPx = (txt.Length == 1) ? 15.5f : ((txt.Length == 2) ? 14.0f : 11.2f);
+                float fontRatio = (txt.Length == 1) ? 0.48f : ((txt.Length == 2) ? 0.41f : 0.31f);
+                float fontPx = Math.Max(7.5f, size * fontRatio);
 
                 using (Font font = new Font("Segoe UI", fontPx, FontStyle.Bold, GraphicsUnit.Pixel))
                 using (SolidBrush sb = new SolidBrush(textColor))
@@ -108,9 +159,9 @@ namespace HwCharge
                 {
                     sf.Alignment = StringAlignment.Center;
                     sf.LineAlignment = StringAlignment.Center;
-                    float textAreaH = barY - 1f;
-                    RectangleF rect = new RectangleF(-1f, 0f, size + 2f, textAreaH);
-                    g.DrawString(txt, font, sb, rect, sf);
+                    float optOffsetY = -size * 0.015f;
+                    RectangleF textRect = new RectangleF(0f, optOffsetY, size, size);
+                    g.DrawString(txt, font, sb, textRect, sf);
                 }
             }
             return bmp;

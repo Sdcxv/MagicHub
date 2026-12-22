@@ -177,7 +177,7 @@ namespace HwCharge
                     return string.Format("MagicHub v{0}.{1}", v.Major, v.Minor);
             }
             catch { }
-            return "MagicHub v2.2";
+            return "MagicHub v1.0";
         }
 
         public static bool GetFullReachedHigh() { return ReadInt("FullReachedHigh", 0) != 0; }

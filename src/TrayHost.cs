@@ -1382,28 +1382,48 @@ namespace HwCharge
         {
             if (_disposed) return;
             bool darkTb = SettingsStore.IsTaskbarDark();
-            int iconPx = Forms.SystemInformation.SmallIconSize.Width;
+            int iconPx = TrayIconRenderer.GetTaskbarIconSize();
             int shownCpu = Math.Max(0, Math.Min(100, _lastFastCpuLoad));
+            PerfTier tier = CurrentPerfTier;
 
-            string key = string.Format("{0}|{1}|{2}|{3}|{4}", shownCpu, hasError, KeepAwakeOn, darkTb, iconPx);
+            string key = string.Format("{0}|{1}|{2}|{3}|{4}|{5}", shownCpu, hasError, KeepAwakeOn, darkTb, iconPx, (int)tier);
             if (key != _lastIconKey)
             {
                 _lastIconKey = key;
-                Drawing.Icon next = TrayIconRenderer.CreateCpuBadgeIcon(shownCpu, hasError, KeepAwakeOn);
+                Drawing.Icon next = TrayIconRenderer.CreateCpuBadgeIcon(shownCpu, hasError, KeepAwakeOn, tier);
                 Drawing.Icon prev = _currentTrayIcon;
                 _currentTrayIcon = next;
                 _trayIcon.Icon = next;
                 if (prev != null) prev.Dispose();
             }
 
-            string lim = HasLimit ? ((LastLimit.Upper == 100 && (LastLimit.Lower == 0 || LastLimit.Lower == 95)) ? "100%" : string.Format("{0}–{1}%", LastLimit.Lower, LastLimit.Upper)) : "--";
-            string pwrPart = (_lastFastPowerW > 0.2)
-                ? (_lastFastOnAc ? string.Format(" CPU {0:F1}W", _lastFastPowerW) : string.Format(" 整机 {0:F1}W", _lastFastPowerW))
-                : "";
-            string tempPart = (_lastFastTempC > 0) ? (" " + _lastFastTempC + "℃") : "";
-            string tip = string.Format("MagicHub · 负载 {0}%{1}{2} · 电量 {3}% 上限 {4}", _lastFastCpuLoad, pwrPart, tempPart, LastPower.Percent, lim);
+            string modeName = (tier == PerfTier.QuietMeeting) ? "省电"
+                            : (tier == PerfTier.FullBoost)    ? "高能"
+                                                              : "平衡";
+            string lim = HasLimit
+                ? ((LastLimit.Upper == 100 && (LastLimit.Lower == 0 || LastLimit.Lower == 95)) ? "100%" : string.Format("{0}–{1}%", LastLimit.Lower, LastLimit.Upper))
+                : "--";
+            string pctStr = (LastPower.Percent >= 0) ? (LastPower.Percent + "%") : "--";
+
+            string line1 = "MagicHub  " + modeName;
+            string line2 = BuildTooltipMetricsLine(shownCpu, _lastFastOnAc, _lastFastPowerW, _lastFastTempC);
+            string line3 = _lastFastOnAc
+                ? string.Format("电量 {0}  上限 {1}", pctStr, lim)
+                : ((_lastFastTempC > 0) ? string.Format("电量 {0}  {1} ℃", pctStr, _lastFastTempC) : ("电量 " + pctStr));
+
+            string tip = line1 + "\n" + line2 + "\n" + line3;
             if (tip.Length > 63) tip = tip.Substring(0, 63);
             _trayIcon.Text = tip;
+        }
+
+        private static string BuildTooltipMetricsLine(int cpuPct, bool onAc, double watts, int tempC)
+        {
+            string s = string.Format("CPU {0}%", cpuPct);
+            if (watts > 0.2)
+                s += onAc ? string.Format("  {0:F1} W", watts) : string.Format("  整机 {0:F1} W", watts);
+            if (onAc && tempC > 0)
+                s += string.Format("  {0} ℃", tempC);
+            return s;
         }
 
         private void StartShowListenerThread()
