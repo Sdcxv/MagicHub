@@ -534,13 +534,13 @@ namespace HwCharge
 
             var items = new List<FluentMenuItem>
             {
-                new FluentMenuItem { IconGlyph = "\uEC4A", Text = "省电", IsChecked = CurrentPerfTier == PerfTier.QuietMeeting, OnClick = delegate { SetPerfTierAsync(PerfTier.QuietMeeting); } },
-                new FluentMenuItem { IconGlyph = "\uE950", Text = "平衡", IsChecked = CurrentPerfTier == PerfTier.BalancedOffice, IsEnabled = !lowBatLocked, OnClick = delegate { SetPerfTierAsync(PerfTier.BalancedOffice); } },
-                new FluentMenuItem { IconGlyph = "\uE945", Text = "高能", IsChecked = CurrentPerfTier == PerfTier.FullBoost, IsEnabled = !lowBatLocked, OnClick = delegate { SetPerfTierAsync(PerfTier.FullBoost); } },
+                new FluentMenuItem { IconGlyph = "\uEC4A", Text = "省电", IsRadio = true, IsChecked = CurrentPerfTier == PerfTier.QuietMeeting, OnClick = delegate { SetPerfTierAsync(PerfTier.QuietMeeting); } },
+                new FluentMenuItem { IconGlyph = "\uE950", Text = "平衡", IsRadio = true, IsChecked = CurrentPerfTier == PerfTier.BalancedOffice, IsEnabled = !lowBatLocked, OnClick = delegate { SetPerfTierAsync(PerfTier.BalancedOffice); } },
+                new FluentMenuItem { IconGlyph = "\uE945", Text = "高能", IsRadio = true, IsChecked = CurrentPerfTier == PerfTier.FullBoost, IsEnabled = !lowBatLocked, OnClick = delegate { SetPerfTierAsync(PerfTier.FullBoost); } },
                 FluentMenuItem.Separator(),
-                new FluentMenuItem { IconGlyph = "\uE83F", Text = "自适应", IsChecked = mode == ChargeControlMode.Adaptive, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.Adaptive); } },
-                new FluentMenuItem { IconGlyph = "\uEA18", Text = "保护", IsChecked = mode == ChargeControlMode.Protect70, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.Protect70); } },
-                new FluentMenuItem { IconGlyph = "\uEBA7", Text = "充满一次", IsChecked = mode == ChargeControlMode.FullOnce, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.FullOnce); } },
+                new FluentMenuItem { IconGlyph = "\uE83F", Text = "自适应", IsRadio = true, IsChecked = mode == ChargeControlMode.Adaptive, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.Adaptive); } },
+                new FluentMenuItem { IconGlyph = "\uEA18", Text = "保护", IsRadio = true, IsChecked = mode == ChargeControlMode.Protect70, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.Protect70); } },
+                new FluentMenuItem { IconGlyph = "\uEBA7", Text = "充满一次", IsRadio = true, IsChecked = mode == ChargeControlMode.FullOnce, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.FullOnce); } },
                 FluentMenuItem.Separator(),
                 new FluentMenuItem { IconGlyph = MicMuted ? "\uEC54" : "\uE720", Text = "麦克风静音", IsChecked = MicMuted, OnClick = delegate { ToggleMicMuteAsync(); } },
                 new FluentMenuItem { IconGlyph = "\uEA80", Text = "保持亮屏", IsChecked = KeepAwakeOn, OnClick = delegate { ToggleKeepAwake(); } },
