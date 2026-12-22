@@ -302,8 +302,8 @@ namespace HwCharge
             SetWindowPos(hwnd, IntPtr.Zero, px, py, physW, physH, SWP_NOZORDER);
             Activate();
 
-            DoubleAnimation fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(110));
-            _panel.BeginAnimation(OpacityProperty, fade);
+            bool openFromBelow = (cur.Y - physH - pad >= wa.Top + pad);
+            FluentAnim.SlideFadeIn(_panel, 0, openFromBelow ? 8 : -8, 170, PanelWindow.AnimationsAllowed);
         }
     }
 }

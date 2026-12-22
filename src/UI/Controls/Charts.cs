@@ -190,8 +190,33 @@ namespace HwCharge
 
             if (refLabelBrush != null && h >= 42)
                 AddScaleLabel(canvas, FormatScaleVal(hi, " W"), 2, 0, refLabelBrush, 0.72);
+            if (!HasValidPoint(cpuPkgW))
+            {
+                AddBaseline(canvas, w, h * 0.5, zeroLineBrush);
+                return false;
+            }
             PlotSeries(canvas, cpuPkgW, cpuColor, lo, hi, w, h, true, false, 1.6);
             return false;
+        }
+
+        private static bool HasValidPoint(double[] data)
+        {
+            if (data == null) return false;
+            for (int i = 0; i < data.Length; i++)
+                if (!double.IsNaN(data[i])) return true;
+            return false;
+        }
+
+        private static void AddBaseline(Canvas canvas, double w, double y, Brush brush)
+        {
+            if (brush == null) return;
+            double ry = Math.Round(y) + 0.5;
+            canvas.Children.Add(new Line
+            {
+                X1 = 0, Y1 = ry, X2 = w, Y2 = ry,
+                Stroke = brush, StrokeThickness = 1,
+                StrokeDashArray = new DoubleCollection { 3, 3 }
+            });
         }
 
         private static double[] ExtractMagnitude(double[] signedData, bool positiveOnly)
@@ -359,8 +384,8 @@ namespace HwCharge
             }
         }
 
-        /// <summary>散热热源排行横向条形图：最多 8 个传感器，按温度分色（<60℃ 中性、60–79℃ 琥珀、>=80℃ 红）。</summary>
-        public static void RenderHeatBars(StackPanel host, List<ThermalSensorItem> items, Brush coolBar, Brush warmBar, Brush hotBar, Brush trackBg, Brush textPrimary, Brush textMuted)
+        /// <summary>散热热源排行横向条形图：最多 8 个传感器，按温度分色（<60℃ 中性、60–79℃ 琥珀、>=80℃ 红），支持切换入场交错动画。</summary>
+        public static void RenderHeatBars(StackPanel host, List<ThermalSensorItem> items, Brush coolBar, Brush warmBar, Brush hotBar, Brush trackBg, Brush textPrimary, Brush textMuted, bool animateBars = false)
         {
             host.Children.Clear();
             if (items == null || items.Count == 0) return;
@@ -376,8 +401,8 @@ namespace HwCharge
                 Brush barBrush = hot ? hotBar : (warm ? warmBar : coolBar);
                 double ratio = Math.Max(0.06, Math.Min(1.0, (it.TempC - 20.0) / 80.0));
 
-                Grid row = new Grid { Margin = new Thickness(0, i == 0 ? 0 : 4, 0, 0) };
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(68) });
+                Grid row = new Grid { Height = 16, Margin = new Thickness(0, i == 0 ? 0 : 1, 0, 0) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(60) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(42) });
 
@@ -402,13 +427,16 @@ namespace HwCharge
                 fillGrid.Children.Add(fill);
                 barHost.Children.Add(fillGrid);
 
+                if (animateBars)
+                    FluentAnim.ScaleBarX(fill, true, 300, i * 24);
+
                 Grid.SetColumn(barHost, 1);
                 row.Children.Add(barHost);
 
                 TextBlock val = new TextBlock
                 {
                     Text = it.TempC + " ℃",
-                    FontSize = 12,
+                    FontSize = 11,
                     FontWeight = hot ? FontWeights.SemiBold : FontWeights.Normal,
                     Foreground = hot ? hotBar : (warm ? warmBar : textPrimary),
                     HorizontalAlignment = HorizontalAlignment.Right,

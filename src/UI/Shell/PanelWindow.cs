@@ -73,6 +73,8 @@ namespace HwCharge
         private bool _isDarkTheme = true;
         private PanelPage _currentPage = PanelPage.Control;
         private bool _toastVisible;
+        private int _toastGen;
+        private int _lastDockIdx = -1;
         private bool _isPinned;
         private DateTime _lastHiddenUtc = DateTime.MinValue;
 
@@ -119,8 +121,7 @@ namespace HwCharge
             double targetX = (w / count) * idx;
             if (animate)
             {
-                CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-                tx.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
+                tx.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(220)) { EasingFunction = FluentAnim.SpringSettle });
             }
             else
             {
@@ -504,6 +505,7 @@ namespace HwCharge
             Brush pri = (Brush)Resources["TextPrimary"];
             Brush muted = (Brush)Resources["TextMuted"];
             int cur = (int)_currentPage;
+            bool changed = (_lastDockIdx >= 0 && _lastDockIdx != cur && IsVisible && AnimationsAllowed);
             for (int i = 0; i < 3; i++)
             {
                 bool active = (i == cur);
@@ -511,7 +513,24 @@ namespace HwCharge
                 _dockLabels[i].Foreground = active ? pri : muted;
                 _dockLabels[i].FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
                 _dockIndicators[i].Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+                if (active && changed)
+                {
+                    _dockIndicators[i].RenderTransformOrigin = new Point(0.5, 0.5);
+                    ScaleTransform sc = new ScaleTransform(0.0, 1.0);
+                    _dockIndicators[i].RenderTransform = sc;
+                    sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = FluentAnim.FastOutSlowIn });
+
+                    TranslateTransform tt = new TranslateTransform(0, -1.5);
+                    _dockIcons[i].RenderTransform = tt;
+                    tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-1.5, 0, TimeSpan.FromMilliseconds(190)) { EasingFunction = FluentAnim.SpringPop });
+                }
+                else
+                {
+                    _dockIndicators[i].RenderTransform = null;
+                    _dockIcons[i].RenderTransform = null;
+                }
             }
+            _lastDockIdx = cur;
         }
 
         public void NavigateTo(PanelPage target)
@@ -525,23 +544,12 @@ namespace HwCharge
             SetPageVisibility(target);
 
             FrameworkElement el = GetPageElement(target);
-            if (IsVisible && AnimationsAllowed && prevIdx != nextIdx)
-            {
-                double dx = (nextIdx > prevIdx) ? 8 : -8;
-                TranslateTransform tt = new TranslateTransform(dx, 0);
-                el.RenderTransform = tt;
-                el.Opacity = 0;
-                CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-                tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(dx, 0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
-                el.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(130)) { EasingFunction = ease });
-            }
-            else
-            {
-                el.RenderTransform = null;
-                el.Opacity = 1;
-            }
+            bool animatePage = (IsVisible && AnimationsAllowed && prevIdx != nextIdx);
+            double dx = (nextIdx > prevIdx) ? 14 : -14;
+            FluentAnim.SlideFadeIn(el, animatePage ? dx : 0, 0, 220, animatePage);
 
-            if (target == PanelPage.Settings) _settingsPage.OnNavigatedTo();
+            if (target == PanelPage.Monitor) _monitorPage.OnNavigatedTo();
+            else if (target == PanelPage.Settings) _settingsPage.OnNavigatedTo();
             RenderFromHostSnapshot();
         }
 
@@ -597,20 +605,7 @@ namespace HwCharge
             SetWindowPos(hwnd, IntPtr.Zero, px, py, physW, physH, SWP_NOZORDER);
             Activate();
 
-            if (AnimationsAllowed)
-            {
-                _pageHost.Opacity = 0;
-                TranslateTransform tt = new TranslateTransform(0, 8);
-                _pageHost.RenderTransform = tt;
-                CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-                tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
-                _pageHost.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(130)) { EasingFunction = ease });
-            }
-            else
-            {
-                _pageHost.RenderTransform = null;
-                _pageHost.Opacity = 1;
-            }
+            FluentAnim.FlyoutEnter(_pageHost, AnimationsAllowed);
 
             _liveTimer.Start();
             _noticeTimer.Start();
@@ -689,7 +684,7 @@ namespace HwCharge
             HubState state = _host.BuildSnapshot();
 
             bool isTurbo = (state.PerfTier == PerfTier.FullBoost);
-            _turboTopGlow.Opacity = isTurbo ? 1.0 : 0.0;
+            FluentAnim.AnimateOpacity(_turboTopGlow, isTurbo ? 1.0 : 0.0, 280, IsVisible && AnimationsAllowed);
             UpdateHeaderAction(state);
 
             switch (_currentPage)
@@ -724,11 +719,35 @@ namespace HwCharge
 
             if (string.IsNullOrEmpty(msg))
             {
-                _toastBar.Visibility = Visibility.Collapsed;
+                if (!_toastVisible)
+                {
+                    _toastBar.Visibility = Visibility.Collapsed;
+                    return;
+                }
                 _toastVisible = false;
+                int myGen = ++_toastGen;
+                if (IsVisible && AnimationsAllowed)
+                {
+                    DoubleAnimation fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(140)) { EasingFunction = FluentAnim.CrispExit };
+                    DoubleAnimation slideOut = new DoubleAnimation(10.0, TimeSpan.FromMilliseconds(140)) { EasingFunction = FluentAnim.CrispExit };
+                    fadeOut.Completed += delegate
+                    {
+                        if (_toastGen == myGen && !_toastVisible)
+                            _toastBar.Visibility = Visibility.Collapsed;
+                    };
+                    _toastBar.BeginAnimation(OpacityProperty, fadeOut);
+                    _toastTx.BeginAnimation(TranslateTransform.YProperty, slideOut);
+                }
+                else
+                {
+                    _toastBar.BeginAnimation(OpacityProperty, null);
+                    _toastTx.BeginAnimation(TranslateTransform.YProperty, null);
+                    _toastBar.Visibility = Visibility.Collapsed;
+                }
                 return;
             }
 
+            _toastGen++;
             _txtToast.Text = msg;
             _toastBar.Background  = (Brush)Resources[isErr ? "ToastErrBg" : "ToastInfoBg"];
             _toastBar.BorderBrush = (Brush)Resources[isErr ? "ToastErrRim" : "ToastInfoRim"];
@@ -741,12 +760,13 @@ namespace HwCharge
                 _toastVisible = true;
                 if (IsVisible && AnimationsAllowed)
                 {
-                    CubicEase ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-                    _toastBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
-                    _toastTx.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
+                    _toastBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(160)) { EasingFunction = FluentAnim.SoftOut });
+                    _toastTx.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10.0, 0.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = FluentAnim.SpringSettle });
                 }
                 else
                 {
+                    _toastBar.BeginAnimation(OpacityProperty, null);
+                    _toastTx.BeginAnimation(TranslateTransform.YProperty, null);
                     _toastBar.Opacity = 1;
                     _toastTx.Y = 0;
                 }

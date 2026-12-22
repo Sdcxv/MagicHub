@@ -40,6 +40,7 @@ namespace HwCharge
 
         private readonly Canvas _turboSweepCanvas;
         private readonly Border _turboSweepBar, _perfPill;
+        private readonly SolidColorBrush _perfPillBrush = new SolidColorBrush();
         private readonly TranslateTransform _turboSweepTx, _perfPillTx;
         private readonly Grid _perfTrackGrid;
         private readonly Button _btnPerfEco, _btnPerfBal, _btnPerfTurbo;
@@ -147,6 +148,7 @@ namespace HwCharge
             _turboSweepTx     = (TranslateTransform)Root.FindName("TurboSweepTx");
             _perfTrackGrid    = (Grid)Root.FindName("PerfTrackGrid");
             _perfPill         = (Border)Root.FindName("PerfPill");
+            _perfPill.Background = _perfPillBrush;
             _perfPillTx       = (TranslateTransform)Root.FindName("PerfPillTx");
             _btnPerfEco       = (Button)Root.FindName("BtnPerfEco");
             _btnPerfBal       = (Button)Root.FindName("BtnPerfBal");
@@ -394,8 +396,8 @@ namespace HwCharge
                 _txtPerfMeta.FontWeight = FontWeights.Normal;
             }
 
-            _perfPill.Background = new SolidColorBrush(tierColor);
             bool animatePerf = (_lastPerfIdx >= 0 && _lastPerfIdx != pIdx && _win.IsVisible && PanelWindow.AnimationsAllowed);
+            FluentAnim.AnimateBrushColor(_perfPillBrush, tierColor, 240, animatePerf);
             PanelWindow.MoveSegmentedPill(_perfTrackGrid, _perfPillTx, 3, pIdx, animatePerf, 300.0);
             _lastPerfIdx = pIdx;
 

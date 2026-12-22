@@ -17,31 +17,35 @@ namespace HwCharge
         private readonly TranslateTransform _monTabPillTx;
         private readonly TextBlock[] _tabLabels;
         private readonly FrameworkElement[] _tabPanels;
-        private readonly Border _sharedHeroCard;
-        private readonly TextBlock _txtHero, _txtUnit, _txtSub;
+
+        // 统一顶部 Hero 卡片（5 个子页完全同尺寸、同基线）
+        private readonly Grid _heroContent;
+        private readonly Grid _detailContent;
+        private readonly TextBlock _txtHeroKind, _txtHeroVal, _txtHeroUnit, _txtHeroRightTop, _txtHeroRightSub;
+        private readonly Ellipse _dotLegendPri, _dotLegendSec;
+        private readonly TextBlock _lblLegendPri, _lblLegendSec;
         private readonly Canvas _chartCanvas;
 
         // Tab 0: 性能
         private readonly TextBlock _mCpuFreq, _mCpuPkg, _mCpuStapm, _mGpu3d, _mGpuDed, _mGpuShr, _mRamUsed, _mRamTotal, _mRamPct;
         // Tab 1: 散热
-        private readonly TextBlock _mFanL, _mFanR;
+        private readonly TextBlock _mFanL, _mFanR, _txtThermEmpty;
         private readonly StackPanel _heatBarsHost;
         // Tab 2: 供电
-        private readonly TextBlock _txtPwrHeroKind, _txtPwrHero, _txtPwrState, _txtPwrSub, _lblPwrPri, _lblPwrSec;
-        private readonly Ellipse _dotPwrPri, _dotPwrSec;
-        private readonly Canvas _pwrChartCanvas;
         private readonly TextBlock _mPdPort, _mPdSpec, _mPdCap, _mBatElec;
         private readonly TextBlock _txtBatPctInfo, _txtBatHealth, _txtBatCap, _txtBatCycles;
         // Tab 3: 磁盘
-        private readonly TextBlock _txtDiskHero, _lblDiskR, _lblDiskW, _mDiskFree, _mDiskAct, _mDiskR, _mDiskW;
+        private readonly TextBlock _mDiskPct, _mDiskUsed, _mDiskFree, _mDiskTotal, _mDiskAct, _mDiskR, _mDiskW;
         private readonly ColumnDefinition _colDiskUsed, _colDiskFree;
-        private readonly Canvas _diskChartCanvas;
+        private readonly Border _barDiskUsed;
         // Tab 4: 网络
-        private readonly TextBlock _txtNetHero, _txtNetUnit, _lblNetDown, _lblNetUp, _mNetKind, _mNetLink, _mNetDown, _mNetUp;
-        private readonly Canvas _netChartCanvas;
+        private readonly TextBlock _mNetShare, _mNetKind, _mNetLink, _mNetDown, _mNetUp;
+        private readonly ColumnDefinition _colNetDown, _colNetUp;
+        private readonly Grid _barNetRatioGrid;
 
         private int _activeTab = 0;
         private int _lastTab = -1;
+        private bool _pendingTabIntro = false;
 
         public MonitorPageController(TrayHost host, PanelWindow win)
         {
@@ -78,11 +82,18 @@ namespace HwCharge
             ((Button)Root.FindName("TabDisk")).Click  += delegate { SelectTab(3); };
             ((Button)Root.FindName("TabNet")).Click   += delegate { SelectTab(4); };
 
-            _sharedHeroCard = (Border)Root.FindName("SharedHeroCard");
-            _txtHero        = (TextBlock)Root.FindName("TxtMonHero");
-            _txtUnit        = (TextBlock)Root.FindName("TxtMonUnit");
-            _txtSub         = (TextBlock)Root.FindName("TxtMonSub");
-            _chartCanvas    = (Canvas)Root.FindName("MonChartCanvas");
+            _heroContent     = (Grid)Root.FindName("MonHeroContent");
+            _detailContent   = (Grid)Root.FindName("MonDetailContent");
+            _txtHeroKind     = (TextBlock)Root.FindName("TxtHeroKind");
+            _txtHeroVal      = (TextBlock)Root.FindName("TxtHeroVal");
+            _txtHeroUnit     = (TextBlock)Root.FindName("TxtHeroUnit");
+            _txtHeroRightTop = (TextBlock)Root.FindName("TxtHeroRightTop");
+            _txtHeroRightSub = (TextBlock)Root.FindName("TxtHeroRightSub");
+            _dotLegendPri    = (Ellipse)Root.FindName("DotLegendPri");
+            _lblLegendPri    = (TextBlock)Root.FindName("LblLegendPri");
+            _dotLegendSec    = (Ellipse)Root.FindName("DotLegendSec");
+            _lblLegendSec    = (TextBlock)Root.FindName("LblLegendSec");
+            _chartCanvas     = (Canvas)Root.FindName("MonChartCanvas");
 
             _mCpuFreq  = (TextBlock)Root.FindName("MCpuFreq");
             _mCpuPkg   = (TextBlock)Root.FindName("MCpuPkg");
@@ -94,70 +105,84 @@ namespace HwCharge
             _mRamTotal = (TextBlock)Root.FindName("MRamTotal");
             _mRamPct   = (TextBlock)Root.FindName("MRamPct");
 
-            _mFanL        = (TextBlock)Root.FindName("MFanL");
-            _mFanR        = (TextBlock)Root.FindName("MFanR");
-            _heatBarsHost = (StackPanel)Root.FindName("HeatBarsHost");
+            _mFanL         = (TextBlock)Root.FindName("MFanL");
+            _mFanR         = (TextBlock)Root.FindName("MFanR");
+            _heatBarsHost  = (StackPanel)Root.FindName("HeatBarsHost");
+            _txtThermEmpty = (TextBlock)Root.FindName("TxtThermEmpty");
 
-            _txtPwrHeroKind = (TextBlock)Root.FindName("TxtPwrHeroKind");
-            _txtPwrHero     = (TextBlock)Root.FindName("TxtPwrHero");
-            _txtPwrState    = (TextBlock)Root.FindName("TxtPwrState");
-            _txtPwrSub      = (TextBlock)Root.FindName("TxtPwrSub");
-            _dotPwrPri      = (Ellipse)Root.FindName("DotPwrPri");
-            _lblPwrPri      = (TextBlock)Root.FindName("LblPwrPri");
-            _dotPwrSec      = (Ellipse)Root.FindName("DotPwrSec");
-            _lblPwrSec      = (TextBlock)Root.FindName("LblPwrSec");
-            _pwrChartCanvas = (Canvas)Root.FindName("PwrChartCanvas");
-            _mPdPort        = (TextBlock)Root.FindName("MPdPort");
-            _mPdSpec        = (TextBlock)Root.FindName("MPdSpec");
-            _mPdCap         = (TextBlock)Root.FindName("MPdCap");
-            _mBatElec       = (TextBlock)Root.FindName("MBatElec");
-            _txtBatPctInfo  = (TextBlock)Root.FindName("TxtBatPctInfo");
-            _txtBatHealth   = (TextBlock)Root.FindName("TxtBatHealth");
-            _txtBatCap      = (TextBlock)Root.FindName("TxtBatCap");
-            _txtBatCycles   = (TextBlock)Root.FindName("TxtBatCycles");
+            _mPdPort       = (TextBlock)Root.FindName("MPdPort");
+            _mPdSpec       = (TextBlock)Root.FindName("MPdSpec");
+            _mPdCap        = (TextBlock)Root.FindName("MPdCap");
+            _mBatElec      = (TextBlock)Root.FindName("MBatElec");
+            _txtBatPctInfo = (TextBlock)Root.FindName("TxtBatPctInfo");
+            _txtBatHealth  = (TextBlock)Root.FindName("TxtBatHealth");
+            _txtBatCap     = (TextBlock)Root.FindName("TxtBatCap");
+            _txtBatCycles  = (TextBlock)Root.FindName("TxtBatCycles");
 
-            _txtDiskHero     = (TextBlock)Root.FindName("TxtDiskHero");
-            _lblDiskR        = (TextBlock)Root.FindName("LblDiskR");
-            _lblDiskW        = (TextBlock)Root.FindName("LblDiskW");
-            _diskChartCanvas = (Canvas)Root.FindName("DiskChartCanvas");
-            _colDiskUsed     = (ColumnDefinition)Root.FindName("ColDiskUsed");
-            _colDiskFree     = (ColumnDefinition)Root.FindName("ColDiskFree");
-            _mDiskFree       = (TextBlock)Root.FindName("MDiskFree");
-            _mDiskAct        = (TextBlock)Root.FindName("MDiskAct");
-            _mDiskR          = (TextBlock)Root.FindName("MDiskR");
-            _mDiskW          = (TextBlock)Root.FindName("MDiskW");
+            _mDiskPct    = (TextBlock)Root.FindName("MDiskPct");
+            _mDiskUsed   = (TextBlock)Root.FindName("MDiskUsed");
+            _mDiskFree   = (TextBlock)Root.FindName("MDiskFree");
+            _mDiskTotal  = (TextBlock)Root.FindName("MDiskTotal");
+            _mDiskAct    = (TextBlock)Root.FindName("MDiskAct");
+            _mDiskR      = (TextBlock)Root.FindName("MDiskR");
+            _mDiskW      = (TextBlock)Root.FindName("MDiskW");
+            _colDiskUsed = (ColumnDefinition)Root.FindName("ColDiskUsed");
+            _colDiskFree = (ColumnDefinition)Root.FindName("ColDiskFree");
+            _barDiskUsed = (Border)Root.FindName("BarDiskUsed");
 
-            _txtNetHero     = (TextBlock)Root.FindName("TxtNetHero");
-            _txtNetUnit     = (TextBlock)Root.FindName("TxtNetUnit");
-            _lblNetDown     = (TextBlock)Root.FindName("LblNetDown");
-            _lblNetUp       = (TextBlock)Root.FindName("LblNetUp");
-            _netChartCanvas = (Canvas)Root.FindName("NetChartCanvas");
-            _mNetKind       = (TextBlock)Root.FindName("MNetKind");
-            _mNetLink       = (TextBlock)Root.FindName("MNetLink");
-            _mNetDown       = (TextBlock)Root.FindName("MNetDown");
-            _mNetUp         = (TextBlock)Root.FindName("MNetUp");
+            _mNetShare       = (TextBlock)Root.FindName("MNetShare");
+            _mNetKind        = (TextBlock)Root.FindName("MNetKind");
+            _mNetLink        = (TextBlock)Root.FindName("MNetLink");
+            _mNetDown        = (TextBlock)Root.FindName("MNetDown");
+            _mNetUp          = (TextBlock)Root.FindName("MNetUp");
+            _colNetDown      = (ColumnDefinition)Root.FindName("ColNetDown");
+            _colNetUp        = (ColumnDefinition)Root.FindName("ColNetUp");
+            _barNetRatioGrid = (Grid)Root.FindName("BarNetRatioGrid");
         }
 
         public void SelectTab(int idx)
         {
-            _activeTab = Math.Max(0, Math.Min(4, idx));
+            int next = Math.Max(0, Math.Min(4, idx));
+            if (next != _activeTab)
+            {
+                _pendingTabIntro = true;
+                _activeTab = next;
+            }
             _win.RenderFromHostSnapshot();
+        }
+
+        public void OnNavigatedTo()
+        {
+            _pendingTabIntro = true;
         }
 
         public void Render(HubState s)
         {
+            Brush priBrush   = (Brush)_win.Resources["TextPrimary"];
+            Brush secBrush   = (Brush)_win.Resources["TextSecondary"];
+            Brush mutedBrush = (Brush)_win.Resources["TextMuted"];
+
             for (int i = 0; i < 5; i++)
             {
                 _tabPanels[i].Visibility = (i == _activeTab) ? Visibility.Visible : Visibility.Collapsed;
-                _tabLabels[i].Foreground = (Brush)_win.Resources[(i == _activeTab) ? "TextPrimary" : "TextSecondary"];
+                _tabLabels[i].Foreground = (i == _activeTab) ? priBrush : secBrush;
                 _tabLabels[i].FontWeight = (i == _activeTab) ? FontWeights.SemiBold : FontWeights.Normal;
             }
 
-            _sharedHeroCard.Visibility = (_activeTab == 0 || _activeTab == 1) ? Visibility.Visible : Visibility.Collapsed;
-
-            bool animateTab = (_lastTab >= 0 && _lastTab != _activeTab && _win.IsVisible && PanelWindow.AnimationsAllowed);
+            bool tabChanged = (_lastTab >= 0 && _lastTab != _activeTab);
+            bool animateTab = (tabChanged && _win.IsVisible && PanelWindow.AnimationsAllowed);
+            double slideDx = (_lastTab >= 0 && _activeTab > _lastTab) ? 12 : -12;
             PanelWindow.MoveSegmentedPill(_monTabTrack, _monTabPillTx, 5, _activeTab, animateTab, 324.0);
             _lastTab = _activeTab;
+
+            bool playIntro = (_pendingTabIntro && _win.IsVisible && PanelWindow.AnimationsAllowed);
+            _pendingTabIntro = false;
+
+            if (playIntro)
+            {
+                FluentAnim.SlideFadeIn(_heroContent, tabChanged ? slideDx * 0.6 : 0, tabChanged ? 0 : 6, 200, true);
+                FluentAnim.SlideFadeIn(_detailContent, tabChanged ? slideDx : 0, tabChanged ? 0 : 8, 220, true);
+            }
 
             HardwareTelemetry t = s.Telemetry;
             Color accent = (Color)_win.Resources["AccentColor"];
@@ -165,15 +190,32 @@ namespace HwCharge
             Color warn   = (Color)_win.Resources["WarnColor"];
             Color chg    = (Color)_win.Resources["ChargeColor"];
             Color eco    = (Color)_win.Resources["EcoColor"];
-            Brush mutedBrush = (Brush)_win.Resources["TextMuted"];
+
+            Brush accentBrush = (Brush)_win.Resources["AccentBrush"];
+            Brush turboBrush  = (Brush)_win.Resources["TurboBrush"];
+            Brush warnBrush   = (Brush)_win.Resources["WarnBrush"];
+            Brush chgBrush    = (Brush)_win.Resources["ChargeBrush"];
+            Brush ecoBrush    = (Brush)_win.Resources["EcoBrush"];
 
             if (_activeTab == 0) // 性能
             {
-                _txtHero.Text = t.CpuLoadPct.ToString();
-                _txtUnit.Text = "%";
-                _txtSub.Text  = "处理器占用";
                 Color c = (s.PerfTier == PerfTier.FullBoost) ? turbo : accent;
-                Charts.DrawSparkline(_chartCanvas, s.CpuLoadHist, c, 0, 100, false, 304, 54, "%", mutedBrush);
+                Brush cb = (s.PerfTier == PerfTier.FullBoost) ? turboBrush : accentBrush;
+
+                _txtHeroKind.Text = "处理器占用";
+                _txtHeroVal.Text = t.CpuLoadPct.ToString();
+                _txtHeroVal.Foreground = priBrush;
+                _txtHeroUnit.Text = "%";
+                _txtHeroRightTop.Text = (t.CpuFreqGhz > 0.1) ? string.Format("{0:F2} GHz", t.CpuFreqGhz) : "--";
+                _txtHeroRightTop.Foreground = priBrush;
+                _txtHeroRightSub.Text = (t.CpuPackageWatts > 0.05) ? string.Format("CPU 功耗 {0:F1} W", t.CpuPackageWatts) : "实时负载";
+
+                _dotLegendPri.Fill = cb;
+                _lblLegendPri.Text = string.Format("处理器 {0}%", t.CpuLoadPct);
+                _dotLegendSec.Fill = mutedBrush;
+                _lblLegendSec.Text = string.Format("核显 {0}% · 内存 {1}%", t.GpuLoadPct, t.RamLoadPct);
+
+                Charts.DrawSparkline(_chartCanvas, s.CpuLoadHist, c, 0, 100, false, 304, 60, "%", mutedBrush);
 
                 _mCpuFreq.Text  = (t.CpuFreqGhz > 0.1) ? string.Format("{0:F2} GHz", t.CpuFreqGhz) : "--";
                 _mCpuPkg.Text   = (t.CpuPackageWatts > 0.05) ? string.Format("{0:F1} W", t.CpuPackageWatts) : "--";
@@ -204,31 +246,47 @@ namespace HwCharge
                 if (heroT <= 0)
                     for (int i = 0; i < items.Count; i++) if (items[i].TempC > heroT) heroT = items[i].TempC;
 
-                _txtHero.Text = (heroT > 0) ? heroT.ToString() : "--";
-                _txtUnit.Text = "℃";
-                _txtSub.Text  = "处理器温度";
-                Charts.DrawSparkline(_chartCanvas, s.TempHist, (heroT >= 85) ? turbo : warn, 30, 100, false, 304, 54, "℃", mutedBrush);
+                bool isHot = heroT >= 85;
+                _txtHeroKind.Text = "处理器温度";
+                _txtHeroVal.Text = (heroT > 0) ? heroT.ToString() : "--";
+                _txtHeroVal.Foreground = isHot ? turboBrush : priBrush;
+                _txtHeroUnit.Text = "℃";
+                int fanMax = Math.Max(t.Fan0Rpm, t.Fan1Rpm);
+                _txtHeroRightTop.Text = (fanMax < 0) ? "--" : (fanMax == 0 ? "风扇停转" : (fanMax + " RPM"));
+                _txtHeroRightTop.Foreground = priBrush;
+                _txtHeroRightSub.Text = (items.Count > 0) ? string.Format("{0} 个温区在线", items.Count) : "无温区数据";
+
+                _dotLegendPri.Fill = isHot ? turboBrush : warnBrush;
+                _lblLegendPri.Text = (heroT > 0) ? string.Format("当前 {0} ℃", heroT) : "当前 --";
+                _dotLegendSec.Fill = mutedBrush;
+                _lblLegendSec.Text = (t.BatteryTempC > 0) ? string.Format("电芯 {0} ℃", t.BatteryTempC) : "60 秒曲线";
+
+                Charts.DrawSparkline(_chartCanvas, s.TempHist, isHot ? turbo : warn, 30, 100, false, 304, 60, "℃", mutedBrush);
 
                 _mFanL.Text = (t.Fan0Rpm < 0) ? "--" : (t.Fan0Rpm == 0 ? "停转" : (t.Fan0Rpm + " RPM"));
                 _mFanR.Text = (t.Fan1Rpm < 0) ? "--" : (t.Fan1Rpm == 0 ? "停转" : (t.Fan1Rpm + " RPM"));
 
+                _txtThermEmpty.Visibility = (items.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
+                _heatBarsHost.Visibility  = (items.Count > 0)  ? Visibility.Visible : Visibility.Collapsed;
+
                 Charts.RenderHeatBars(
                     _heatBarsHost, items,
                     (Brush)_win.Resources["CoolBarBrush"],
-                    (Brush)_win.Resources["WarnBrush"],
-                    (Brush)_win.Resources["TurboBrush"],
+                    warnBrush,
+                    turboBrush,
                     (Brush)_win.Resources["TrackBg"],
-                    (Brush)_win.Resources["TextPrimary"],
-                    (Brush)_win.Resources["TextSecondary"]);
+                    priBrush,
+                    secBrush,
+                    playIntro);
             }
-            else if (_activeTab == 2) // 供电（实时输入/输出功率动态图 + USB-C 供电 + 电池信息）
+            else if (_activeTab == 2) // 供电
             {
                 int pct = s.Power.Percent >= 0 ? s.Power.Percent : t.BatteryPercent;
                 string cpuWStr = (t.CpuPackageWatts > 0.05) ? string.Format("{0:F1} W", t.CpuPackageWatts) : "--";
 
                 double peakPosW, peakNegW;
                 bool isBidir = Charts.DrawPowerDynamicsChart(
-                    _pwrChartCanvas,
+                    _chartCanvas,
                     s.NetBatPowerHist,
                     s.CpuPkgHist,
                     t.FlowKind,
@@ -237,81 +295,82 @@ namespace HwCharge
                     accent,
                     (Brush)_win.Resources["DividerBrush"],
                     mutedBrush,
-                    306, 70,
+                    304, 60,
                     out peakPosW,
                     out peakNegW);
 
+                _txtHeroUnit.Text = "W";
                 if (t.FlowKind == PowerFlowKind.AcCharging)
                 {
                     double chgW = Math.Abs(t.PowerWatts);
-                    _txtPwrHeroKind.Text    = "电池输入";
-                    _txtPwrHero.Text        = string.Format("+{0:F1}", chgW);
-                    _txtPwrHero.Foreground  = (Brush)_win.Resources["ChargeBrush"];
-                    _txtPwrState.Text       = "充电中";
-                    _txtPwrState.Foreground = (Brush)_win.Resources["ChargeBrush"];
-                    _txtPwrSub.Text         = string.Format("电量 {0}% · 温度 {1}", pct >= 0 ? pct.ToString() : "--", t.BatteryTempC > 0 ? (t.BatteryTempC + " ℃") : "--");
+                    _txtHeroKind.Text = "电池输入";
+                    _txtHeroVal.Text = string.Format("+{0:F1}", chgW);
+                    _txtHeroVal.Foreground = chgBrush;
+                    _txtHeroRightTop.Text = "充电中";
+                    _txtHeroRightTop.Foreground = chgBrush;
+                    _txtHeroRightSub.Text = string.Format("电量 {0}% · 温度 {1}", pct >= 0 ? pct.ToString() : "--", t.BatteryTempC > 0 ? (t.BatteryTempC + " ℃") : "--");
                 }
                 else if (t.FlowKind == PowerFlowKind.DcDischarging && !t.OnAc)
                 {
                     double disW = Math.Abs(t.PowerWatts);
-                    _txtPwrHeroKind.Text    = "整机功耗";
-                    _txtPwrHero.Text        = string.Format("{0:F1}", disW);
-                    _txtPwrHero.Foreground  = (Brush)_win.Resources["WarnBrush"];
-                    _txtPwrState.Text       = "电池输出";
-                    _txtPwrState.Foreground = (Brush)_win.Resources["WarnBrush"];
-                    _txtPwrSub.Text         = string.Format("使用电池 · 电量 {0}%", pct >= 0 ? pct.ToString() : "--");
+                    _txtHeroKind.Text = "整机功耗";
+                    _txtHeroVal.Text = string.Format("{0:F1}", disW);
+                    _txtHeroVal.Foreground = warnBrush;
+                    _txtHeroRightTop.Text = "电池输出";
+                    _txtHeroRightTop.Foreground = warnBrush;
+                    _txtHeroRightSub.Text = string.Format("使用电池 · 电量 {0}%", pct >= 0 ? pct.ToString() : "--");
                 }
                 else if (t.FlowKind == PowerFlowKind.DcDischarging)
                 {
                     double disW = Math.Abs(t.PowerWatts);
-                    _txtPwrHeroKind.Text    = "电池输出";
-                    _txtPwrHero.Text        = string.Format("-{0:F1}", disW);
-                    _txtPwrHero.Foreground  = (Brush)_win.Resources["WarnBrush"];
-                    _txtPwrState.Text       = "供电辅助";
-                    _txtPwrState.Foreground = (Brush)_win.Resources["WarnBrush"];
-                    _txtPwrSub.Text         = string.Format("已接电源 · 电量 {0}%", pct >= 0 ? pct.ToString() : "--");
+                    _txtHeroKind.Text = "电池输出";
+                    _txtHeroVal.Text = string.Format("-{0:F1}", disW);
+                    _txtHeroVal.Foreground = warnBrush;
+                    _txtHeroRightTop.Text = "供电辅助";
+                    _txtHeroRightTop.Foreground = warnBrush;
+                    _txtHeroRightSub.Text = string.Format("已接电源 · 电量 {0}%", pct >= 0 ? pct.ToString() : "--");
                 }
                 else
                 {
-                    _txtPwrHeroKind.Text    = "CPU 功耗";
-                    _txtPwrHero.Text        = (t.CpuPackageWatts > 0.05) ? string.Format("{0:F1}", t.CpuPackageWatts) : "--";
-                    _txtPwrHero.Foreground  = (Brush)_win.Resources["TextPrimary"];
-                    _txtPwrState.Text       = HomePageController.FormatAcIdleChargeStatus(s, pct);
-                    _txtPwrState.Foreground = (Brush)_win.Resources["TextSecondary"];
-                    _txtPwrSub.Text         = string.Format("电量 {0}% · 电池 0 W", pct >= 0 ? pct.ToString() : "--");
+                    _txtHeroKind.Text = "CPU 功耗";
+                    _txtHeroVal.Text = (t.CpuPackageWatts > 0.05) ? string.Format("{0:F1}", t.CpuPackageWatts) : "--";
+                    _txtHeroVal.Foreground = priBrush;
+                    _txtHeroRightTop.Text = HomePageController.FormatAcIdleChargeStatus(s, pct);
+                    _txtHeroRightTop.Foreground = secBrush;
+                    _txtHeroRightSub.Text = string.Format("电量 {0}% · 电池 0 W", pct >= 0 ? pct.ToString() : "--");
                 }
 
                 if (isBidir)
                 {
-                    _dotPwrPri.Fill = (Brush)_win.Resources["ChargeBrush"];
-                    _lblPwrPri.Text = (t.FlowKind == PowerFlowKind.AcCharging)
-                        ? string.Format("电池输入 +{0:F1} W", Math.Abs(t.PowerWatts))
+                    _dotLegendPri.Fill = chgBrush;
+                    _lblLegendPri.Text = (t.FlowKind == PowerFlowKind.AcCharging)
+                        ? string.Format("输入 +{0:F1} W", Math.Abs(t.PowerWatts))
                         : string.Format("输入峰值 +{0:F1} W", peakPosW);
-                    _dotPwrSec.Fill = (Brush)_win.Resources["WarnBrush"];
-                    _lblPwrSec.Text = (t.FlowKind == PowerFlowKind.DcDischarging)
-                        ? string.Format("电池输出 -{0:F1} W", Math.Abs(t.PowerWatts))
+                    _dotLegendSec.Fill = warnBrush;
+                    _lblLegendSec.Text = (t.FlowKind == PowerFlowKind.DcDischarging)
+                        ? string.Format("输出 -{0:F1} W", Math.Abs(t.PowerWatts))
                         : string.Format("输出峰值 -{0:F1} W", peakNegW);
                 }
                 else if (t.FlowKind == PowerFlowKind.AcCharging)
                 {
-                    _dotPwrPri.Fill = (Brush)_win.Resources["ChargeBrush"];
-                    _lblPwrPri.Text = string.Format("电池输入 +{0:F1} W", Math.Abs(t.PowerWatts));
-                    _dotPwrSec.Fill = (Brush)_win.Resources["AccentBrush"];
-                    _lblPwrSec.Text = "CPU 功耗 " + cpuWStr;
+                    _dotLegendPri.Fill = chgBrush;
+                    _lblLegendPri.Text = string.Format("电池输入 +{0:F1} W", Math.Abs(t.PowerWatts));
+                    _dotLegendSec.Fill = accentBrush;
+                    _lblLegendSec.Text = "CPU 功耗 " + cpuWStr;
                 }
-                else if (t.OnAc)
+                else if (t.FlowKind == PowerFlowKind.DcDischarging)
                 {
-                    _dotPwrPri.Fill = (Brush)_win.Resources["AccentBrush"];
-                    _lblPwrPri.Text = "CPU 功耗 " + cpuWStr;
-                    _dotPwrSec.Fill = (Brush)_win.Resources["TextMuted"];
-                    _lblPwrSec.Text = "未充放电";
+                    _dotLegendPri.Fill = warnBrush;
+                    _lblLegendPri.Text = string.Format("电池输出 -{0:F1} W", Math.Abs(t.PowerWatts));
+                    _dotLegendSec.Fill = accentBrush;
+                    _lblLegendSec.Text = "CPU 功耗 " + cpuWStr;
                 }
                 else
                 {
-                    _dotPwrPri.Fill = (Brush)_win.Resources["WarnBrush"];
-                    _lblPwrPri.Text = string.Format("电池输出 -{0:F1} W", Math.Abs(t.PowerWatts));
-                    _dotPwrSec.Fill = (Brush)_win.Resources["AccentBrush"];
-                    _lblPwrSec.Text = "CPU 功耗 " + cpuWStr;
+                    _dotLegendPri.Fill = accentBrush;
+                    _lblLegendPri.Text = "CPU 功耗 " + cpuWStr;
+                    _dotLegendSec.Fill = mutedBrush;
+                    _lblLegendSec.Text = "未充放电";
                 }
 
                 _mPdPort.Text = t.OnAc ? (t.PdPort > 0 ? ("USB-C " + t.PdPort) : "已接电源") : "未接电源";
@@ -332,22 +391,37 @@ namespace HwCharge
             else if (_activeTab == 3) // 磁盘
             {
                 double totalMB = t.DiskReadMBs + t.DiskWriteMBs;
-                _txtDiskHero.Text = string.Format("{0:F1}", totalMB);
-                _lblDiskR.Text    = string.Format("读取 {0:F1} MB/s", t.DiskReadMBs);
-                _lblDiskW.Text    = string.Format("写入 {0:F1} MB/s", t.DiskWriteMBs);
-                Charts.DrawDualSparkline(_diskChartCanvas, s.DiskReadHist, accent, s.DiskWriteHist, chg, 15.0, 304, 86, " MB/s", mutedBrush, false);
+                _txtHeroKind.Text = "系统盘读写";
+                _txtHeroVal.Text = string.Format("{0:F1}", totalMB);
+                _txtHeroVal.Foreground = priBrush;
+                _txtHeroUnit.Text = "MB/s";
+                _txtHeroRightTop.Text = string.Format("活动 {0}%", t.DiskActivePct);
+                _txtHeroRightTop.Foreground = priBrush;
+                _txtHeroRightSub.Text = (t.DiskCTotalGb > 1) ? string.Format("C 盘可用 {0:F0} GB", t.DiskCFreeGb) : "--";
+
+                _dotLegendPri.Fill = accentBrush;
+                _lblLegendPri.Text = string.Format("读取 {0:F1} MB/s", t.DiskReadMBs);
+                _dotLegendSec.Fill = chgBrush;
+                _lblLegendSec.Text = string.Format("写入 {0:F1} MB/s", t.DiskWriteMBs);
+
+                Charts.DrawDualSparkline(_chartCanvas, s.DiskReadHist, accent, s.DiskWriteHist, chg, 15.0, 304, 60, " MB/s", mutedBrush, false);
 
                 if (t.DiskCTotalGb > 1)
                 {
                     double used = Math.Max(0, t.DiskCTotalGb - t.DiskCFreeGb);
                     double ratio = Math.Max(0.02, Math.Min(1.0, used / t.DiskCTotalGb));
-                    _mDiskFree.Text = string.Format("可用 {0:F0} GB / {1:F0} GB", t.DiskCFreeGb, t.DiskCTotalGb);
+                    int usedPct = (int)Math.Round(ratio * 100.0);
+                    _mDiskPct.Text   = string.Format("已用 {0}%", usedPct);
+                    _mDiskUsed.Text  = string.Format("{0:F0} GB", used);
+                    _mDiskFree.Text  = string.Format("{0:F0} GB", t.DiskCFreeGb);
+                    _mDiskTotal.Text = string.Format("{0:F0} GB", t.DiskCTotalGb);
                     _colDiskUsed.Width = new GridLength(ratio, GridUnitType.Star);
                     _colDiskFree.Width = new GridLength(Math.Max(0.001, 1.0 - ratio), GridUnitType.Star);
+                    if (playIntro) FluentAnim.ScaleBarX(_barDiskUsed, true, 340, 40);
                 }
                 else
                 {
-                    _mDiskFree.Text = "--";
+                    _mDiskPct.Text = _mDiskUsed.Text = _mDiskFree.Text = _mDiskTotal.Text = "--";
                 }
                 _mDiskAct.Text = t.DiskActivePct + "%";
                 _mDiskR.Text   = string.Format("{0:F1} MB/s", Math.Max(t.DiskReadMBs, GetPeak(s.DiskReadHist)));
@@ -356,19 +430,47 @@ namespace HwCharge
             else // 网络
             {
                 double totalKB = t.NetDownKBs + t.NetUpKBs;
+                _txtHeroKind.Text = "网络速率";
+                _txtHeroVal.Foreground = priBrush;
                 if (totalKB >= 1024)
                 {
-                    _txtNetHero.Text = string.Format("{0:F1}", totalKB / 1024.0);
-                    _txtNetUnit.Text = "MB/s";
+                    _txtHeroVal.Text = string.Format("{0:F1}", totalKB / 1024.0);
+                    _txtHeroUnit.Text = "MB/s";
                 }
                 else
                 {
-                    _txtNetHero.Text = string.Format("{0:F0}", totalKB);
-                    _txtNetUnit.Text = "KB/s";
+                    _txtHeroVal.Text = string.Format("{0:F0}", totalKB);
+                    _txtHeroUnit.Text = "KB/s";
                 }
-                _lblNetDown.Text = "下行 " + FormatRate(t.NetDownKBs);
-                _lblNetUp.Text   = "上行 " + FormatRate(t.NetUpKBs);
-                Charts.DrawDualSparkline(_netChartCanvas, s.NetDownHist, accent, s.NetUpHist, eco, 200.0, 304, 86, " KB/s", mutedBrush, false);
+                _txtHeroRightTop.Text = string.IsNullOrEmpty(t.NetKind) ? "离线" : t.NetKind;
+                _txtHeroRightTop.Foreground = priBrush;
+                _txtHeroRightSub.Text = (t.NetConnected && t.NetLinkMbps > 0) ? (t.NetLinkMbps + " Mbps") : "未连接";
+
+                _dotLegendPri.Fill = accentBrush;
+                _lblLegendPri.Text = "下行 " + FormatRate(t.NetDownKBs);
+                _dotLegendSec.Fill = ecoBrush;
+                _lblLegendSec.Text = "上行 " + FormatRate(t.NetUpKBs);
+
+                Charts.DrawDualSparkline(_chartCanvas, s.NetDownHist, accent, s.NetUpHist, eco, 200.0, 304, 60, " KB/s", mutedBrush, false);
+
+                double sumDn = SumPositive(s.NetDownHist);
+                double sumUp = SumPositive(s.NetUpHist);
+                double sumAll = sumDn + sumUp;
+                if (sumAll > 1.0)
+                {
+                    double dnRatio = Math.Max(0.05, Math.Min(0.95, sumDn / sumAll));
+                    int dnPct = (int)Math.Round(sumDn * 100.0 / sumAll);
+                    _mNetShare.Text = string.Format("下行 {0}% · 上行 {1}%", dnPct, 100 - dnPct);
+                    _colNetDown.Width = new GridLength(dnRatio, GridUnitType.Star);
+                    _colNetUp.Width   = new GridLength(Math.Max(0.001, 1.0 - dnRatio), GridUnitType.Star);
+                }
+                else
+                {
+                    _mNetShare.Text = "等待流量";
+                    _colNetDown.Width = new GridLength(0.5, GridUnitType.Star);
+                    _colNetUp.Width   = new GridLength(0.5, GridUnitType.Star);
+                }
+                if (playIntro) FluentAnim.ScaleBarX(_barNetRatioGrid, true, 340, 40);
 
                 _mNetKind.Text = string.IsNullOrEmpty(t.NetKind) ? "离线" : t.NetKind;
                 _mNetLink.Text = (t.NetConnected && t.NetLinkMbps > 0) ? (t.NetLinkMbps + " Mbps") : "--";
@@ -384,6 +486,15 @@ namespace HwCharge
             for (int i = 0; i < arr.Length; i++)
                 if (!double.IsNaN(arr[i]) && arr[i] > max) max = arr[i];
             return max;
+        }
+
+        private static double SumPositive(double[] arr)
+        {
+            if (arr == null) return 0;
+            double sum = 0;
+            for (int i = 0; i < arr.Length; i++)
+                if (!double.IsNaN(arr[i]) && arr[i] > 0) sum += arr[i];
+            return sum;
         }
 
         private static string FormatRate(double kbs)

@@ -23,6 +23,7 @@ namespace HwCharge
         private readonly FrameworkElement[] _tabPanels;
         private int _activeTab = 0;
         private int _lastTab = -1;
+        private bool _pendingTabIntro = false;
 
         public int ActiveTab { get { return _activeTab; } }
 
@@ -295,6 +296,7 @@ namespace HwCharge
                 {
                     _host.SetMeetingAutoEnabledAsync(true);
                     _meetBrightRow.Visibility = Visibility.Visible;
+                    FluentAnim.SlideFadeIn(_meetBrightRow, 0, -4, 180, _win.IsVisible);
                 }
             };
             _chkMeetingAuto.Unchecked += delegate
@@ -346,11 +348,24 @@ namespace HwCharge
             bool elevated = WmiBatteryClient.IsElevated();
             _txtPrivStatus.Text    = elevated ? "已开启" : "未开启";
             _btnElevate.Visibility = elevated ? Visibility.Collapsed : Visibility.Visible;
+
+            // 为设置页全部拨动开关挂载仅点击触发的非线性弹性动画（初始化与读回保持瞬准零错位）
+            CheckBox[] switches = new[]
+            {
+                _chkWorkday, _chkWeekend, _chkBootApply, _chkFnLock,
+                _chkMeetingAuto, _chkLowBatLock, _chkSmartAlerts, _chkAutoStart
+            };
+            for (int i = 0; i < switches.Length; i++) FluentAnim.AttachSwitchSpring(switches[i]);
         }
 
         public void SelectTab(int idx)
         {
-            _activeTab = Math.Max(0, Math.Min(2, idx));
+            int next = Math.Max(0, Math.Min(2, idx));
+            if (next != _activeTab)
+            {
+                _pendingTabIntro = true;
+                _activeTab = next;
+            }
             if (_activeTab == 1)
             {
                 SyncSlidersToPreset(_host.CurrentTuningPreset);
@@ -371,6 +386,7 @@ namespace HwCharge
 
         public void OnNavigatedTo()
         {
+            _pendingTabIntro = true;
             RefreshAutoStartAsync();
             if (_activeTab == 1)
             {
@@ -530,9 +546,17 @@ namespace HwCharge
                 _tabLabels[i].FontWeight = (i == _activeTab) ? FontWeights.SemiBold : FontWeights.Normal;
             }
 
-            bool animTab = (_lastTab >= 0 && _lastTab != _activeTab && _win.IsVisible && PanelWindow.AnimationsAllowed);
+            bool tabChanged = (_lastTab >= 0 && _lastTab != _activeTab);
+            bool animTab = (tabChanged && _win.IsVisible && PanelWindow.AnimationsAllowed);
+            double slideDx = (_lastTab >= 0 && _activeTab > _lastTab) ? 12 : -12;
             PanelWindow.MoveSegmentedPill(_setTabTrack, _setTabPillTx, 3, _activeTab, animTab, 324.0);
             _lastTab = _activeTab;
+
+            if (_pendingTabIntro && _win.IsVisible && PanelWindow.AnimationsAllowed)
+            {
+                FluentAnim.SlideFadeIn(_tabPanels[_activeTab], tabChanged ? slideDx : 0, tabChanged ? 0 : 8, 210, true);
+            }
+            _pendingTabIntro = false;
 
             if (_activeTab == 0)
             {
@@ -572,9 +596,15 @@ namespace HwCharge
             else
                 _txtModeDesc.Text = "按设定电量区间自动开始和停止充电";
 
-            // 渐进披露：仅在对应模式下展开配置
-            _panelAdaptiveConfig.Visibility = (idx == 0) ? Visibility.Visible : Visibility.Collapsed;
-            _panelCustomConfig.Visibility   = (idx == 3) ? Visibility.Visible : Visibility.Collapsed;
+            // 渐进披露：仅在对应模式下展开配置，带平滑渐入
+            Visibility adpVis = (idx == 0) ? Visibility.Visible : Visibility.Collapsed;
+            Visibility cusVis = (idx == 3) ? Visibility.Visible : Visibility.Collapsed;
+            bool adpRevealed = (_panelAdaptiveConfig.Visibility != Visibility.Visible && adpVis == Visibility.Visible && animate);
+            bool cusRevealed = (_panelCustomConfig.Visibility != Visibility.Visible && cusVis == Visibility.Visible && animate);
+            _panelAdaptiveConfig.Visibility = adpVis;
+            _panelCustomConfig.Visibility   = cusVis;
+            if (adpRevealed) FluentAnim.SlideFadeIn(_panelAdaptiveConfig, 0, -4, 180, true);
+            if (cusRevealed) FluentAnim.SlideFadeIn(_panelCustomConfig, 0, -4, 180, true);
 
             if (idx == 0)
             {
@@ -700,9 +730,12 @@ namespace HwCharge
 
         private void StylePresetCard(Button btn, Ellipse dot, bool selected)
         {
+            bool wasVisible = (dot.Visibility == Visibility.Visible);
             btn.BorderBrush = (Brush)_win.Resources[selected ? "HoverRim" : "CardRim"];
             btn.Background  = (Brush)_win.Resources[selected ? "CardHoverBg" : "CardBg"];
             dot.Visibility  = selected ? Visibility.Visible : Visibility.Collapsed;
+            if (selected && !wasVisible && _win.IsVisible && PanelWindow.AnimationsAllowed)
+                FluentAnim.PopIn(dot, true, 200);
         }
 
         private static void SetSegText(TextBlock tb, bool active, Brush activeBrush, Brush idleBrush)
