@@ -14,21 +14,10 @@ namespace HwCharge
         private readonly PanelWindow _win;
         public readonly Grid Root;
 
-        private readonly TextBlock _txtPowerKind, _txtPowerVal, _txtLiveTemp, _txtLiveFreq, _txtLiveLoad, _txtLiveFan;
+        private readonly TextBlock _txtPowerKind, _txtPowerVal, _txtLiveTemp, _txtLiveFreq, _txtLiveFan;
+        private readonly TextBlock _txtLiveBatPct, _icoLiveBatChg;
+        private readonly StackPanel _batMetricCol;
         private readonly Canvas _powerSparkCanvas;
-
-        private readonly TextBlock _icoBat, _txtBatPct, _txtBatStatus, _txtBatRange;
-        private readonly Button _btnBatRange;
-        private readonly Grid _chgTrackGrid;
-        private readonly Border _chgPill;
-        private readonly TranslateTransform _chgPillTx;
-        private readonly TextBlock _lblChgAdaptive, _lblChgProtect, _lblChgFull;
-
-        private readonly Button _btnQuickMic, _btnQuickAwake, _btnQuickHz, _btnQuickAudio;
-        private readonly TextBlock _icoQuickMic, _lblQuickMic, _txtQuickMic;
-        private readonly TextBlock _icoQuickAwake, _lblQuickAwake, _txtQuickAwake;
-        private readonly TextBlock _icoQuickHz, _txtQuickHz;
-        private readonly TextBlock _icoQuickAudio, _txtQuickAudio;
 
         private readonly TextBlock _icoHomeBright, _txtHomeBright;
         private readonly Slider _sldHomeBright;
@@ -36,6 +25,18 @@ namespace HwCharge
         private bool _brightSuppress;
         private bool _brightDragging;
         private DateTime _brightHoldUntilUtc = DateTime.MinValue;
+
+        private readonly TextBlock _lblHomeAudTitle;
+        private readonly Border _homeAudTrackBorder, _homeAudPill;
+        private readonly Grid _homeAudTrack;
+        private readonly TranslateTransform _homeAudPillTx;
+        private readonly Button _btnAudSmart, _btnAudComm, _btnAudMusic, _btnAudPure;
+        private readonly TextBlock _lblAudSmart, _lblAudComm, _lblAudMusic, _lblAudPure;
+
+        private readonly Button _btnQuickMic, _btnQuickAwake, _btnQuickHz;
+        private readonly TextBlock _icoQuickMic, _lblQuickMic, _txtQuickMic;
+        private readonly TextBlock _icoQuickAwake, _lblQuickAwake, _txtQuickAwake;
+        private readonly TextBlock _icoQuickHz, _txtQuickHz;
 
         private readonly Canvas _turboSweepCanvas;
         private readonly Border _turboSweepBar, _perfPill;
@@ -45,8 +46,7 @@ namespace HwCharge
         private readonly TextBlock _lblPerfEco, _lblPerfBal, _lblPerfTurbo, _txtPerfMeta;
 
         private int _lastPerfIdx = -1;
-        private int _lastChgIdx = -1;
-        private bool _chgIsCustom;
+        private int _lastAudIdx = -1;
         private bool _turboAnimRunning;
 
         public bool IsBrightnessBusy
@@ -71,50 +71,10 @@ namespace HwCharge
             _powerSparkCanvas = (Canvas)Root.FindName("PowerSparkCanvas");
             _txtLiveTemp      = (TextBlock)Root.FindName("TxtLiveTemp");
             _txtLiveFreq      = (TextBlock)Root.FindName("TxtLiveFreq");
-            _txtLiveLoad      = (TextBlock)Root.FindName("TxtLiveLoad");
             _txtLiveFan       = (TextBlock)Root.FindName("TxtLiveFan");
-
-            _icoBat         = (TextBlock)Root.FindName("IcoBat");
-            _txtBatPct      = (TextBlock)Root.FindName("TxtBatPct");
-            _txtBatStatus   = (TextBlock)Root.FindName("TxtBatStatus");
-            _txtBatRange    = (TextBlock)Root.FindName("TxtBatRange");
-            _btnBatRange    = (Button)Root.FindName("BtnBatRange");
-            _chgTrackGrid   = (Grid)Root.FindName("ChgTrackGrid");
-            _chgPill        = (Border)Root.FindName("ChgPill");
-            _chgPillTx      = (TranslateTransform)Root.FindName("ChgPillTx");
-            _lblChgAdaptive = (TextBlock)Root.FindName("LblChgAdaptive");
-            _lblChgProtect  = (TextBlock)Root.FindName("LblChgProtect");
-            _lblChgFull     = (TextBlock)Root.FindName("LblChgFull");
-
-            _btnBatRange.Click += delegate { _host.RefreshAllAsync(true); };
-            _chgTrackGrid.SizeChanged += delegate
-            {
-                if (!_chgIsCustom && _lastChgIdx >= 0) PanelWindow.MoveSegmentedPill(_chgTrackGrid, _chgPillTx, 3, _lastChgIdx, false, 300.0);
-            };
-            ((Button)Root.FindName("BtnChgAdaptive")).Click += delegate { _host.SwitchChargeModeAsync(ChargeControlMode.Adaptive); };
-            ((Button)Root.FindName("BtnChgProtect")).Click  += delegate { _host.SwitchChargeModeAsync(ChargeControlMode.Protect70); };
-            ((Button)Root.FindName("BtnChgFull")).Click     += delegate { _host.SwitchChargeModeAsync(ChargeControlMode.FullOnce); };
-
-            _btnQuickMic   = (Button)Root.FindName("BtnQuickMic");
-            _btnQuickAwake = (Button)Root.FindName("BtnQuickAwake");
-            _btnQuickHz    = (Button)Root.FindName("BtnQuickHz");
-            _btnQuickAudio = (Button)Root.FindName("BtnQuickAudio");
-
-            _icoQuickMic   = (TextBlock)Root.FindName("IcoQuickMic");
-            _lblQuickMic   = (TextBlock)Root.FindName("LblQuickMic");
-            _txtQuickMic   = (TextBlock)Root.FindName("TxtQuickMic");
-            _icoQuickAwake = (TextBlock)Root.FindName("IcoQuickAwake");
-            _lblQuickAwake = (TextBlock)Root.FindName("LblQuickAwake");
-            _txtQuickAwake = (TextBlock)Root.FindName("TxtQuickAwake");
-            _icoQuickHz    = (TextBlock)Root.FindName("IcoQuickHz");
-            _txtQuickHz    = (TextBlock)Root.FindName("TxtQuickHz");
-            _icoQuickAudio = (TextBlock)Root.FindName("IcoQuickAudio");
-            _txtQuickAudio = (TextBlock)Root.FindName("TxtQuickAudio");
-
-            _btnQuickMic.Click   += delegate { _host.ToggleMicMuteAsync(); };
-            _btnQuickAwake.Click += delegate { _host.ToggleKeepAwake(); };
-            _btnQuickHz.Click    += delegate { _host.ToggleRefreshRateAsync(); };
-            _btnQuickAudio.Click += delegate { _host.CycleAudioModeAsync(); };
+            _txtLiveBatPct    = (TextBlock)Root.FindName("TxtLiveBatPct");
+            _icoLiveBatChg    = (TextBlock)Root.FindName("IcoLiveBatChg");
+            _batMetricCol     = (StackPanel)Root.FindName("BatMetricCol");
 
             _icoHomeBright = (TextBlock)Root.FindName("IcoHomeBright");
             _sldHomeBright = (Slider)Root.FindName("SldHomeBright");
@@ -141,6 +101,46 @@ namespace HwCharge
                     _brightDebounce.Start();
                 }
             };
+
+            _lblHomeAudTitle    = (TextBlock)Root.FindName("LblHomeAudTitle");
+            _homeAudTrackBorder = (Border)Root.FindName("HomeAudTrackBorder");
+            _homeAudTrack       = (Grid)Root.FindName("HomeAudTrack");
+            _homeAudPill        = (Border)Root.FindName("HomeAudPill");
+            _homeAudPillTx      = (TranslateTransform)Root.FindName("HomeAudPillTx");
+            _btnAudSmart        = (Button)Root.FindName("BtnHomeAudSmart");
+            _btnAudComm         = (Button)Root.FindName("BtnHomeAudComm");
+            _btnAudMusic        = (Button)Root.FindName("BtnHomeAudMusic");
+            _btnAudPure         = (Button)Root.FindName("BtnHomeAudPure");
+            _lblAudSmart        = (TextBlock)Root.FindName("LblHomeAudSmart");
+            _lblAudComm         = (TextBlock)Root.FindName("LblHomeAudComm");
+            _lblAudMusic        = (TextBlock)Root.FindName("LblHomeAudMusic");
+            _lblAudPure         = (TextBlock)Root.FindName("LblHomeAudPure");
+
+            _homeAudTrack.SizeChanged += delegate
+            {
+                if (_lastAudIdx >= 0) PanelWindow.MoveSegmentedPill(_homeAudTrack, _homeAudPillTx, 4, _lastAudIdx, false, 300.0);
+            };
+            _btnAudSmart.Click += delegate { _host.SetAudioModeAsync(NahimicAudioMode.Smart); };
+            _btnAudComm.Click  += delegate { _host.SetAudioModeAsync(NahimicAudioMode.Communication); };
+            _btnAudMusic.Click += delegate { _host.SetAudioModeAsync(NahimicAudioMode.Music); };
+            _btnAudPure.Click  += delegate { _host.SetAudioModeAsync(NahimicAudioMode.PureOff); };
+
+            _btnQuickMic   = (Button)Root.FindName("BtnQuickMic");
+            _btnQuickAwake = (Button)Root.FindName("BtnQuickAwake");
+            _btnQuickHz    = (Button)Root.FindName("BtnQuickHz");
+
+            _icoQuickMic   = (TextBlock)Root.FindName("IcoQuickMic");
+            _lblQuickMic   = (TextBlock)Root.FindName("LblQuickMic");
+            _txtQuickMic   = (TextBlock)Root.FindName("TxtQuickMic");
+            _icoQuickAwake = (TextBlock)Root.FindName("IcoQuickAwake");
+            _lblQuickAwake = (TextBlock)Root.FindName("LblQuickAwake");
+            _txtQuickAwake = (TextBlock)Root.FindName("TxtQuickAwake");
+            _icoQuickHz    = (TextBlock)Root.FindName("IcoQuickHz");
+            _txtQuickHz    = (TextBlock)Root.FindName("TxtQuickHz");
+
+            _btnQuickMic.Click   += delegate { _host.ToggleMicMuteAsync(); };
+            _btnQuickAwake.Click += delegate { _host.ToggleKeepAwake(); };
+            _btnQuickHz.Click    += delegate { _host.ToggleRefreshRateAsync(); };
 
             _turboSweepCanvas = (Canvas)Root.FindName("TurboSweepCanvas");
             _turboSweepBar    = (Border)Root.FindName("TurboSweepBar");
@@ -209,7 +209,7 @@ namespace HwCharge
             Brush sec = (Brush)_win.Resources["TextSecondary"];
             Brush muted = (Brush)_win.Resources["TextMuted"];
 
-            // 1. 顶部实时遥测卡
+            // 1. 顶部紧凑实时状态卡
             bool showSys = !t.OnAc && t.SystemWatts > 0.2;
             double mainW = showSys ? t.SystemWatts : t.CpuPackageWatts;
             _txtPowerKind.Text = showSys ? "整机功耗" : "CPU 功耗";
@@ -225,82 +225,95 @@ namespace HwCharge
             _txtLiveTemp.Foreground = (t.CpuTempC >= 85) ? (Brush)_win.Resources["TurboBrush"]
                                     : (t.CpuTempC >= 75) ? (Brush)_win.Resources["WarnBrush"] : pri;
             _txtLiveFreq.Text = (t.CpuFreqGhz > 0.1) ? string.Format("{0:F2} GHz", t.CpuFreqGhz) : "--";
-            _txtLiveLoad.Text = t.CpuLoadPct + "%";
 
             int fanMax = Math.Max(t.Fan0Rpm, t.Fan1Rpm);
             _txtLiveFan.Text = (fanMax < 0) ? "--" : (fanMax == 0 ? "停转" : fanMax.ToString());
 
-            // 2. 充电紧凑条
+            // 电量列（充电绿字+图标，悬停 Tooltip 显示充放电功率与限充上限）
             int pct = s.Power.Percent >= 0 ? s.Power.Percent : t.BatteryPercent;
-            _txtBatPct.Text = (pct >= 0) ? (pct + "%") : "--%";
+            _txtLiveBatPct.Text = (pct >= 0) ? (pct + "%") : "--";
+            string flowText;
             if (t.FlowKind == PowerFlowKind.AcCharging)
             {
-                _icoBat.Text = "\uEBA7";
-                _icoBat.Foreground = (Brush)_win.Resources["ChargeBrush"];
-                _txtBatStatus.Text = (t.PowerWatts > 0.3) ? string.Format("充电 {0:F0} W", Math.Abs(t.PowerWatts)) : "充电中";
+                _txtLiveBatPct.Foreground = (Brush)_win.Resources["ChargeBrush"];
+                _icoLiveBatChg.Visibility = Visibility.Visible;
+                flowText = (t.PowerWatts > 0.3) ? string.Format("充电 {0:F1} W", Math.Abs(t.PowerWatts)) : "充电中";
             }
             else if (t.OnAc)
             {
-                _icoBat.Text = "\uE83F";
-                _icoBat.Foreground = pri;
-                _txtBatStatus.Text = FormatAcIdleChargeStatus(s, pct);
+                _txtLiveBatPct.Foreground = pri;
+                _icoLiveBatChg.Visibility = Visibility.Collapsed;
+                flowText = FormatAcIdleChargeStatus(s, pct);
             }
             else
             {
-                _icoBat.Text = "\uE854";
-                _icoBat.Foreground = (pct > 0 && pct <= 20) ? (Brush)_win.Resources["WarnBrush"] : pri;
-                _txtBatStatus.Text = !string.IsNullOrEmpty(t.EtaText) ? ("剩余 " + t.EtaText) : "使用电池";
+                _txtLiveBatPct.Foreground = (pct > 0 && pct <= 20) ? (Brush)_win.Resources["WarnBrush"] : pri;
+                _icoLiveBatChg.Visibility = Visibility.Collapsed;
+                flowText = (Math.Abs(t.PowerWatts) > 0.3) ? string.Format("放电 {0:F1} W", Math.Abs(t.PowerWatts)) : "使用电池";
             }
+            string limText = s.HasChargeLimit
+                ? ((s.ChargeLimit.Upper == 100 && s.ChargeLimit.Lower == 0) ? "上限 100%" : string.Format("限充 {0}–{1}%", s.ChargeLimit.Lower, s.ChargeLimit.Upper))
+                : "限充未同步";
+            _batMetricCol.ToolTip = flowText + " · " + limText;
 
-            _chgIsCustom = (s.ChargeMode == ChargeControlMode.Custom);
-            if (s.ChargePending)
+            // 2. 屏幕音效卡 — 内屏亮度滑块
+            bool hasInternal = s.Display.HasInternalPanel;
+            bool canBright = hasInternal && s.BrightnessPct >= 0 && s.BrightnessPct <= 100;
+            _sldHomeBright.IsEnabled = canBright;
+            _icoHomeBright.Foreground = canBright ? sec : muted;
+            if (!hasInternal)
             {
-                _txtBatRange.Text = "同步中…";
-                _txtBatRange.Foreground = (Brush)_win.Resources["AccentBrush"];
-                _btnBatRange.IsHitTestVisible = false;
+                _txtHomeBright.Text = "外接显示器";
+                _txtHomeBright.FontSize = 11;
+                _txtHomeBright.FontWeight = FontWeights.Normal;
+                _txtHomeBright.Foreground = muted;
             }
-            else if (s.ChargeSyncMismatch)
+            else if (!canBright)
             {
-                _txtBatRange.Text = "未同步";
-                _txtBatRange.Foreground = (Brush)_win.Resources["WarnBrush"];
-                _btnBatRange.IsHitTestVisible = true;
-                _btnBatRange.ToolTip = "点击重新同步";
-            }
-            else if (_chgIsCustom)
-            {
-                _txtBatRange.Text = string.Format("自定义 {0}–{1}%", s.TargetLower, s.TargetUpper);
-                _txtBatRange.Foreground = sec;
-                _btnBatRange.IsHitTestVisible = false;
-            }
-            else if (s.HasChargeLimit)
-            {
-                _txtBatRange.Text = (s.ChargeLimit.Upper == 100 && s.ChargeLimit.Lower == 0)
-                    ? "上限 100%"
-                    : string.Format("{0}–{1}%", s.ChargeLimit.Lower, s.ChargeLimit.Upper);
-                _txtBatRange.Foreground = muted;
-                _btnBatRange.IsHitTestVisible = false;
+                _txtHomeBright.Text = "--";
+                _txtHomeBright.FontSize = 12;
+                _txtHomeBright.FontWeight = FontWeights.SemiBold;
+                _txtHomeBright.Foreground = muted;
             }
             else
             {
-                _txtBatRange.Text = "--";
-                _txtBatRange.Foreground = muted;
-                _btnBatRange.IsHitTestVisible = false;
+                _txtHomeBright.FontSize = 12;
+                _txtHomeBright.FontWeight = FontWeights.SemiBold;
+                _txtHomeBright.Foreground = pri;
+                if (!IsBrightnessBusy)
+                {
+                    _brightSuppress = true;
+                    _sldHomeBright.Value = s.BrightnessPct;
+                    _txtHomeBright.Text  = s.BrightnessPct + "%";
+                    _brightSuppress = false;
+                }
             }
 
-            int chgIdx = (s.ChargeMode == ChargeControlMode.Protect70) ? 1
-                       : (s.ChargeMode == ChargeControlMode.FullOnce)  ? 2 : 0;
-            _chgPill.Visibility = _chgIsCustom ? Visibility.Collapsed : Visibility.Visible;
-            if (!_chgIsCustom)
+            // 屏幕音效卡 — 音效 4 段直选
+            bool audOk = s.AudioMode != NahimicAudioMode.Unavailable;
+            _lblHomeAudTitle.Foreground = audOk ? sec : muted;
+            _homeAudTrackBorder.Opacity = audOk ? 1.0 : 0.45;
+            _btnAudSmart.IsEnabled = audOk;
+            _btnAudComm.IsEnabled  = audOk;
+            _btnAudMusic.IsEnabled = audOk;
+            _btnAudPure.IsEnabled  = audOk;
+            _homeAudPill.Visibility = audOk ? Visibility.Visible : Visibility.Collapsed;
+
+            int audIdx = (s.AudioMode == NahimicAudioMode.Communication) ? 1
+                       : (s.AudioMode == NahimicAudioMode.Music)         ? 2
+                       : (s.AudioMode == NahimicAudioMode.PureOff)       ? 3 : 0;
+            if (audOk)
             {
-                bool animateChg = (_lastChgIdx >= 0 && _lastChgIdx != chgIdx && _win.IsVisible && PanelWindow.AnimationsAllowed);
-                PanelWindow.MoveSegmentedPill(_chgTrackGrid, _chgPillTx, 3, chgIdx, animateChg, 300.0);
-                _lastChgIdx = chgIdx;
+                bool animAud = (_lastAudIdx >= 0 && _lastAudIdx != audIdx && _win.IsVisible && PanelWindow.AnimationsAllowed);
+                PanelWindow.MoveSegmentedPill(_homeAudTrack, _homeAudPillTx, 4, audIdx, animAud, 300.0);
+                _lastAudIdx = audIdx;
             }
-            SetSegText(_lblChgAdaptive, !_chgIsCustom && chgIdx == 0, pri, sec);
-            SetSegText(_lblChgProtect,  !_chgIsCustom && chgIdx == 1, pri, sec);
-            SetSegText(_lblChgFull,     !_chgIsCustom && chgIdx == 2, pri, sec);
+            SetSegText(_lblAudSmart, audOk && audIdx == 0, pri, sec);
+            SetSegText(_lblAudComm,  audOk && audIdx == 1, pri, sec);
+            SetSegText(_lblAudMusic, audOk && audIdx == 2, pri, sec);
+            SetSegText(_lblAudPure,  audOk && audIdx == 3, pri, sec);
 
-            // 3. 2x2 磁贴
+            // 3. 3 列快捷磁贴
             // 麦克风：静音态为哑光暖琥珀实底无框 + WarnBrush 图标与主文字
             _icoQuickMic.Text = s.MicMuted ? "\uEC54" : "\uE720";
             _txtQuickMic.Text = s.MicMuted ? "已静音" : "正常";
@@ -343,58 +356,16 @@ namespace HwCharge
                 _txtQuickAwake.Foreground  = pri;
             }
 
-            // 刷新率：永远保持中性面，不亮蓝框
+            // 刷新率：永远保持中性面，纯外接屏时禁用显示 外接屏
             bool canHz = s.Display.HasInternalPanel && !s.Display.IsCloned && s.Display.MaxHz > s.Display.MinHz;
             _btnQuickHz.IsEnabled   = canHz;
             _btnQuickHz.Background  = (Brush)_win.Resources["CardBg"];
             _btnQuickHz.BorderBrush = (Brush)_win.Resources["CardRim"];
             _icoQuickHz.Foreground  = pri;
             _txtQuickHz.Foreground  = pri;
-            _txtQuickHz.Text = !s.Display.HasInternalPanel ? "外接显示器"
+            _txtQuickHz.Text = !s.Display.HasInternalPanel ? "外接屏"
                              : s.Display.IsCloned          ? "复制模式"
                              : (s.Display.CurrentHz > 0 ? (s.Display.CurrentHz + " Hz") : "--");
-
-            // 音效：永远保持中性面，每次点击文字立刻切换
-            bool audioOk = s.AudioMode != NahimicAudioMode.Unavailable;
-            _btnQuickAudio.IsEnabled   = audioOk;
-            _btnQuickAudio.Background  = (Brush)_win.Resources["CardBg"];
-            _btnQuickAudio.BorderBrush = (Brush)_win.Resources["CardRim"];
-            _icoQuickAudio.Foreground  = pri;
-            _txtQuickAudio.Foreground  = pri;
-            _txtQuickAudio.Text        = TrayHost.FormatAudioMode(s.AudioMode);
-
-            // 内屏亮度滑块（纯外接屏时禁用并显示 外接显示器）
-            bool hasInternal = s.Display.HasInternalPanel;
-            bool canBright = hasInternal && s.BrightnessPct >= 0 && s.BrightnessPct <= 100;
-            _sldHomeBright.IsEnabled = canBright;
-            _icoHomeBright.Foreground = canBright ? sec : muted;
-            if (!hasInternal)
-            {
-                _txtHomeBright.Text = "外接显示器";
-                _txtHomeBright.FontSize = 11;
-                _txtHomeBright.FontWeight = FontWeights.Normal;
-                _txtHomeBright.Foreground = muted;
-            }
-            else if (!canBright)
-            {
-                _txtHomeBright.Text = "--";
-                _txtHomeBright.FontSize = 12;
-                _txtHomeBright.FontWeight = FontWeights.SemiBold;
-                _txtHomeBright.Foreground = muted;
-            }
-            else
-            {
-                _txtHomeBright.FontSize = 12;
-                _txtHomeBright.FontWeight = FontWeights.SemiBold;
-                _txtHomeBright.Foreground = pri;
-                if (!IsBrightnessBusy)
-                {
-                    _brightSuppress = true;
-                    _sldHomeBright.Value = s.BrightnessPct;
-                    _txtHomeBright.Text  = s.BrightnessPct + "%";
-                    _brightSuppress = false;
-                }
-            }
 
             // 4. 性能模式主角卡（无红边框）
             _btnPerfBal.IsEnabled   = !s.LowBatteryLocked;

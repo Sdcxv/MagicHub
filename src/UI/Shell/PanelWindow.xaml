@@ -1,6 +1,6 @@
 <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-      Width="360" Height="548" SnapsToDevicePixels="True" UseLayoutRounding="True">
+      Width="360" Height="520" SnapsToDevicePixels="True" UseLayoutRounding="True">
 
     <Border x:Name="RootBorder" CornerRadius="8" Background="{DynamicResource PanelBg}"
             BorderBrush="{DynamicResource PanelRim}" BorderThickness="1" ClipToBounds="True">
@@ -59,18 +59,15 @@
             <!-- 页面宿主 -->
             <Grid x:Name="PageHost" Grid.Row="1"/>
 
-            <!-- 底部常驻 48px 导航坞 -->
+            <!-- 底部常驻 48px 导航坞（3 等分：控制 | 监控 | 设置） -->
             <Border Grid.Row="2" Background="{DynamicResource DockBg}"
                     BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0"
-                    Padding="4,0">
+                    Padding="8,0">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="46"/>
                     </Grid.ColumnDefinitions>
 
                     <!-- 控制 -->
@@ -82,29 +79,14 @@
                                 <TextBlock x:Name="LblDockControl" Text="控制" FontSize="11"
                                            HorizontalAlignment="Center" Margin="0,2,0,0" Foreground="{DynamicResource TextMuted}"/>
                             </StackPanel>
-                            <Border x:Name="IndDockControl" Width="16" Height="2.5" CornerRadius="1.25"
-                                    Background="{DynamicResource AccentBrush}" HorizontalAlignment="Center"
-                                    VerticalAlignment="Bottom" Margin="0,0,0,1" Visibility="Collapsed"/>
-                        </Grid>
-                    </Button>
-
-                    <!-- 电池 -->
-                    <Button x:Name="BtnDockBattery" Grid.Column="1" Style="{StaticResource DockBtn}">
-                        <Grid>
-                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-2,0,2">
-                                <TextBlock x:Name="IcoDockBattery" FontFamily="Segoe Fluent Icons" FontSize="14"
-                                           Text="&#xE83F;" HorizontalAlignment="Center" Foreground="{DynamicResource TextMuted}"/>
-                                <TextBlock x:Name="LblDockBattery" Text="电池" FontSize="11"
-                                           HorizontalAlignment="Center" Margin="0,2,0,0" Foreground="{DynamicResource TextMuted}"/>
-                            </StackPanel>
-                            <Border x:Name="IndDockBattery" Width="16" Height="2.5" CornerRadius="1.25"
+                            <Border x:Name="IndDockControl" Width="18" Height="2.5" CornerRadius="1.25"
                                     Background="{DynamicResource AccentBrush}" HorizontalAlignment="Center"
                                     VerticalAlignment="Bottom" Margin="0,0,0,1" Visibility="Collapsed"/>
                         </Grid>
                     </Button>
 
                     <!-- 监控 -->
-                    <Button x:Name="BtnDockMonitor" Grid.Column="2" Style="{StaticResource DockBtn}">
+                    <Button x:Name="BtnDockMonitor" Grid.Column="1" Style="{StaticResource DockBtn}">
                         <Grid>
                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-2,0,2">
                                 <TextBlock x:Name="IcoDockMonitor" FontFamily="Segoe Fluent Icons" FontSize="14"
@@ -112,38 +94,22 @@
                                 <TextBlock x:Name="LblDockMonitor" Text="监控" FontSize="11"
                                            HorizontalAlignment="Center" Margin="0,2,0,0" Foreground="{DynamicResource TextMuted}"/>
                             </StackPanel>
-                            <Border x:Name="IndDockMonitor" Width="16" Height="2.5" CornerRadius="1.25"
+                            <Border x:Name="IndDockMonitor" Width="18" Height="2.5" CornerRadius="1.25"
                                     Background="{DynamicResource AccentBrush}" HorizontalAlignment="Center"
                                     VerticalAlignment="Bottom" Margin="0,0,0,1" Visibility="Collapsed"/>
                         </Grid>
                     </Button>
 
-                    <!-- 调优 -->
-                    <Button x:Name="BtnDockTuning" Grid.Column="3" Style="{StaticResource DockBtn}">
+                    <!-- 设置 -->
+                    <Button x:Name="BtnDockSettings" Grid.Column="2" Style="{StaticResource DockBtn}">
                         <Grid>
                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-2,0,2">
-                                <TextBlock x:Name="IcoDockTuning" FontFamily="Segoe Fluent Icons" FontSize="14"
-                                           Text="&#xE945;" HorizontalAlignment="Center" Foreground="{DynamicResource TextMuted}"/>
-                                <TextBlock x:Name="LblDockTuning" Text="调优" FontSize="11"
+                                <TextBlock x:Name="IcoDockSettings" FontFamily="Segoe Fluent Icons" FontSize="14"
+                                           Text="&#xE713;" HorizontalAlignment="Center" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="LblDockSettings" Text="设置" FontSize="11"
                                            HorizontalAlignment="Center" Margin="0,2,0,0" Foreground="{DynamicResource TextMuted}"/>
                             </StackPanel>
-                            <Border x:Name="IndDockTuning" Width="16" Height="2.5" CornerRadius="1.25"
-                                    Background="{DynamicResource AccentBrush}" HorizontalAlignment="Center"
-                                    VerticalAlignment="Bottom" Margin="0,0,0,1" Visibility="Collapsed"/>
-                        </Grid>
-                    </Button>
-
-                    <!-- 细竖线 -->
-                    <Border Grid.Column="4" Width="1" Height="20" Background="{DynamicResource DividerBrush}"
-                            VerticalAlignment="Center" Margin="3,0"/>
-
-                    <!-- 设置齿轮 -->
-                    <Button x:Name="BtnDockSettings" Grid.Column="5" Style="{StaticResource DockBtn}" ToolTip="设置">
-                        <Grid>
-                            <TextBlock x:Name="IcoDockSettings" FontFamily="Segoe Fluent Icons" FontSize="15"
-                                       Text="&#xE713;" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource TextMuted}"/>
-                            <Border x:Name="IndDockSettings" Width="16" Height="2.5" CornerRadius="1.25"
+                            <Border x:Name="IndDockSettings" Width="18" Height="2.5" CornerRadius="1.25"
                                     Background="{DynamicResource AccentBrush}" HorizontalAlignment="Center"
                                     VerticalAlignment="Bottom" Margin="0,0,0,1" Visibility="Collapsed"/>
                         </Grid>

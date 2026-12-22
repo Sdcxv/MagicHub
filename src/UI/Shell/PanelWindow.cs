@@ -19,10 +19,8 @@ namespace HwCharge
     internal enum PanelPage
     {
         Control = 0,
-        Battery = 1,
-        Monitor = 2,
-        Tuning = 3,
-        Settings = 4
+        Monitor = 1,
+        Settings = 2
     }
 
     internal static class XamlLoader
@@ -39,7 +37,7 @@ namespace HwCharge
     }
 
     /// <summary>
-    /// MagicHub v3 主壳窗口：固定 360×548 dip，公共顶栏 + 5 视图宿主 + 底部 48px 常驻导航坞。
+    /// MagicHub 主壳窗口：固定 360×520 dip，公共顶栏 + 3 页正交宿主 + 底部 48px 常驻 3 等分导航坞。
     /// </summary>
     internal sealed class PanelWindow : Window
     {
@@ -102,9 +100,7 @@ namespace HwCharge
         private TextBlock _txtToast;
 
         private HomePageController _homePage;
-        private BatteryPageController _batteryPage;
         private MonitorPageController _monitorPage;
-        private TuningPageController _tuningPage;
         private SettingsPageController _settingsPage;
 
         public static bool AnimationsAllowed
@@ -140,7 +136,7 @@ namespace HwCharge
 
             Title = "MagicHub";
             Width = 360;
-            Height = 548;
+            Height = 520;
             SizeToContent = SizeToContent.Manual;
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
@@ -191,32 +187,24 @@ namespace HwCharge
             _dockIcons = new[]
             {
                 (TextBlock)shell.FindName("IcoDockControl"),
-                (TextBlock)shell.FindName("IcoDockBattery"),
                 (TextBlock)shell.FindName("IcoDockMonitor"),
-                (TextBlock)shell.FindName("IcoDockTuning"),
                 (TextBlock)shell.FindName("IcoDockSettings")
             };
             _dockLabels = new[]
             {
                 (TextBlock)shell.FindName("LblDockControl"),
-                (TextBlock)shell.FindName("LblDockBattery"),
                 (TextBlock)shell.FindName("LblDockMonitor"),
-                (TextBlock)shell.FindName("LblDockTuning"),
-                null
+                (TextBlock)shell.FindName("LblDockSettings")
             };
             _dockIndicators = new[]
             {
                 (Border)shell.FindName("IndDockControl"),
-                (Border)shell.FindName("IndDockBattery"),
                 (Border)shell.FindName("IndDockMonitor"),
-                (Border)shell.FindName("IndDockTuning"),
                 (Border)shell.FindName("IndDockSettings")
             };
 
             ((Button)shell.FindName("BtnDockControl")).Click  += delegate { NavigateTo(PanelPage.Control); };
-            ((Button)shell.FindName("BtnDockBattery")).Click  += delegate { NavigateTo(PanelPage.Battery); };
             ((Button)shell.FindName("BtnDockMonitor")).Click  += delegate { NavigateTo(PanelPage.Monitor); };
-            ((Button)shell.FindName("BtnDockTuning")).Click   += delegate { NavigateTo(PanelPage.Tuning); };
             ((Button)shell.FindName("BtnDockSettings")).Click += delegate { NavigateTo(PanelPage.Settings); };
 
             ((Button)shell.FindName("BtnToastClose")).Click += delegate { _host.DismissNotice(); };
@@ -226,15 +214,11 @@ namespace HwCharge
             ApplyThemeResources(SettingsStore.IsTaskbarDark());
 
             _homePage     = new HomePageController(_host, this);
-            _batteryPage  = new BatteryPageController(_host, this);
             _monitorPage  = new MonitorPageController(_host, this);
-            _tuningPage   = new TuningPageController(_host, this);
             _settingsPage = new SettingsPageController(_host, this);
 
             _pageHost.Children.Add(_homePage.Root);
-            _pageHost.Children.Add(_batteryPage.Root);
             _pageHost.Children.Add(_monitorPage.Root);
-            _pageHost.Children.Add(_tuningPage.Root);
             _pageHost.Children.Add(_settingsPage.Root);
 
             _homePage.RefreshThemeBrushes();
@@ -271,13 +255,12 @@ namespace HwCharge
                 }
                 catch { _host.ShowNotice("复制失败", true); }
             }
-            else if (_currentPage == PanelPage.Tuning)
+            else if (_currentPage == PanelPage.Settings)
             {
-                _tuningPage.ResetToDefault();
-            }
-            else if (_currentPage == PanelPage.Battery)
-            {
-                _host.RefreshAllAsync(true);
+                if (_settingsPage.ActiveTab == 0)
+                    _host.RefreshAllAsync(true);
+                else if (_settingsPage.ActiveTab == 1)
+                    _settingsPage.ResetTuningToDefault();
             }
         }
 
@@ -364,7 +347,6 @@ namespace HwCharge
             Color accent = Color.FromRgb(ar, ag, ab);
             bool lightAccent = (0.299 * ar + 0.587 * ag + 0.114 * ab) > 150.0;
 
-            // 严格遵循 v3 色值规范
             Color ecoCol   = dark ? Color.FromRgb(0x22, 0xB5, 0x9B) : Color.FromRgb(0x0D, 0x94, 0x88);
             Color turboCol = dark ? Color.FromRgb(0xE5, 0x3E, 0x5B) : Color.FromRgb(0xDC, 0x26, 0x26);
             Color chgCol   = dark ? Color.FromRgb(0x34, 0xC7, 0x7B) : Color.FromRgb(0x16, 0xA3, 0x4A);
@@ -443,7 +425,6 @@ namespace HwCharge
 
             if (_turboTopGlow != null)
             {
-                // 高能模式面板顶部 14% 极轻红晕
                 LinearGradientBrush glow = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
                 glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x24, turboCol.R, turboCol.G, turboCol.B), 0.0));
                 glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, turboCol.R, turboCol.G, turboCol.B), 1.0));
@@ -458,9 +439,7 @@ namespace HwCharge
         {
             switch (page)
             {
-                case PanelPage.Battery:  return _batteryPage.Root;
                 case PanelPage.Monitor:  return _monitorPage.Root;
-                case PanelPage.Tuning:   return _tuningPage.Root;
                 case PanelPage.Settings: return _settingsPage.Root;
                 default:                 return _homePage.Root;
             }
@@ -469,9 +448,7 @@ namespace HwCharge
         private void SetPageVisibility(PanelPage page)
         {
             _homePage.Root.Visibility     = (page == PanelPage.Control)  ? Visibility.Visible : Visibility.Collapsed;
-            _batteryPage.Root.Visibility  = (page == PanelPage.Battery)  ? Visibility.Visible : Visibility.Collapsed;
             _monitorPage.Root.Visibility  = (page == PanelPage.Monitor)  ? Visibility.Visible : Visibility.Collapsed;
-            _tuningPage.Root.Visibility   = (page == PanelPage.Tuning)   ? Visibility.Visible : Visibility.Collapsed;
             _settingsPage.Root.Visibility = (page == PanelPage.Settings) ? Visibility.Visible : Visibility.Collapsed;
 
             UpdateHeaderForPage(page);
@@ -482,9 +459,7 @@ namespace HwCharge
         {
             switch (page)
             {
-                case PanelPage.Battery:  _txtHeaderTitle.Text = "电池"; break;
                 case PanelPage.Monitor:  _txtHeaderTitle.Text = "监控"; break;
-                case PanelPage.Tuning:   _txtHeaderTitle.Text = "功耗调优"; break;
                 case PanelPage.Settings: _txtHeaderTitle.Text = "设置"; break;
                 default:                 _txtHeaderTitle.Text = "MagicHub"; break;
             }
@@ -501,7 +476,7 @@ namespace HwCharge
                 _btnHeaderAction.IsEnabled  = true;
                 _btnHeaderAction.Visibility = Visibility.Visible;
             }
-            else if (_currentPage == PanelPage.Tuning)
+            else if (_currentPage == PanelPage.Settings && _settingsPage.ActiveTab == 1)
             {
                 _icoHeaderAction.Visibility = Visibility.Collapsed;
                 _txtHeaderAction.Text       = "恢复默认";
@@ -509,7 +484,7 @@ namespace HwCharge
                 _btnHeaderAction.IsEnabled  = !state.LowBatteryLocked;
                 _btnHeaderAction.Visibility = Visibility.Visible;
             }
-            else if (_currentPage == PanelPage.Battery && !state.ChargePending && state.ChargeSyncMismatch)
+            else if (_currentPage == PanelPage.Settings && _settingsPage.ActiveTab == 0 && !state.ChargePending && state.ChargeSyncMismatch)
             {
                 _icoHeaderAction.Visibility = Visibility.Collapsed;
                 _txtHeaderAction.Text       = "重试";
@@ -529,15 +504,12 @@ namespace HwCharge
             Brush pri = (Brush)Resources["TextPrimary"];
             Brush muted = (Brush)Resources["TextMuted"];
             int cur = (int)_currentPage;
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < 3; i++)
             {
                 bool active = (i == cur);
                 _dockIcons[i].Foreground = active ? pri : muted;
-                if (_dockLabels[i] != null)
-                {
-                    _dockLabels[i].Foreground = active ? pri : muted;
-                    _dockLabels[i].FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
-                }
+                _dockLabels[i].Foreground = active ? pri : muted;
+                _dockLabels[i].FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
                 _dockIndicators[i].Visibility = active ? Visibility.Visible : Visibility.Collapsed;
             }
         }
@@ -570,13 +542,17 @@ namespace HwCharge
             }
 
             if (target == PanelPage.Settings) _settingsPage.OnNavigatedTo();
-            else if (target == PanelPage.Tuning) _tuningPage.OnNavigatedTo();
             RenderFromHostSnapshot();
         }
 
         public void SelectMonitorTab(int idx)
         {
             _monitorPage.SelectTab(idx);
+        }
+
+        public void SelectSettingsTab(int idx)
+        {
+            _settingsPage.SelectTab(idx);
         }
 
         public void OpenAtActiveTrayScreen()
@@ -587,7 +563,6 @@ namespace HwCharge
             }
             SetPageVisibility(_currentPage);
             if (_currentPage == PanelPage.Settings) _settingsPage.OnNavigatedTo();
-            else if (_currentPage == PanelPage.Tuning) _tuningPage.OnNavigatedTo();
             RenderFromHostSnapshot();
 
             System.Drawing.Point mouse = Forms.Control.MousePosition;
@@ -720,9 +695,7 @@ namespace HwCharge
             switch (_currentPage)
             {
                 case PanelPage.Control:  _homePage.Render(state); break;
-                case PanelPage.Battery:  _batteryPage.Render(state); break;
                 case PanelPage.Monitor:  _monitorPage.Render(state); break;
-                case PanelPage.Tuning:   _tuningPage.Render(state); break;
                 case PanelPage.Settings: _settingsPage.Render(state); break;
             }
 

@@ -57,7 +57,7 @@ Write-Host "Building HwChargeCli.exe ..." -ForegroundColor Cyan
 if ($LASTEXITCODE -ne 0) { Write-Error "CLI build failed."; exit 1 }
 Write-Host ("  -> {0} ({1:N0} bytes)" -f $cliOut, (Get-Item $cliOut).Length) -ForegroundColor Green
 
-# --- GUI build (MagicHub v3 — 独立 XAML 资源嵌入) ---
+# --- GUI build (MagicHub v4 — 三页正交架构，独立 XAML 资源嵌入) ---
 $wpfDir = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\WPF'
 $guiSources = $shared + @(
     (Join-Path $srcDir 'HardwareControls.cs'),
@@ -69,9 +69,7 @@ $guiSources = $shared + @(
     (Join-Path $srcDir 'UI\Controls\Charts.cs'),
     (Join-Path $srcDir 'UI\Shell\PanelWindow.cs'),
     (Join-Path $srcDir 'UI\Pages\HomePage.cs'),
-    (Join-Path $srcDir 'UI\Pages\TuningPage.cs'),
     (Join-Path $srcDir 'UI\Pages\MonitorPage.cs'),
-    (Join-Path $srcDir 'UI\Pages\BatteryPage.cs'),
     (Join-Path $srcDir 'UI\Pages\SettingsPage.cs'),
     (Join-Path $srcDir 'TrayHost.cs'),
     (Join-Path $srcDir 'GuiProgram.cs')
@@ -81,15 +79,13 @@ $xamlResources = @(
     ("/resource:" + (Join-Path $srcDir 'UI\Theme\Tokens.xaml') + ",Tokens.xaml"),
     ("/resource:" + (Join-Path $srcDir 'UI\Shell\PanelWindow.xaml') + ",PanelWindow.xaml"),
     ("/resource:" + (Join-Path $srcDir 'UI\Pages\HomePage.xaml') + ",HomePage.xaml"),
-    ("/resource:" + (Join-Path $srcDir 'UI\Pages\TuningPage.xaml') + ",TuningPage.xaml"),
     ("/resource:" + (Join-Path $srcDir 'UI\Pages\MonitorPage.xaml') + ",MonitorPage.xaml"),
-    ("/resource:" + (Join-Path $srcDir 'UI\Pages\BatteryPage.xaml') + ",BatteryPage.xaml"),
     ("/resource:" + (Join-Path $srcDir 'UI\Pages\SettingsPage.xaml') + ",SettingsPage.xaml")
 )
 
 $guiOut = Join-Path $binDir 'HwCharge.exe'
 
-Write-Host "Building HwCharge.exe (MagicHub v3 WPF Fluent 2) ..." -ForegroundColor Cyan
+Write-Host "Building HwCharge.exe (MagicHub v2.2 WPF Fluent 2) ..." -ForegroundColor Cyan
 & $csc /nologo /codepage:65001 /utf8output /optimize+ /target:winexe /platform:anycpu `
     /r:System.Management.dll `
     /r:System.Windows.Forms.dll `

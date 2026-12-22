@@ -9,8 +9,8 @@
         <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
 
-    <!-- 1. 顶部实时遥测卡（单卡无内盒） -->
-    <Border Grid.Row="0" Style="{StaticResource CardBorder}" Padding="12,8">
+    <!-- 1. 顶部紧凑实时状态卡（单卡无内盒） -->
+    <Border Grid.Row="0" Style="{StaticResource CardBorder}" Padding="12,9">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -37,14 +37,14 @@
                         VerticalAlignment="Center" ClipToBounds="True"/>
             </Grid>
 
-            <Border Grid.Row="1" Height="1" Background="{DynamicResource DividerBrush}" Margin="0,6,0,6"/>
+            <Border Grid.Row="1" Height="1" Background="{DynamicResource DividerBrush}" Margin="0,7,0,7"/>
 
             <Grid Grid.Row="2">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="1.15*"/>
-                    <ColumnDefinition Width="0.85*"/>
-                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="0.95*"/>
+                    <ColumnDefinition Width="1.25*"/>
+                    <ColumnDefinition Width="0.9*"/>
+                    <ColumnDefinition Width="0.95*"/>
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0">
                     <TextBlock Text="温度" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
@@ -59,162 +59,30 @@
                                Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0"/>
                 </StackPanel>
                 <StackPanel Grid.Column="2">
-                    <TextBlock Text="负载" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                    <TextBlock x:Name="TxtLiveLoad" Text="--" FontSize="12" FontWeight="SemiBold"
-                               Typography.NumeralAlignment="Tabular"
-                               Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0"/>
-                </StackPanel>
-                <StackPanel Grid.Column="3">
                     <TextBlock Text="风扇" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
                     <TextBlock x:Name="TxtLiveFan" Text="--" FontSize="12" FontWeight="SemiBold"
                                Typography.NumeralAlignment="Tabular"
                                Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
-            </Grid>
-        </Grid>
-    </Border>
-
-    <!-- 2. 充电紧凑条 -->
-    <Border Grid.Row="1" Style="{StaticResource CardBorder}" Margin="0,8,0,0" Padding="12,8">
-        <StackPanel>
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock x:Name="IcoBat" Grid.Column="0" FontFamily="Segoe Fluent Icons" FontSize="13"
-                           Text="&#xE83F;" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
-                <TextBlock x:Name="TxtBatPct" Grid.Column="1" Text="--%" FontSize="13" FontWeight="SemiBold"
-                           Typography.NumeralAlignment="Tabular"
-                           Foreground="{DynamicResource TextPrimary}" Margin="6,0,0,0" VerticalAlignment="Center"/>
-                <TextBlock x:Name="TxtBatStatus" Grid.Column="2" Text="--" FontSize="12"
-                           Typography.NumeralAlignment="Tabular"
-                           Foreground="{DynamicResource TextSecondary}" Margin="8,0,6,0" VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis"/>
-                <Button x:Name="BtnBatRange" Grid.Column="3" Style="{StaticResource FlatBtn}" Padding="4,1" Margin="0,0,-4,0"
-                        VerticalAlignment="Center" IsHitTestVisible="False">
-                    <TextBlock x:Name="TxtBatRange" Text="--" FontSize="11" Typography.NumeralAlignment="Tabular"
-                               Foreground="{DynamicResource TextMuted}"/>
-                </Button>
-            </Grid>
-
-            <Border Style="{StaticResource SegTrack}" Height="30" Margin="0,7,0,0">
-                <Grid x:Name="ChgTrackGrid">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <Border x:Name="ChgPill" Grid.Column="0" CornerRadius="4" Background="{DynamicResource SegPillBg}"
-                            BorderBrush="{DynamicResource SegPillRim}" BorderThickness="1">
-                        <Border.RenderTransform>
-                            <TranslateTransform x:Name="ChgPillTx" X="0"/>
-                        </Border.RenderTransform>
-                    </Border>
-                    <Button x:Name="BtnChgAdaptive" Grid.Column="0" Style="{StaticResource SegBtn}">
-                        <TextBlock x:Name="LblChgAdaptive" Text="自适应" FontSize="12"/>
-                    </Button>
-                    <Button x:Name="BtnChgProtect" Grid.Column="1" Style="{StaticResource SegBtn}">
-                        <TextBlock x:Name="LblChgProtect" Text="保护" FontSize="12"/>
-                    </Button>
-                    <Button x:Name="BtnChgFull" Grid.Column="2" Style="{StaticResource SegBtn}">
-                        <TextBlock x:Name="LblChgFull" Text="充满一次" FontSize="12"/>
-                    </Button>
-                </Grid>
-            </Border>
-        </StackPanel>
-    </Border>
-
-    <!-- 3. 2x2 宽大高频磁贴 + 内屏亮度滑块 -->
-    <StackPanel Grid.Row="2" Margin="0,8,0,0">
-        <Grid>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="8"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="46"/>
-                <RowDefinition Height="8"/>
-                <RowDefinition Height="46"/>
-            </Grid.RowDefinitions>
-
-            <!-- 麦克风 -->
-            <Button x:Name="BtnQuickMic" Grid.Row="0" Grid.Column="0" Style="{StaticResource QuickTileBtn}">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="22"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="IcoQuickMic" Grid.Column="0" FontFamily="Segoe Fluent Icons" FontSize="15"
-                               Text="&#xE720;" VerticalAlignment="Center"/>
-                    <StackPanel Grid.Column="1" Margin="6,0,0,0" VerticalAlignment="Center">
-                        <TextBlock x:Name="LblQuickMic" Text="麦克风" FontSize="11" Foreground="{DynamicResource TextSecondary}"/>
-                        <TextBlock x:Name="TxtQuickMic" Text="正常" FontSize="12" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
-                    </StackPanel>
-                </Grid>
-            </Button>
-
-            <!-- 保持亮屏 -->
-            <Button x:Name="BtnQuickAwake" Grid.Row="0" Grid.Column="2" Style="{StaticResource QuickTileBtn}">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="22"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="IcoQuickAwake" Grid.Column="0" FontFamily="Segoe Fluent Icons" FontSize="15"
-                               Text="&#xEA80;" VerticalAlignment="Center"/>
-                    <StackPanel Grid.Column="1" Margin="6,0,0,0" VerticalAlignment="Center">
-                        <TextBlock x:Name="LblQuickAwake" Text="保持亮屏" FontSize="11" Foreground="{DynamicResource TextSecondary}"/>
-                        <TextBlock x:Name="TxtQuickAwake" Text="关闭" FontSize="12" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
-                    </StackPanel>
-                </Grid>
-            </Button>
-
-            <!-- 刷新率（永远中性面） -->
-            <Button x:Name="BtnQuickHz" Grid.Row="2" Grid.Column="0" Style="{StaticResource QuickTileBtn}">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="22"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="IcoQuickHz" Grid.Column="0" FontFamily="Segoe Fluent Icons" FontSize="15"
-                               Text="&#xE7F4;" VerticalAlignment="Center"/>
-                    <StackPanel Grid.Column="1" Margin="6,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="刷新率" FontSize="11" Foreground="{DynamicResource TextSecondary}"/>
-                        <TextBlock x:Name="TxtQuickHz" Text="--" FontSize="12" FontWeight="SemiBold"
+                <StackPanel x:Name="BatMetricCol" Grid.Column="3" Background="Transparent">
+                    <TextBlock Text="电量" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
+                        <TextBlock x:Name="TxtLiveBatPct" Text="--" FontSize="12" FontWeight="SemiBold"
                                    Typography.NumeralAlignment="Tabular"
-                                   Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
+                                   Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="IcoLiveBatChg" FontFamily="Segoe Fluent Icons" FontSize="10"
+                                   Text="&#xE945;" Foreground="{DynamicResource ChargeBrush}"
+                                   VerticalAlignment="Center" Margin="2,0,0,0" Visibility="Collapsed"/>
                     </StackPanel>
-                </Grid>
-            </Button>
-
-            <!-- 音效（永远中性面） -->
-            <Button x:Name="BtnQuickAudio" Grid.Row="2" Grid.Column="2" Style="{StaticResource QuickTileBtn}">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="22"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="IcoQuickAudio" Grid.Column="0" FontFamily="Segoe Fluent Icons" FontSize="15"
-                               Text="&#xE7F6;" VerticalAlignment="Center"/>
-                    <StackPanel Grid.Column="1" Margin="6,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="音效" FontSize="11" Foreground="{DynamicResource TextSecondary}"/>
-                        <TextBlock x:Name="TxtQuickAudio" Text="--" FontSize="12" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
-                    </StackPanel>
-                </Grid>
-            </Button>
+                </StackPanel>
+            </Grid>
         </Grid>
+    </Border>
 
-        <!-- 内屏亮度滑块行（36px） -->
-        <Border x:Name="BrightBarBorder" CornerRadius="6" Background="{DynamicResource CardBg}"
-                BorderBrush="{DynamicResource CardRim}" BorderThickness="1"
-                Height="36" Margin="0,8,0,0" Padding="12,0">
+    <!-- 2. 屏幕音效卡（亮度滑块 + 音效 4 选 1 直选） -->
+    <Border Grid.Row="1" Style="{StaticResource CardBorder}" Margin="0,12,0,0" Padding="12,10">
+        <StackPanel>
+            <!-- 内屏亮度滑块行 -->
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -230,10 +98,100 @@
                            Typography.NumeralAlignment="Tabular" MinWidth="36" TextAlignment="Right"
                            Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" Margin="10,0,0,0"/>
             </Grid>
-        </Border>
-    </StackPanel>
 
-    <!-- 4. 性能模式主角卡（贴近底部 Dock，符合菲茨定律，绝不画红框） -->
+            <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,9,0,9"/>
+
+            <!-- 音效 4 段直选 -->
+            <StackPanel>
+                <TextBlock x:Name="LblHomeAudTitle" Text="音效" FontSize="11"
+                           Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
+                <Border x:Name="HomeAudTrackBorder" Style="{StaticResource SegTrack}" Height="32">
+                    <Grid x:Name="HomeAudTrack">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="HomeAudPill" Grid.Column="0" CornerRadius="4" Background="{DynamicResource SegPillBg}"
+                                BorderBrush="{DynamicResource SegPillRim}" BorderThickness="1">
+                            <Border.RenderTransform>
+                                <TranslateTransform x:Name="HomeAudPillTx" X="0"/>
+                            </Border.RenderTransform>
+                        </Border>
+                        <Button x:Name="BtnHomeAudSmart" Grid.Column="0" Style="{StaticResource SegBtn}">
+                            <TextBlock x:Name="LblHomeAudSmart" Text="智能" FontSize="12"/>
+                        </Button>
+                        <Button x:Name="BtnHomeAudComm" Grid.Column="1" Style="{StaticResource SegBtn}">
+                            <TextBlock x:Name="LblHomeAudComm" Text="人声" FontSize="12"/>
+                        </Button>
+                        <Button x:Name="BtnHomeAudMusic" Grid.Column="2" Style="{StaticResource SegBtn}">
+                            <TextBlock x:Name="LblHomeAudMusic" Text="音乐" FontSize="12"/>
+                        </Button>
+                        <Button x:Name="BtnHomeAudPure" Grid.Column="3" Style="{StaticResource SegBtn}">
+                            <TextBlock x:Name="LblHomeAudPure" Text="原声" FontSize="12"/>
+                        </Button>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+
+    <!-- 3. 3 列高频快捷磁贴（高 54px，3 等分，间距 8px） -->
+    <Grid Grid.Row="2" Margin="0,12,0,0">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="8"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="8"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- 麦克风 -->
+        <Button x:Name="BtnQuickMic" Grid.Column="0" Style="{StaticResource QuickTileBtn}">
+            <StackPanel VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="IcoQuickMic" FontFamily="Segoe Fluent Icons" FontSize="13"
+                               Text="&#xE720;" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="LblQuickMic" Text="麦克风" FontSize="11"
+                               Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="5,0,0,0"/>
+                </StackPanel>
+                <TextBlock x:Name="TxtQuickMic" Text="正常" FontSize="12" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimary}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+        </Button>
+
+        <!-- 保持亮屏 -->
+        <Button x:Name="BtnQuickAwake" Grid.Column="2" Style="{StaticResource QuickTileBtn}">
+            <StackPanel VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="IcoQuickAwake" FontFamily="Segoe Fluent Icons" FontSize="13"
+                               Text="&#xEA80;" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="LblQuickAwake" Text="保持亮屏" FontSize="11"
+                               Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="5,0,0,0"/>
+                </StackPanel>
+                <TextBlock x:Name="TxtQuickAwake" Text="关闭" FontSize="12" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimary}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+        </Button>
+
+        <!-- 刷新率（永远中性面） -->
+        <Button x:Name="BtnQuickHz" Grid.Column="4" Style="{StaticResource QuickTileBtn}">
+            <StackPanel VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="IcoQuickHz" FontFamily="Segoe Fluent Icons" FontSize="13"
+                               Text="&#xE7F4;" VerticalAlignment="Center"/>
+                    <TextBlock Text="刷新率" FontSize="11"
+                               Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="5,0,0,0"/>
+                </StackPanel>
+                <TextBlock x:Name="TxtQuickHz" Text="--" FontSize="12" FontWeight="SemiBold"
+                           Typography.NumeralAlignment="Tabular"
+                           Foreground="{DynamicResource TextPrimary}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+        </Button>
+    </Grid>
+
+    <!-- 4. 性能模式主角卡（最靠底部 Dock，符合菲茨定律，绝不画红框） -->
     <Border x:Name="PerfCard" Grid.Row="4" Style="{StaticResource CardBorder}" ClipToBounds="True">
         <Grid>
             <!-- 高能模式顶边 1.5px 克制扫光 -->
@@ -245,7 +203,7 @@
                 </Border>
             </Canvas>
 
-            <StackPanel Margin="12,10,12,10">
+            <StackPanel Margin="12,11,12,11">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
@@ -258,8 +216,8 @@
                                Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                 </Grid>
 
-                <!-- 40px 无框凹槽三段 -->
-                <Border Style="{StaticResource SegTrack}" Height="40" Margin="0,8,0,0">
+                <!-- 42px 无框凹槽三段 -->
+                <Border Style="{StaticResource SegTrack}" Height="42" Margin="0,8,0,0">
                     <Grid x:Name="PerfTrackGrid">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>

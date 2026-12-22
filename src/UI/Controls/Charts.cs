@@ -223,7 +223,7 @@ namespace HwCharge
                 Brush barBrush = hot ? hotBar : (warm ? warmBar : coolBar);
                 double ratio = Math.Max(0.06, Math.Min(1.0, (it.TempC - 20.0) / 80.0));
 
-                Grid row = new Grid { Margin = new Thickness(0, i == 0 ? 0 : 5, 0, 0) };
+                Grid row = new Grid { Margin = new Thickness(0, i == 0 ? 0 : 4, 0, 0) };
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(68) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(42) });

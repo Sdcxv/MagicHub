@@ -57,10 +57,10 @@
         </Setter>
     </Style>
 
-    <!-- 2x2 高频磁贴（46dip 高，圆角 6） -->
+    <!-- 3 列高频磁贴（54dip 高，圆角 6） -->
     <Style x:Key="QuickTileBtn" TargetType="Button">
-        <Setter Property="Height" Value="46"/>
-        <Setter Property="Padding" Value="12,0"/>
+        <Setter Property="Height" Value="54"/>
+        <Setter Property="Padding" Value="10,0"/>
         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="Background" Value="{DynamicResource CardBg}"/>
