@@ -78,9 +78,9 @@ namespace HwCharge
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 g.Clear(Color.Transparent);
 
-                // 基础色与 Win11 系统图标统一
-                Color textColor  = darkTaskbar ? Color.FromArgb(245, 247, 250) : Color.FromArgb(24, 27, 34);
-                Color trackColor = darkTaskbar ? Color.FromArgb(72, 255, 255, 255) : Color.FromArgb(58, 24, 27, 34);
+                // 基础色与 Win11 系统图标统一（提高底环对比度，低负载时仍保持完整圆环轮廓与视觉分量）
+                Color textColor  = darkTaskbar ? Color.FromArgb(250, 251, 253) : Color.FromArgb(20, 23, 30);
+                Color trackColor = darkTaskbar ? Color.FromArgb(128, 255, 255, 255) : Color.FromArgb(108, 24, 27, 34);
 
                 byte ar, ag, ab;
                 SettingsStore.GetFluentAccentRgb(darkTaskbar, out ar, out ag, out ab);
@@ -99,20 +99,20 @@ namespace HwCharge
                 }
                 else if (perfTier == PerfTier.QuietMeeting)
                 {
-                    ringColor = darkTaskbar ? Color.FromArgb(46, 196, 168) : Color.FromArgb(13, 148, 136);
+                    ringColor = darkTaskbar ? Color.FromArgb(46, 206, 176) : Color.FromArgb(13, 148, 136);
                 }
                 else if (perfTier == PerfTier.FullBoost)
                 {
-                    ringColor = darkTaskbar ? Color.FromArgb(229, 62, 91) : Color.FromArgb(220, 38, 38);
+                    ringColor = darkTaskbar ? Color.FromArgb(235, 68, 96) : Color.FromArgb(220, 38, 38);
                 }
                 else
                 {
                     ringColor = Color.FromArgb(ar, ag, ab);
                 }
 
-                // 270° 开口圆环几何（底边开口，与 16~48px 尺寸严格等比）
-                float stroke = Math.Max(1.6f, size * 0.105f);
-                float pad = stroke * 0.55f + size * 0.03f;
+                // 270° 开口圆环几何：贴边撑满图标画布，大小与系统托盘图标（中 / Wi-Fi / 音量）视觉对齐
+                float stroke = Math.Max(2.0f, size * 0.125f);
+                float pad = stroke * 0.52f + size * 0.005f;
                 float diam = size - pad * 2f;
                 RectangleF arcRect = new RectangleF(pad, pad, diam, diam);
                 const float startAngle = 135f;
@@ -127,7 +127,7 @@ namespace HwCharge
 
                 if (pct > 0)
                 {
-                    float sweep = Math.Max(4f, maxSweep * (pct / 100f));
+                    float sweep = Math.Max(10f, maxSweep * (pct / 100f));
                     using (Pen activePen = new Pen(ringColor, stroke))
                     {
                         activePen.StartCap = LineCap.Round;
@@ -139,19 +139,19 @@ namespace HwCharge
                 // 保持亮屏指示点：落在底部圆环开口正中，不破坏外轮廓
                 if (keepAwake)
                 {
-                    float dotSz = Math.Max(2.2f, stroke * 1.15f);
+                    float dotSz = Math.Max(2.4f, stroke * 1.12f);
                     float dotX = (size - dotSz) / 2f;
-                    float dotY = size - pad - dotSz * 0.72f;
+                    float dotY = size - pad - dotSz * 0.62f;
                     using (SolidBrush db = new SolidBrush(Color.FromArgb(ar, ag, ab)))
                     {
                         g.FillEllipse(db, dotX, dotY, dotSz, dotSz);
                     }
                 }
 
-                // 中央粗体数字（微调垂直偏移以对齐 270° 圆环的视觉中心）
+                // 中央粗体数字（放大至与系统托盘字形高度接近，清晰易读）
                 string txt = pct.ToString();
-                float fontRatio = (txt.Length == 1) ? 0.48f : ((txt.Length == 2) ? 0.41f : 0.31f);
-                float fontPx = Math.Max(7.5f, size * fontRatio);
+                float fontRatio = (txt.Length == 1) ? 0.57f : ((txt.Length == 2) ? 0.48f : 0.36f);
+                float fontPx = Math.Max(8.5f, size * fontRatio);
 
                 using (Font font = new Font("Segoe UI", fontPx, FontStyle.Bold, GraphicsUnit.Pixel))
                 using (SolidBrush sb = new SolidBrush(textColor))
@@ -159,7 +159,7 @@ namespace HwCharge
                 {
                     sf.Alignment = StringAlignment.Center;
                     sf.LineAlignment = StringAlignment.Center;
-                    float optOffsetY = -size * 0.015f;
+                    float optOffsetY = -size * 0.01f;
                     RectangleF textRect = new RectangleF(0f, optOffsetY, size, size);
                     g.DrawString(txt, font, sb, textRect, sf);
                 }
