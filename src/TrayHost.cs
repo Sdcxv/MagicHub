@@ -526,31 +526,96 @@ namespace HwCharge
             LastPower = WmiBatteryClient.GetBatteryPowerStatus();
             CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(LastPower.OnAc);
             LastDisplay = HardwareControls.QueryDisplayTopology();
-            bool lowBatLocked = _rules.LowBatteryLocked;
+            bool dark = SettingsStore.IsTaskbarDark();
+            byte ar, ag, ab;
+            SettingsStore.GetFluentAccentRgb(dark, out ar, out ag, out ab);
+            var ecoColor = dark ? System.Windows.Media.Color.FromRgb(46, 196, 168) : System.Windows.Media.Color.FromRgb(13, 148, 136);
+            var balColor = System.Windows.Media.Color.FromRgb(ar, ag, ab);
+            var boostColor = dark ? System.Windows.Media.Color.FromRgb(229, 62, 91) : System.Windows.Media.Color.FromRgb(220, 38, 38);
 
-            ChargeControlMode mode = SettingsStore.GetMode();
+            Func<int> readPerfIdx = delegate
+            {
+                return CurrentPerfTier == PerfTier.QuietMeeting ? 0
+                     : CurrentPerfTier == PerfTier.FullBoost ? 2 : 1;
+            };
+            Func<int> readChargeIdx = delegate
+            {
+                ChargeControlMode m = SettingsStore.GetMode();
+                return m == ChargeControlMode.Protect70 ? 1
+                     : m == ChargeControlMode.FullOnce ? 2 : 0;
+            };
+            Func<int> readAudioIdx = delegate
+            {
+                return AudioMode == NahimicAudioMode.Communication ? 1
+                     : AudioMode == NahimicAudioMode.Music ? 2
+                     : AudioMode == NahimicAudioMode.PureOff ? 3
+                     : AudioMode == NahimicAudioMode.Smart ? 0 : -1;
+            };
+            Func<bool> readAudOk = delegate { return AudioMode != NahimicAudioMode.Unavailable; };
+            Func<bool> readNotLowBat = delegate { return !_rules.LowBatteryLocked; };
+
+            var perfOpts = new List<FluentMenuOption>
+            {
+                new FluentMenuOption { Text = "省电", AccentColor = ecoColor, OnSelect = delegate { SetPerfTierAsync(PerfTier.QuietMeeting); } },
+                new FluentMenuOption { Text = "平衡", AccentColor = balColor, IsEnabled = !_rules.LowBatteryLocked, ReadEnabled = readNotLowBat, OnSelect = delegate { SetPerfTierAsync(PerfTier.BalancedOffice); } },
+                new FluentMenuOption { Text = "高能", AccentColor = boostColor, IsEnabled = !_rules.LowBatteryLocked, ReadEnabled = readNotLowBat, OnSelect = delegate { SetPerfTierAsync(PerfTier.FullBoost); } }
+            };
+            var chargeOpts = new List<FluentMenuOption>
+            {
+                new FluentMenuOption { Text = "自适应", OnSelect = delegate { SwitchChargeModeAsync(ChargeControlMode.Adaptive); } },
+                new FluentMenuOption { Text = "保护", OnSelect = delegate { SwitchChargeModeAsync(ChargeControlMode.Protect70); } },
+                new FluentMenuOption { Text = "充满一次", OnSelect = delegate { SwitchChargeModeAsync(ChargeControlMode.FullOnce); } }
+            };
+            var audioOpts = new List<FluentMenuOption>
+            {
+                new FluentMenuOption { Text = "智能", IsEnabled = readAudOk(), ReadEnabled = readAudOk, OnSelect = delegate { SetAudioModeAsync(NahimicAudioMode.Smart); } },
+                new FluentMenuOption { Text = "人声", IsEnabled = readAudOk(), ReadEnabled = readAudOk, OnSelect = delegate { SetAudioModeAsync(NahimicAudioMode.Communication); } },
+                new FluentMenuOption { Text = "音乐", IsEnabled = readAudOk(), ReadEnabled = readAudOk, OnSelect = delegate { SetAudioModeAsync(NahimicAudioMode.Music); } },
+                new FluentMenuOption { Text = "原声", IsEnabled = readAudOk(), ReadEnabled = readAudOk, OnSelect = delegate { SetAudioModeAsync(NahimicAudioMode.PureOff); } }
+            };
+
             bool canHz = LastDisplay.HasInternalPanel && !LastDisplay.IsCloned && LastDisplay.MaxHz > LastDisplay.MinHz;
-            bool audOk = AudioMode != NahimicAudioMode.Unavailable;
 
             var items = new List<FluentMenuItem>
             {
-                new FluentMenuItem { IconGlyph = "\uEC4A", Text = "省电", IsRadio = true, IsChecked = CurrentPerfTier == PerfTier.QuietMeeting, OnClick = delegate { SetPerfTierAsync(PerfTier.QuietMeeting); } },
-                new FluentMenuItem { IconGlyph = "\uE950", Text = "平衡", IsRadio = true, IsChecked = CurrentPerfTier == PerfTier.BalancedOffice, IsEnabled = !lowBatLocked, OnClick = delegate { SetPerfTierAsync(PerfTier.BalancedOffice); } },
-                new FluentMenuItem { IconGlyph = "\uE945", Text = "高能", IsRadio = true, IsChecked = CurrentPerfTier == PerfTier.FullBoost, IsEnabled = !lowBatLocked, OnClick = delegate { SetPerfTierAsync(PerfTier.FullBoost); } },
+                FluentMenuItem.Segmented("性能", perfOpts, readPerfIdx(), readPerfIdx),
+                FluentMenuItem.Segmented("充电", chargeOpts, readChargeIdx(), readChargeIdx),
+                FluentMenuItem.Segmented("音效", audioOpts, readAudioIdx(), readAudioIdx),
                 FluentMenuItem.Separator(),
-                new FluentMenuItem { IconGlyph = "\uE83F", Text = "自适应", IsRadio = true, IsChecked = mode == ChargeControlMode.Adaptive, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.Adaptive); } },
-                new FluentMenuItem { IconGlyph = "\uEA18", Text = "保护", IsRadio = true, IsChecked = mode == ChargeControlMode.Protect70, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.Protect70); } },
-                new FluentMenuItem { IconGlyph = "\uEBA7", Text = "充满一次", IsRadio = true, IsChecked = mode == ChargeControlMode.FullOnce, OnClick = delegate { SwitchChargeModeAsync(ChargeControlMode.FullOnce); } },
-                FluentMenuItem.Separator(),
-                new FluentMenuItem { IconGlyph = MicMuted ? "\uEC54" : "\uE720", Text = "麦克风静音", IsChecked = MicMuted, OnClick = delegate { ToggleMicMuteAsync(); } },
-                new FluentMenuItem { IconGlyph = "\uEA80", Text = "保持亮屏", IsChecked = KeepAwakeOn, OnClick = delegate { ToggleKeepAwake(); } },
-                new FluentMenuItem { IconGlyph = "\uE7F6", Text = "音效 · " + FormatAudioMode(AudioMode), IsEnabled = audOk, OnClick = delegate { CycleAudioModeAsync(); } }
+                new FluentMenuItem
+                {
+                    IconGlyph = MicMuted ? "\uEC54" : "\uE720",
+                    Text = "麦克风静音",
+                    IsChecked = MicMuted,
+                    AutoClose = false,
+                    ReadChecked = delegate { return MicMuted; },
+                    ReadIconGlyph = delegate { return MicMuted ? "\uEC54" : "\uE720"; },
+                    OnClick = delegate { ToggleMicMuteAsync(); }
+                },
+                new FluentMenuItem
+                {
+                    IconGlyph = "\uEA80",
+                    Text = "保持亮屏",
+                    IsChecked = KeepAwakeOn,
+                    AutoClose = false,
+                    ReadChecked = delegate { return KeepAwakeOn; },
+                    OnClick = delegate { ToggleKeepAwake(); }
+                }
             };
             if (canHz)
-                items.Add(new FluentMenuItem { IconGlyph = "\uE7F4", Text = string.Format("刷新率 · {0} Hz", LastDisplay.CurrentHz), OnClick = delegate { ToggleRefreshRateAsync(); } });
+            {
+                items.Add(new FluentMenuItem
+                {
+                    IconGlyph = "\uE7F4",
+                    Text = string.Format("刷新率 · {0} Hz", LastDisplay.CurrentHz),
+                    AutoClose = false,
+                    ReadText = delegate { return string.Format("刷新率 · {0} Hz", LastDisplay.CurrentHz); },
+                    OnClick = delegate { ToggleRefreshRateAsync(); }
+                });
+            }
             items.Add(FluentMenuItem.Separator());
-            items.Add(new FluentMenuItem { IconGlyph = "\uE713", Text = "打开面板", OnClick = delegate { ShowFlyout(); } });
-            items.Add(new FluentMenuItem { IconGlyph = "\uE7E8", Text = "退出", IsDanger = true, OnClick = delegate { ExitApplication(); } });
+            items.Add(new FluentMenuItem { IconGlyph = "\uE713", Text = "打开面板", AutoClose = true, OnClick = delegate { ShowFlyout(); } });
+            items.Add(new FluentMenuItem { IconGlyph = "\uE7E8", Text = "退出", IsDanger = true, AutoClose = true, OnClick = delegate { ExitApplication(); } });
 
             _ctxMenu = new FluentContextMenuWindow(items);
             _ctxMenu.ShowAtCursor();
@@ -1374,6 +1439,10 @@ namespace HwCharge
             {
                 if (_disposed) return;
                 UpdateTrayVisuals(!HasLimit);
+                if (_ctxMenu != null && _ctxMenu.IsVisible)
+                {
+                    try { _ctxMenu.SyncState(); } catch { }
+                }
                 if (StateUpdated != null) StateUpdated();
             });
         }
