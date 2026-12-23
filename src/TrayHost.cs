@@ -198,6 +198,9 @@ namespace HwCharge
         private int _ecMismatchCount = 0;
         private DateTime _lastWakeSyncUtc = DateTime.MinValue;
         private volatile bool _bootTuneApplied;
+        private volatile bool _smuLimitsManagedByApp;
+        private DateTime _lastSmuDriftFixUtc = DateTime.MinValue;
+        private int _smuApplySeq;
         private bool _disposed;
 
         public TrayHost(bool startHidden, EventWaitHandle showEvent)
@@ -926,6 +929,7 @@ namespace HwCharge
                 {
                     _lastSmuRefreshUtc = now;
                     LastSmu = SmuTuner.Read();
+                    ReassertSmuIfDrifted();
                 }
                 UpdateTelemetryAndRing(LastTelemetry, false);
                 NotifyUiUpdated();
@@ -981,6 +985,111 @@ namespace HwCharge
                 CurrentTuningPreset = MapPerfTierToTuningPreset(CurrentPerfTier);
         }
 
+        private void ApplyHardwarePowerLimits(TuningPreset preset, int st, int fa, int sl, int tc, out bool smuOk)
+        {
+            smuOk = false;
+            bool useProvider = (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits);
+            if (useProvider)
+            {
+                if (preset == TuningPreset.Custom)
+                    Hw.PowerTuner.ApplyCustom(st, fa, sl, tc, out smuOk);
+                else
+                    Hw.PowerTuner.ApplyPreset(preset, Hw.Profile, out smuOk);
+                _lastSmuRefreshUtc = DateTime.UtcNow;
+                LastSmu = Hw.PowerTuner.ReadLimits();
+            }
+            else
+            {
+                SmuTuner.ApplyWithStatus(st, fa, sl, tc, out smuOk);
+                _lastSmuRefreshUtc = DateTime.UtcNow;
+                LastSmu = SmuTuner.Read();
+            }
+
+            if (!smuOk) return;
+            _smuLimitsManagedByApp = true;
+
+            // 部分机型 BIOS/EC 会在切换电源计划后 150ms~1.5s 异步回写 STAPM（如荣耀 5800H 回写 30W）
+            Thread.Sleep(180);
+            _lastSmuRefreshUtc = DateTime.UtcNow;
+            LastSmu = useProvider ? Hw.PowerTuner.ReadLimits() : SmuTuner.Read();
+            if (LastSmu != null && LastSmu.Ok && st > 0 && Math.Abs(LastSmu.StapmLimit - st) > 1.5)
+            {
+                bool retryOk;
+                if (useProvider)
+                {
+                    if (preset == TuningPreset.Custom) Hw.PowerTuner.ApplyCustom(st, fa, sl, tc, out retryOk);
+                    else Hw.PowerTuner.ApplyPreset(preset, Hw.Profile, out retryOk);
+                }
+                else
+                {
+                    SmuTuner.ApplyWithStatus(st, fa, sl, tc, out retryOk);
+                }
+                Thread.Sleep(60);
+                _lastSmuRefreshUtc = DateTime.UtcNow;
+                LastSmu = useProvider ? Hw.PowerTuner.ReadLimits() : SmuTuner.Read();
+            }
+
+            int seq = Interlocked.Increment(ref _smuApplySeq);
+            Task.Run(delegate
+            {
+                try
+                {
+                    Thread.Sleep(1200);
+                    if (_disposed || _smuApplySeq != seq || CurrentTuningPreset != preset) return;
+                    bool useProvLater = (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits);
+                    SmuLimits check = useProvLater ? Hw.PowerTuner.ReadLimits() : SmuTuner.Read();
+                    _lastSmuRefreshUtc = DateTime.UtcNow;
+                    LastSmu = check;
+                    if (check != null && check.Ok && st > 0 && Math.Abs(check.StapmLimit - st) > 1.5)
+                    {
+                        bool lateOk;
+                        if (useProvLater)
+                        {
+                            if (preset == TuningPreset.Custom) Hw.PowerTuner.ApplyCustom(st, fa, sl, tc, out lateOk);
+                            else Hw.PowerTuner.ApplyPreset(preset, Hw.Profile, out lateOk);
+                        }
+                        else
+                        {
+                            SmuTuner.ApplyWithStatus(st, fa, sl, tc, out lateOk);
+                        }
+                        _lastSmuRefreshUtc = DateTime.UtcNow;
+                        LastSmu = useProvLater ? Hw.PowerTuner.ReadLimits() : SmuTuner.Read();
+                        NotifyUiUpdated();
+                    }
+                }
+                catch { }
+            });
+        }
+
+        private void ReassertSmuIfDrifted()
+        {
+            if (!_smuLimitsManagedByApp || _disposed || LastSmu == null || !LastSmu.Ok) return;
+            if ((DateTime.UtcNow - _lastSmuDriftFixUtc).TotalSeconds < 10.0) return;
+            try
+            {
+                int st, fa, sl, tc, fm;
+                SmuTuner.GetPresetParams(CurrentTuningPreset, Hw != null ? Hw.Profile : null, out st, out fa, out sl, out tc, out fm);
+                if (st > 0 && Math.Abs(LastSmu.StapmLimit - st) > 1.5)
+                {
+                    _lastSmuDriftFixUtc = DateTime.UtcNow;
+                    bool useProvider = (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits);
+                    bool fixOk;
+                    if (useProvider)
+                    {
+                        if (CurrentTuningPreset == TuningPreset.Custom) Hw.PowerTuner.ApplyCustom(st, fa, sl, tc, out fixOk);
+                        else Hw.PowerTuner.ApplyPreset(CurrentTuningPreset, Hw.Profile, out fixOk);
+                    }
+                    else
+                    {
+                        SmuTuner.ApplyWithStatus(st, fa, sl, tc, out fixOk);
+                    }
+                    _lastSmuRefreshUtc = DateTime.UtcNow;
+                    LastSmu = useProvider ? Hw.PowerTuner.ReadLimits() : SmuTuner.Read();
+                }
+            }
+            catch { }
+        }
+
         private void ApplyTuningPresetSyncForBoot(TuningPreset preset, bool onAc)
         {
             int st, fa, sl, tc, fm;
@@ -1000,21 +1109,7 @@ namespace HwCharge
             CurrentTuningPreset = preset;
 
             bool smuOk;
-            if (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits)
-            {
-                if (preset == TuningPreset.Custom)
-                    Hw.PowerTuner.ApplyCustom(st, fa, sl, tc, out smuOk);
-                else
-                    Hw.PowerTuner.ApplyPreset(preset, Hw.Profile, out smuOk);
-                _lastSmuRefreshUtc = DateTime.UtcNow;
-                LastSmu = Hw.PowerTuner.ReadLimits();
-            }
-            else
-            {
-                SmuTuner.ApplyWithStatus(st, fa, sl, tc, out smuOk);
-                _lastSmuRefreshUtc = DateTime.UtcNow;
-                LastSmu = SmuTuner.Read();
-            }
+            ApplyHardwarePowerLimits(preset, st, fa, sl, tc, out smuOk);
         }
 
         private static FanPreset MapPerfTierToFanPreset(PerfTier tier)
@@ -1267,24 +1362,13 @@ namespace HwCharge
                         }
                     }
                     // 同步写入对应预设功耗墙并刷新读数
-                    if (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits)
-                    {
-                        bool pOk;
-                        Hw.PowerTuner.ApplyPreset(nextPreset, Hw.Profile, out pOk);
-                        _lastSmuRefreshUtc = DateTime.UtcNow;
-                        LastSmu = Hw.PowerTuner.ReadLimits();
-                    }
-                    else if (WmiBatteryClient.IsElevated() || SmuTuner.IsInitialized)
+                    if ((Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits)
+                        || WmiBatteryClient.IsElevated() || SmuTuner.IsInitialized)
                     {
                         int st, fa, sl, tc, fm;
                         SmuTuner.GetPresetParams(nextPreset, Hw != null ? Hw.Profile : null, out st, out fa, out sl, out tc, out fm);
                         bool smuOk;
-                        SmuTuner.ApplyWithStatus(st, fa, sl, tc, out smuOk);
-                        if (SmuTuner.IsInitialized)
-                        {
-                            _lastSmuRefreshUtc = DateTime.UtcNow;
-                            LastSmu = SmuTuner.Read();
-                        }
+                        ApplyHardwarePowerLimits(nextPreset, st, fa, sl, tc, out smuOk);
                     }
                 }
 
@@ -1341,21 +1425,7 @@ namespace HwCharge
                 if (onAc && powerOk) _savedAcPerfTier = CurrentPerfTier;
 
                 bool smuOk;
-                if (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits)
-                {
-                    if (preset == TuningPreset.Custom)
-                        Hw.PowerTuner.ApplyCustom(st, fa, sl, tc, out smuOk);
-                    else
-                        Hw.PowerTuner.ApplyPreset(preset, Hw.Profile, out smuOk);
-                    _lastSmuRefreshUtc = DateTime.UtcNow;
-                    LastSmu = Hw.PowerTuner.ReadLimits();
-                }
-                else
-                {
-                    SmuTuner.ApplyWithStatus(st, fa, sl, tc, out smuOk);
-                    _lastSmuRefreshUtc = DateTime.UtcNow;
-                    LastSmu = SmuTuner.Read();
-                }
+                ApplyHardwarePowerLimits(preset, st, fa, sl, tc, out smuOk);
 
                 // 联动 MSI Afterburner 档案
                 if (preset != TuningPreset.Custom)
@@ -1427,18 +1497,7 @@ namespace HwCharge
                 int st, fa, sl, tc, fm;
                 SmuTuner.GetPresetParams(TuningPreset.Balanced, Hw != null ? Hw.Profile : null, out st, out fa, out sl, out tc, out fm);
                 bool smuOk;
-                if (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits)
-                {
-                    Hw.PowerTuner.ApplyPreset(TuningPreset.Balanced, Hw.Profile, out smuOk);
-                    _lastSmuRefreshUtc = DateTime.UtcNow;
-                    LastSmu = Hw.PowerTuner.ReadLimits();
-                }
-                else
-                {
-                    SmuTuner.ApplyWithStatus(st, fa, sl, tc, out smuOk);
-                    _lastSmuRefreshUtc = DateTime.UtcNow;
-                    LastSmu = SmuTuner.Read();
-                }
+                ApplyHardwarePowerLimits(TuningPreset.Balanced, st, fa, sl, tc, out smuOk);
 
                 if (smuOk && powerOk)
                     ShowNotice("已恢复默认设置", false);
@@ -1986,6 +2045,7 @@ namespace HwCharge
             {
                 _lastSmuRefreshUtc = DateTime.UtcNow;
                 LastSmu = SmuTuner.Read();
+                ReassertSmuIfDrifted();
             }
             else if (EffectiveCapabilities.HasFlag(DeviceCapabilities.HasCpuPowerLimit)
                 && (LastSmu == null || !LastSmu.Ok)
@@ -1993,6 +2053,7 @@ namespace HwCharge
             {
                 _lastSmuRefreshUtc = DateTime.UtcNow;
                 LastSmu = Hw.PowerTuner.ReadLimits();
+                ReassertSmuIfDrifted();
             }
 
             LastTelemetry = HardwareControls.ReadTelemetry(HasLimit ? LastLimit.Upper : 0, BiosTurboActive);

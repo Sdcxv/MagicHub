@@ -238,7 +238,9 @@ namespace HwCharge
             bool biosOk = true;
             if (onAc && biosTurbo.HasValue)
             {
-                biosOk = SetBiosTurboMode(biosTurbo.Value);
+                bool? curTurbo = GetBiosTurboMode();
+                if (!curTurbo.HasValue || curTurbo.Value != biosTurbo.Value)
+                    biosOk = SetBiosTurboMode(biosTurbo.Value);
             }
 
             Guid scheme;
