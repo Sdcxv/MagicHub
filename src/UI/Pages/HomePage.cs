@@ -842,18 +842,23 @@ namespace HwCharge
                 return string.Join(" · ", parts.ToArray());
             }
 
+            string baseTxt = "";
             if (s.Smu != null && s.Smu.Ok)
             {
                 double effW = s.Smu.EffectiveSustainedLimitW;
-                return (s.TuningPreset == TuningPreset.Custom)
+                baseTxt = (s.TuningPreset == TuningPreset.Custom)
                     ? string.Format("自定义 {0:F0} W", effW)
                     : string.Format("{0:F0} W · {1:F0} °C", effW, s.Smu.TctlTemp);
             }
+            else if (hasBat && s.MaxFreqMhz > 0)
+            {
+                baseTxt = string.Format("{0:F1} GHz", s.MaxFreqMhz / 1000.0);
+            }
 
-            if (hasBat && s.MaxFreqMhz > 0)
-                return string.Format("{0:F1} GHz", s.MaxFreqMhz / 1000.0);
+            if (hasFan && !s.FanControlActive)
+                return string.IsNullOrEmpty(baseTxt) ? "自动" : (baseTxt + " · 自动");
 
-            return "";
+            return baseTxt;
         }
 
         private static int GetPrimaryChassisFanRpm(HubState s)

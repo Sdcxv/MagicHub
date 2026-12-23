@@ -325,20 +325,26 @@ namespace HwCharge
 
             if (!_added)
             {
-                if (!iconChanged) return;
+                IntPtr hAdd = iconChanged ? newHIcon : _currentHIcon;
+                if (hAdd == IntPtr.Zero) return;
                 NOTIFYICONDATAW add = CreateBaseData();
                 add.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
                 add.uCallbackMessage = WM_TRAYICON;
-                add.hIcon = newHIcon;
+                add.hIcon = hAdd;
                 add.szTip = cleanTip;
                 if (Shell_NotifyIconW(NIM_ADD, ref add))
                 {
                     _added = true;
-                    _currentHIcon = newHIcon;
+                    if (iconChanged)
+                    {
+                        if (_retiringHIcon != IntPtr.Zero) DestroyIcon(_retiringHIcon);
+                        _retiringHIcon = _currentHIcon;
+                        _currentHIcon = newHIcon;
+                    }
                     _lastTip = cleanTip;
                     _iconUpdateCount++;
                 }
-                else
+                else if (iconChanged)
                 {
                     DestroyIcon(newHIcon);
                 }

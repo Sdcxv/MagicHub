@@ -918,17 +918,17 @@ namespace HwCharge
                 for (uint i = 0; i < count; i++)
                 {
                     IMMDevice dev = null;
+                    object rawObj = null;
                     IAudioEndpointVolume vol = null;
                     try
                     {
                         if (col.Item(i, out dev) == 0 && dev != null)
                         {
-                            object o;
-                            int actHr = dev.Activate(ref iid, 23, IntPtr.Zero, out o);
-                            if (actHr != 0) actHr = dev.Activate(ref iid, 1, IntPtr.Zero, out o);
+                            int actHr = dev.Activate(ref iid, 23, IntPtr.Zero, out rawObj);
+                            if (actHr != 0) actHr = dev.Activate(ref iid, 1, IntPtr.Zero, out rawObj);
                             if (actHr == 0)
                             {
-                                vol = o as IAudioEndpointVolume;
+                                vol = rawObj as IAudioEndpointVolume;
                                 bool m;
                                 if (vol != null)
                                 {
@@ -953,6 +953,7 @@ namespace HwCharge
                     finally
                     {
                         if (vol != null) Marshal.ReleaseComObject(vol);
+                        else if (rawObj != null) Marshal.ReleaseComObject(rawObj);
                         if (dev != null) Marshal.ReleaseComObject(dev);
                     }
                 }
@@ -1002,17 +1003,17 @@ namespace HwCharge
                 for (uint i = 0; i < count; i++)
                 {
                     IMMDevice dev = null;
+                    object rawObj = null;
                     IAudioEndpointVolume vol = null;
                     try
                     {
                         if (col.Item(i, out dev) == 0 && dev != null)
                         {
-                            object o;
-                            int actHr = dev.Activate(ref iid, 23, IntPtr.Zero, out o);
-                            if (actHr != 0) actHr = dev.Activate(ref iid, 1, IntPtr.Zero, out o);
+                            int actHr = dev.Activate(ref iid, 23, IntPtr.Zero, out rawObj);
+                            if (actHr != 0) actHr = dev.Activate(ref iid, 1, IntPtr.Zero, out rawObj);
                             if (actHr == 0)
                             {
-                                vol = o as IAudioEndpointVolume;
+                                vol = rawObj as IAudioEndpointVolume;
                                 if (vol != null)
                                 {
                                     anyActivated = true;
@@ -1030,6 +1031,7 @@ namespace HwCharge
                     finally
                     {
                         if (vol != null) Marshal.ReleaseComObject(vol);
+                        else if (rawObj != null) Marshal.ReleaseComObject(rawObj);
                         if (dev != null) Marshal.ReleaseComObject(dev);
                     }
                 }

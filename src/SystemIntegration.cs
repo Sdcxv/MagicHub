@@ -284,6 +284,9 @@ namespace HwCharge
         public static int GetFanTempSource() { return Math.Max(0, Math.Min(2, ReadInt("FanTempSource", (int)FanTempSourceMode.MaxCpuGpu))); }
         public static void SetFanTempSource(int mode) { WriteInt("FanTempSource", Math.Max(0, Math.Min(2, mode))); }
 
+        public static bool GetFanAutoPaused() { return ReadInt("FanAutoPaused", 0) != 0; }
+        public static void SetFanAutoPaused(bool paused) { WriteInt("FanAutoPaused", paused ? 1 : 0); }
+
         // MSI Afterburner 档案联动（tier: 0=省电 1=平衡 2=高能；slot: 0=不切, 1..5=档案 1..5）
         public static int GetAfterburnerProfileForTier(int tier)
         {

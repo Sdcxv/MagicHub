@@ -15,12 +15,30 @@ $ExePath    = Join-Path $InstallDir 'HwCharge.exe'
 Write-Host "`n=== [1/4] 停止旧实例并清理冲突任务 ===" -ForegroundColor Cyan
 $oldProcs = Get-Process -Name 'HwCharge' -ErrorAction SilentlyContinue
 if ($oldProcs) {
-    foreach ($p in $oldProcs) { try { $null = $p.CloseMainWindow() } catch {} }
-    $deadline = (Get-Date).AddSeconds(2)
+    $signaled = $false
+    try {
+        $exitEv = [System.Threading.EventWaitHandle]::OpenExisting('Local\HwCharge_Exit_Event')
+        $null = $exitEv.Set()
+        $exitEv.Dispose()
+        $signaled = $true
+    } catch { }
+    if (-not $signaled) {
+        $signalExe = if (Test-Path $ExePath) { $ExePath } else { Join-Path $SrcBin 'HwCharge.exe' }
+        if (Test-Path $signalExe) {
+            try { Start-Process -FilePath $signalExe -ArgumentList '--exit' -Wait -WindowStyle Hidden -ErrorAction SilentlyContinue } catch { }
+        }
+    }
+    $deadline = (Get-Date).AddSeconds(5)
     while ((Get-Date) -lt $deadline -and (Get-Process -Name 'HwCharge' -ErrorAction SilentlyContinue)) {
         Start-Sleep -Milliseconds 150
     }
-    Get-Process -Name 'HwCharge' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    $stillRunning = Get-Process -Name 'HwCharge' -ErrorAction SilentlyContinue
+    if ($stillRunning) {
+        Write-Host "旧实例未在 5 秒内响应退出信号，执行强制结束" -ForegroundColor Yellow
+        $stillRunning | Stop-Process -Force -ErrorAction SilentlyContinue
+    } else {
+        Write-Host "已优雅退出旧实例" -ForegroundColor Green
+    }
 }
 Start-Sleep -Milliseconds 300
 if (Get-ScheduledTask -TaskName 'HwChargeAdaptive' -ErrorAction SilentlyContinue) {

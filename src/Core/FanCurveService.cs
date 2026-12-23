@@ -137,10 +137,16 @@ namespace HwCharge
         private bool _eventsHooked;
         private bool _disposed;
 
+        private volatile bool _enabled;
+
         public FanPreset CurrentPreset { get; set; }
         public FanTempSourceMode TempSourceMode { get; private set; }
         public bool LinkedToPerfTier { get; set; }
-        public bool Enabled { get; set; }
+        public bool Enabled
+        {
+            get { return _enabled; }
+            set { lock (_lock) { _enabled = value; } }
+        }
         public IFanController Controller { get { return _controller; } }
         public Dictionary<string, FanCurveConfig> ChannelConfigs { get { return _configs; } }
         public Dictionary<string, FanCurveChannelState> ChannelStates { get { return _states; } }
@@ -333,14 +339,11 @@ namespace HwCharge
 
         public int Tick(double cpuTempC, double gpuTempC, double dtSec)
         {
-            if (!Enabled || _controller == null || !_controller.CanControl) return 0;
-
             int updated = 0;
-            List<KeyValuePair<string, int>> pendingWrites = new List<KeyValuePair<string, int>>();
-
             lock (_lock)
             {
-                if (_disposed || DateTime.UtcNow < _resumeReapplyAfterUtc) return 0;
+                if (_disposed || !_enabled || _controller == null || !_controller.CanControl || DateTime.UtcNow < _resumeReapplyAfterUtc)
+                    return 0;
 
                 foreach (KeyValuePair<string, FanCurveConfig> kv in _configs)
                 {
@@ -361,27 +364,19 @@ namespace HwCharge
 
                     int prevDuty;
                     bool hasPrev = _lastAppliedDuty.TryGetValue(id, out prevDuty);
-                    if (isEmergency || !hasPrev || prevDuty != duty)
-                    {
-                        pendingWrites.Add(new KeyValuePair<string, int>(id, duty));
-                    }
-                }
-            }
+                    if (!isEmergency && hasPrev && prevDuty == duty) continue;
 
-            for (int i = 0; i < pendingWrites.Count; i++)
-            {
-                string id = pendingWrites[i].Key;
-                int duty = pendingWrites[i].Value;
-                bool ok = false;
-                try { ok = _controller.SetDuty(id, duty); } catch { }
-                if (ok)
-                {
-                    lock (_lock) { _lastAppliedDuty[id] = duty; }
-                    updated++;
-                }
-                else
-                {
-                    lock (_lock) { _lastAppliedDuty.Remove(id); }
+                    bool ok = false;
+                    try { ok = _controller.SetDuty(id, duty); } catch { }
+                    if (ok)
+                    {
+                        _lastAppliedDuty[id] = duty;
+                        updated++;
+                    }
+                    else
+                    {
+                        _lastAppliedDuty.Remove(id);
+                    }
                 }
             }
             return updated;
@@ -406,17 +401,28 @@ namespace HwCharge
             return cpuValid ? cpuTempC : (gpuValid ? gpuTempC : -1.0);
         }
 
-        public void RestoreAllAuto()
+        public void PauseAndRestoreAllAuto()
         {
-            IFanController ctrl;
             lock (_lock)
             {
-                ctrl = _controller;
+                _enabled = false;
                 _lastAppliedDuty.Clear();
+                if (_controller != null)
+                {
+                    try { _controller.RestoreAllAuto(); } catch { }
+                }
             }
-            if (ctrl != null)
+        }
+
+        public void RestoreAllAuto()
+        {
+            lock (_lock)
             {
-                try { ctrl.RestoreAllAuto(); } catch { }
+                _lastAppliedDuty.Clear();
+                if (_controller != null)
+                {
+                    try { _controller.RestoreAllAuto(); } catch { }
+                }
             }
         }
 
@@ -426,6 +432,7 @@ namespace HwCharge
             {
                 if (_disposed) return;
                 _disposed = true;
+                _enabled = false;
             }
             UnhookLifecycleEvents();
             RestoreAllAuto();

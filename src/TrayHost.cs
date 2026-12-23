@@ -69,6 +69,7 @@ namespace HwCharge
 
         private readonly Dispatcher _dispatcher;
         private readonly EventWaitHandle _showEvent;
+        private readonly EventWaitHandle _exitEvent;
         private readonly PowerMessageWindow _msgWin;
         private readonly IntPtr _powerNotifyHandle;
         private readonly NativeTrayIcon _trayIcon;
@@ -209,9 +210,15 @@ namespace HwCharge
         public bool TuningPending { get { return _tuningPending; } }
 
         public TrayHost(bool startHidden, EventWaitHandle showEvent)
+            : this(startHidden, showEvent, null)
+        {
+        }
+
+        public TrayHost(bool startHidden, EventWaitHandle showEvent, EventWaitHandle exitEvent)
         {
             _dispatcher = Dispatcher.CurrentDispatcher;
             _showEvent = showEvent;
+            _exitEvent = exitEvent;
             EcErrorText = null;
             KbdTimeoutSec = -1;
             KbdBacklightLevel = -1;
@@ -225,12 +232,13 @@ namespace HwCharge
             CurrentFanTempSource = (FanTempSourceMode)SettingsStore.GetFanTempSource();
             FanLinkedToPerf = SettingsStore.GetFanLinkedToPerf();
             ActiveAfterburnerProfile = SettingsStore.GetActiveAfterburnerProfile();
+            _fanAutoPaused = SettingsStore.GetFanAutoPaused();
             if (Hw != null && Hw.FanService != null)
             {
                 Hw.FanService.LinkedToPerfTier = FanLinkedToPerf;
                 Hw.FanService.SetTempSourceMode(CurrentFanTempSource);
                 Hw.FanService.ApplyPreset(CurrentFanPreset);
-                Hw.FanService.Enabled = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl);
+                Hw.FanService.Enabled = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl) && !_fanAutoPaused;
             }
 
             ProcessEfficiencyHelper.SetEcoMode(true);
@@ -1078,9 +1086,8 @@ namespace HwCharge
 
         private void SyncLinkedFanAndAfterburner(PerfTier tier)
         {
-            if (Hw != null && Hw.FanService != null && Hw.FanService.LinkedToPerfTier)
+            if (Hw != null && Hw.FanService != null && Hw.FanService.LinkedToPerfTier && !_fanAutoPaused)
             {
-                _fanAutoPaused = false;
                 Hw.FanService.Enabled = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl);
                 FanPreset fp = MapPerfTierToFanPreset(tier);
                 CurrentFanPreset = fp;
@@ -1251,6 +1258,7 @@ namespace HwCharge
         public void SetFanPresetAsync(FanPreset preset)
         {
             _fanAutoPaused = false;
+            SettingsStore.SetFanAutoPaused(false);
             CurrentFanPreset = preset;
             SettingsStore.SetFanPreset((int)preset);
             NotifyUiUpdated();
@@ -1384,13 +1392,13 @@ namespace HwCharge
         public void RestoreFansAutoAsync()
         {
             _fanAutoPaused = true;
+            SettingsStore.SetFanAutoPaused(true);
             NotifyUiUpdated();
             Task.Run(delegate
             {
                 if (Hw != null && Hw.FanService != null)
                 {
-                    Hw.FanService.Enabled = false;
-                    Hw.FanService.RestoreAllAuto();
+                    Hw.FanService.PauseAndRestoreAllAuto();
                     ShowNotice("已恢复自动风扇策略", false);
                 }
                 NotifyUiUpdated();
@@ -2509,15 +2517,31 @@ namespace HwCharge
 
         private void StartShowListenerThread()
         {
-            if (_showEvent == null) return;
+            if (_showEvent == null && _exitEvent == null) return;
             Thread t = new Thread((ThreadStart)delegate
             {
+                List<WaitHandle> handles = new List<WaitHandle>(2);
+                int showIdx = -1;
+                int exitIdx = -1;
+                if (_showEvent != null) { showIdx = handles.Count; handles.Add(_showEvent); }
+                if (_exitEvent != null) { exitIdx = handles.Count; handles.Add(_exitEvent); }
+                WaitHandle[] waitArr = handles.ToArray();
+
                 while (!_disposed)
                 {
                     try
                     {
-                        if (_showEvent.WaitOne(1000) && !_disposed)
+                        int hit = WaitHandle.WaitAny(waitArr, 1000);
+                        if (_disposed) break;
+                        if (hit == showIdx)
+                        {
                             _dispatcher.BeginInvoke((Action)ShowFlyout);
+                        }
+                        else if (hit == exitIdx)
+                        {
+                            _dispatcher.BeginInvoke((Action)ExitApplication);
+                            break;
+                        }
                     }
                     catch { break; }
                 }

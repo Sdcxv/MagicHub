@@ -13,12 +13,25 @@ namespace HwCharge
     {
         private const string MutexName = @"Local\HwCharge_SingleInstance_Mutex";
         private const string ShowEventName = @"Local\HwCharge_ShowWindow_Event";
+        private const string ExitEventName = @"Local\HwCharge_Exit_Event";
 
         [STAThread]
         private static int Main(string[] args)
         {
             if (args.Length > 0)
             {
+                if (string.Equals(args[0], "--exit", StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        using (EventWaitHandle exitEv = EventWaitHandle.OpenExisting(ExitEventName))
+                        {
+                            exitEv.Set();
+                        }
+                    }
+                    catch { }
+                    return 0;
+                }
                 if (string.Equals(args[0], "--get", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(args[0], "--set", StringComparison.OrdinalIgnoreCase))
                 {
@@ -54,6 +67,7 @@ namespace HwCharge
 
             using (mutex)
             using (EventWaitHandle showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName))
+            using (EventWaitHandle exitEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ExitEventName))
             {
                 if (!createdNew)
                 {
@@ -65,7 +79,7 @@ namespace HwCharge
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
                 // 纯轻量后台宿主：--tray 启动时不创建 WPF 窗口，0 帧闪窗、0 焦点抢占！
-                using (TrayHost host = new TrayHost(startHidden, showEvent))
+                using (TrayHost host = new TrayHost(startHidden, showEvent, exitEvent))
                 {
                     app.Run();
                 }

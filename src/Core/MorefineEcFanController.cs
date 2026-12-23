@@ -230,11 +230,36 @@ namespace HwCharge
             {
                 if (_disposed || _bus == null) return false;
 
-                // 常规 2 秒轮询复用最近 30 秒内通过的指纹，只读 EC[0x62] 做高温急停；到期或未通过时才重跑完整指纹
-                int curTempC;
+                // 常规 2 秒轮询复用最近 30 秒内通过的 SMU/转速完整指纹，同时每次写前复验 EC[0x4A] 切换位与 EC[0x62] 温度
+                int curTempC = 0;
                 bool needFullProbe = !_canControl
                     || _lastProbeUtc == DateTime.MinValue
                     || (DateTime.UtcNow - _lastProbeUtc).TotalSeconds >= ReprobeIntervalSec;
+
+                if (!needFullProbe)
+                {
+                    if (!_bus.IsAvailable)
+                    {
+                        _canRead = false;
+                        _canControl = false;
+                        return false;
+                    }
+                    byte swNow, tNow;
+                    if (!EcRead(_bus, 0x4A, out swNow) || !EcRead(_bus, 0x62, out tNow))
+                    {
+                        return false;
+                    }
+                    if (swNow != 0x00 && swNow != 0x01)
+                    {
+                        // 外部工具或固件改写了 0x4A，强制触发完整指纹复验
+                        needFullProbe = true;
+                    }
+                    else
+                    {
+                        curTempC = tNow;
+                        if (curTempC > 0 && curTempC < 130) _lastTempC = curTempC;
+                    }
+                }
 
                 if (needFullProbe)
                 {
@@ -254,22 +279,6 @@ namespace HwCharge
                         return false;
                     }
                     curTempC = p.TempC;
-                }
-                else
-                {
-                    if (!_bus.IsAvailable)
-                    {
-                        _canRead = false;
-                        _canControl = false;
-                        return false;
-                    }
-                    byte tNow;
-                    if (!EcRead(_bus, 0x62, out tNow))
-                    {
-                        return false;
-                    }
-                    curTempC = tNow;
-                    if (curTempC > 0 && curTempC < 130) _lastTempC = curTempC;
                 }
 
                 if (curTempC >= EmergencyTempC)

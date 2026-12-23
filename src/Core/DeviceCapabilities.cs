@@ -355,13 +355,22 @@ namespace HwCharge
                 return BuildHonorMagicBook16();
             }
 
-            // 2. Morefine M600 Rembrandt（必须命中机型/厂商/BIOS 特征，避免误伤其他 7735HS/6900HX 迷你主机）
-            if (HardwareFingerprinter.ContainsIgnoreCase(fp.SystemModel, "M600") ||
-                HardwareFingerprinter.ContainsIgnoreCase(fp.BoardProduct, "M600") ||
+            // 2. Morefine M600 Rembrandt（必须同时满足无电池 AMD 平台 + 机型/BIOS 特征，避免误伤其他 Morefine 机型或其他 7735HS 主机）
+            bool isMorefineVendor =
                 HardwareFingerprinter.ContainsIgnoreCase(fp.SystemVendor, "Morefine") ||
-                HardwareFingerprinter.ContainsIgnoreCase(fp.BoardVendor, "Morefine") ||
+                HardwareFingerprinter.ContainsIgnoreCase(fp.BoardVendor, "Morefine");
+            bool isRembrandtCpu =
+                HardwareFingerprinter.ContainsIgnoreCase(fp.CpuName, "7735HS") ||
+                HardwareFingerprinter.ContainsIgnoreCase(fp.CpuName, "6900HX") ||
+                HardwareFingerprinter.ContainsIgnoreCase(fp.CpuName, "6800H") ||
+                HardwareFingerprinter.ContainsIgnoreCase(fp.CpuName, "7840HS") ||
+                HardwareFingerprinter.ContainsIgnoreCase(fp.CpuName, "Rembrandt");
+            if (!fp.HasBattery && fp.CpuVendor == CpuVendorKind.Amd && (
+                HardwareFingerprinter.ContainsIgnoreCase(fp.SystemModel, "M600") ||
+                HardwareFingerprinter.ContainsIgnoreCase(fp.BoardProduct, "M600") ||
                 HardwareFingerprinter.ContainsIgnoreCase(fp.BiosVersion, "SR500P03") ||
-                HardwareFingerprinter.ContainsIgnoreCase(fp.BiosVersion, "RMB18HDF"))
+                HardwareFingerprinter.ContainsIgnoreCase(fp.BiosVersion, "RMB18HDF") ||
+                (isMorefineVendor && isRembrandtCpu)))
             {
                 return BuildMorefineM600();
             }

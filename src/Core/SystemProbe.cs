@@ -262,6 +262,10 @@ namespace HwCharge
                     }
                 }
             }
+            else if (profile.Id == "morefine-m600-rembrandt")
+            {
+                sb.AppendLine("Skipped (Morefine M600 uses ITE EC, see section 10)");
+            }
             else
             {
                 sb.AppendLine("Skipped (laptop/HONOR platform)");
@@ -381,17 +385,17 @@ namespace HwCharge
                 for (uint i = 0; i < count; i++)
                 {
                     IProbeMMDevice dev = null;
+                    object rawObj = null;
                     IProbeAudioEndpointVolume vol = null;
                     try
                     {
                         if (col.Item(i, out dev) == 0 && dev != null)
                         {
-                            object o;
-                            int actHr = dev.Activate(ref iid, 23, IntPtr.Zero, out o);
-                            if (actHr != 0) actHr = dev.Activate(ref iid, 1, IntPtr.Zero, out o);
+                            int actHr = dev.Activate(ref iid, 23, IntPtr.Zero, out rawObj);
+                            if (actHr != 0) actHr = dev.Activate(ref iid, 1, IntPtr.Zero, out rawObj);
                             if (actHr == 0)
                             {
-                                vol = o as IProbeAudioEndpointVolume;
+                                vol = rawObj as IProbeAudioEndpointVolume;
                                 bool m;
                                 if (vol != null)
                                 {
@@ -410,6 +414,7 @@ namespace HwCharge
                     finally
                     {
                         if (vol != null) Marshal.ReleaseComObject(vol);
+                        else if (rawObj != null) Marshal.ReleaseComObject(rawObj);
                         if (dev != null) Marshal.ReleaseComObject(dev);
                     }
                 }
