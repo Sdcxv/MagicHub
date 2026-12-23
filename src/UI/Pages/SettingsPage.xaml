@@ -10,7 +10,7 @@
     <Border Grid.Row="0" Style="{StaticResource SegTrack}" Height="30" Margin="0,0,0,7">
         <Grid x:Name="SetTabTrack">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
+                <ColumnDefinition x:Name="ColTabSetCharge" Width="*"/>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
@@ -322,7 +322,7 @@
 
             <StackPanel x:Name="SystemCardsStack" Grid.Row="0" VerticalAlignment="Top">
                 <!-- 1. 键盘卡 -->
-                <Border Style="{StaticResource CardBorder}" Padding="12,6" Margin="0,0,0,6">
+                <Border x:Name="CardOemKeyboard" Style="{StaticResource CardBorder}" Padding="12,6" Margin="0,0,0,6">
                     <StackPanel>
                         <TextBlock Text="键盘" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,4"/>
 
@@ -367,25 +367,31 @@
                     <StackPanel>
                         <TextBlock Text="自动化" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,4"/>
 
-                        <CheckBox x:Name="ChkMeetingAuto" Style="{StaticResource FluentSwitch}" Content="拔掉电源时切换省电"/>
+                        <StackPanel x:Name="RowMeetingAuto">
+                            <CheckBox x:Name="ChkMeetingAuto" Style="{StaticResource FluentSwitch}" Content="拔掉电源时切换省电"/>
+                        </StackPanel>
 
-                        <Grid x:Name="MeetBrightRow" Margin="0,3,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="34"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="电池屏幕亮度" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                            <Slider x:Name="SldMeetBright" Grid.Column="1" Style="{StaticResource FluentSlider}" Height="18" Minimum="20" Maximum="80" TickFrequency="5" IsSnapToTickEnabled="True"/>
-                            <TextBlock x:Name="TxtMeetBright" Grid.Column="2" Text="50%" FontSize="12" FontWeight="SemiBold"
-                                       Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                        </Grid>
+                        <StackPanel x:Name="RowMeetBright">
+                            <Grid x:Name="MeetBrightRow" Margin="0,3,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="34"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="电池屏幕亮度" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                <Slider x:Name="SldMeetBright" Grid.Column="1" Style="{StaticResource FluentSlider}" Height="18" Minimum="20" Maximum="80" TickFrequency="5" IsSnapToTickEnabled="True"/>
+                                <TextBlock x:Name="TxtMeetBright" Grid.Column="2" Text="50%" FontSize="12" FontWeight="SemiBold"
+                                           Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
 
-                        <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,4,0,4"/>
+                            <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,4,0,4"/>
+                        </StackPanel>
 
-                        <CheckBox x:Name="ChkLowBatLock" Style="{StaticResource FluentSwitch}" Content="电量低于 20% 强制省电"/>
+                        <StackPanel x:Name="RowLowBatLock">
+                            <CheckBox x:Name="ChkLowBatLock" Style="{StaticResource FluentSwitch}" Content="电量低于 20% 强制省电"/>
 
-                        <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,4,0,4"/>
+                            <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,4,0,4"/>
+                        </StackPanel>
 
                         <CheckBox x:Name="ChkSmartAlerts" Style="{StaticResource FluentSwitch}" Content="高温或慢充时提醒"/>
                     </StackPanel>

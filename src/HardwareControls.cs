@@ -99,6 +99,12 @@ namespace HwCharge
         public int MinHz;
         public int MaxHz;
         public HashSet<int> SupportedRates;
+        public bool HasPrimaryExternalSwitchableHz;
+        public string PrimaryExternalDeviceName;
+        public int PrimaryExternalHz;
+        public int PrimaryExternalMinHz;
+        public int PrimaryExternalMaxHz;
+        public HashSet<int> PrimaryExternalRates;
     }
 
     internal static class HardwareControls
@@ -607,6 +613,22 @@ namespace HwCharge
 
         private const int ENUM_CURRENT_SETTINGS = -1;
         private const int DM_DISPLAYFREQUENCY = 0x00400000;
+        private const int DISPLAY_DEVICE_ACTIVE = 0x00000001;
+        private const int DISPLAY_DEVICE_PRIMARY_DEVICE = 0x00000004;
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+        private struct DISPLAY_DEVICE
+        {
+            public int cb;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceString;
+            public int StateFlags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceID;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceKey;
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Ansi)]
+        private static extern bool EnumDisplayDevices(string lpDevice, uint iDevNum, ref DISPLAY_DEVICE lpDisplayDevice, uint dwFlags);
 
         [DllImport("user32.dll", CharSet = CharSet.Ansi)]
         private static extern bool EnumDisplaySettingsEx(string deviceName, int modeNum, ref DEVMODE devMode, uint dwFlags);
@@ -693,6 +715,60 @@ namespace HwCharge
                 info.CurrentHz = 0;
                 info.MinHz = 0;
                 info.MaxHz = 0;
+
+                // 单独探测主外接显示器刷新率元数据，绝不污染内屏字段
+                try
+                {
+                    string primaryDev = null;
+                    string firstActiveDev = null;
+                    for (uint i = 0; i < 32; i++)
+                    {
+                        DISPLAY_DEVICE dd = new DISPLAY_DEVICE();
+                        dd.cb = Marshal.SizeOf(typeof(DISPLAY_DEVICE));
+                        if (!EnumDisplayDevices(null, i, ref dd, 0)) break;
+                        if ((dd.StateFlags & DISPLAY_DEVICE_ACTIVE) == 0) continue;
+                        if (firstActiveDev == null) firstActiveDev = dd.DeviceName;
+                        if ((dd.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0)
+                        {
+                            primaryDev = dd.DeviceName;
+                            break;
+                        }
+                    }
+                    string extDev = primaryDev ?? firstActiveDev;
+                    if (!string.IsNullOrEmpty(extDev))
+                    {
+                        DEVMODE curExt = new DEVMODE();
+                        curExt.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+                        if (EnumDisplaySettingsEx(extDev, ENUM_CURRENT_SETTINGS, ref curExt, 0))
+                        {
+                            info.PrimaryExternalDeviceName = extDev;
+                            info.PrimaryExternalHz = curExt.dmDisplayFrequency;
+                            info.PrimaryExternalMinHz = curExt.dmDisplayFrequency;
+                            info.PrimaryExternalMaxHz = curExt.dmDisplayFrequency;
+                            info.PrimaryExternalRates = new HashSet<int>();
+                            info.PrimaryExternalRates.Add(curExt.dmDisplayFrequency);
+
+                            DEVMODE dmExt = new DEVMODE();
+                            dmExt.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+                            for (int i = 0; EnumDisplaySettingsEx(extDev, i, ref dmExt, 0); i++)
+                            {
+                                if (dmExt.dmPelsWidth == curExt.dmPelsWidth &&
+                                    dmExt.dmPelsHeight == curExt.dmPelsHeight &&
+                                    dmExt.dmBitsPerPel == curExt.dmBitsPerPel &&
+                                    dmExt.dmDisplayOrientation == curExt.dmDisplayOrientation &&
+                                    dmExt.dmDisplayFlags == curExt.dmDisplayFlags &&
+                                    dmExt.dmDisplayFrequency >= 40)
+                                {
+                                    info.PrimaryExternalRates.Add(dmExt.dmDisplayFrequency);
+                                    if (dmExt.dmDisplayFrequency < info.PrimaryExternalMinHz) info.PrimaryExternalMinHz = dmExt.dmDisplayFrequency;
+                                    if (dmExt.dmDisplayFrequency > info.PrimaryExternalMaxHz) info.PrimaryExternalMaxHz = dmExt.dmDisplayFrequency;
+                                }
+                            }
+                            info.HasPrimaryExternalSwitchableHz = (info.PrimaryExternalMaxHz > info.PrimaryExternalMinHz);
+                        }
+                    }
+                }
+                catch { }
                 return info;
             }
             info.ActiveTargetDevice = info.InternalDeviceName;
@@ -1242,7 +1318,28 @@ namespace HwCharge
                 {
                     if (_acpiTempCounter == null)
                     {
-                        _acpiTempCounter = new PerformanceCounter("Thermal Zone Information", "Temperature", @"\_TZ.TZ01", true);
+                        try
+                        {
+                            _acpiTempCounter = new PerformanceCounter("Thermal Zone Information", "Temperature", @"\_TZ.TZ01", true);
+                            _acpiTempCounter.NextValue();
+                        }
+                        catch
+                        {
+                            try { if (_acpiTempCounter != null) _acpiTempCounter.Dispose(); } catch { }
+                            _acpiTempCounter = null;
+
+                            PerformanceCounterCategory cat = new PerformanceCounterCategory("Thermal Zone Information");
+                            string[] names = cat.GetInstanceNames();
+                            if (names != null && names.Length > 0)
+                            {
+                                _acpiTempCounter = new PerformanceCounter("Thermal Zone Information", "Temperature", names[0], true);
+                            }
+                            else
+                            {
+                                _acpiTempRetryAfterUtc = DateTime.UtcNow.AddSeconds(20);
+                                return -1;
+                            }
+                        }
                     }
                     float kelvin = _acpiTempCounter.NextValue();
                     int c = (int)Math.Round(kelvin - 273.15);

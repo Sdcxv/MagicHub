@@ -65,7 +65,7 @@
                                Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
                 <StackPanel x:Name="BatMetricCol" Grid.Column="3" Background="Transparent">
-                    <TextBlock Text="电量" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                    <TextBlock x:Name="LblBatMetricTitle" Text="电量" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
                     <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
                         <TextBlock x:Name="TxtLiveBatPct" Text="--" FontSize="12" FontWeight="SemiBold"
                                    Typography.NumeralAlignment="Tabular"
@@ -80,10 +80,10 @@
     </Border>
 
     <!-- 2. 屏幕音效卡（亮度滑块 + 音效 4 选 1 直选） -->
-    <Border Grid.Row="1" Style="{StaticResource CardBorder}" Margin="0,12,0,0" Padding="12,10">
+    <Border x:Name="CardScreenAudio" Grid.Row="1" Style="{StaticResource CardBorder}" Margin="0,12,0,0" Padding="12,10">
         <StackPanel>
             <!-- 内屏亮度滑块行 -->
-            <Grid>
+            <Grid x:Name="RowHomeBright">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
@@ -99,10 +99,10 @@
                            Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" Margin="10,0,0,0"/>
             </Grid>
 
-            <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,9,0,9"/>
+            <Border x:Name="DivBrightAudio" Height="1" Background="{DynamicResource DividerBrush}" Margin="0,9,0,9"/>
 
             <!-- 音效 4 段直选 -->
-            <StackPanel>
+            <StackPanel x:Name="BlockHomeAudio">
                 <TextBlock x:Name="LblHomeAudTitle" Text="音效" FontSize="11"
                            Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
                 <Border x:Name="HomeAudTrackBorder" Style="{StaticResource SegTrack}" Height="32">
@@ -143,8 +143,8 @@
             <ColumnDefinition Width="*"/>
             <ColumnDefinition Width="8"/>
             <ColumnDefinition Width="*"/>
-            <ColumnDefinition Width="8"/>
-            <ColumnDefinition Width="*"/>
+            <ColumnDefinition x:Name="ColHzSpacer" Width="8"/>
+            <ColumnDefinition x:Name="ColHzTile" Width="*"/>
         </Grid.ColumnDefinitions>
 
         <!-- 麦克风 -->

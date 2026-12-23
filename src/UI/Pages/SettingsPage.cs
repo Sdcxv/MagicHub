@@ -16,14 +16,18 @@ namespace HwCharge
         private readonly PanelWindow _win;
         public readonly Grid Root;
 
-        // 顶部 3 段子切页：充电 | 功耗 | 系统
+        // 顶部 3 段子切页：充电 | 功耗 | 系统（无充电限制能力时自动裁剪为 2 段：功耗 | 系统）
         private readonly Grid _setTabTrack;
+        private readonly ColumnDefinition _colTabSetCharge;
+        private readonly Border _setTabPill;
+        private readonly Button _tabSetCharge;
         private readonly TranslateTransform _setTabPillTx;
         private readonly TextBlock[] _tabLabels;
         private readonly FrameworkElement[] _tabPanels;
         private int _activeTab = 0;
         private int _lastTab = -1;
         private bool _pendingTabIntro = false;
+        private bool _hasChargeLimitTab = true;
 
         public int ActiveTab { get { return _activeTab; } }
 
@@ -57,6 +61,8 @@ namespace HwCharge
         private readonly CheckBox _chkBootApply;
 
         // --- 子切页 2：系统 ---
+        private readonly Border _cardOemKeyboard;
+        private readonly StackPanel _rowMeetingAuto, _rowMeetBright, _rowLowBatLock;
         private readonly Button _btnKbd0, _btnKbd1, _btnKbd2;
         private readonly Button _btnKbdTimeout;
         private readonly CheckBox _chkFnLock;
@@ -82,11 +88,16 @@ namespace HwCharge
             Root = XamlLoader.LoadResource<Grid>("SettingsPage.xaml");
 
             // 顶部 3 段子切页
-            _setTabTrack  = (Grid)Root.FindName("SetTabTrack");
-            _setTabPillTx = (TranslateTransform)Root.FindName("SetTabPillTx");
+            _setTabTrack     = (Grid)Root.FindName("SetTabTrack");
+            _colTabSetCharge = (ColumnDefinition)Root.FindName("ColTabSetCharge");
+            _setTabPill      = (Border)Root.FindName("SetTabPill");
+            _tabSetCharge    = (Button)Root.FindName("TabSetCharge");
+            _setTabPillTx    = (TranslateTransform)Root.FindName("SetTabPillTx");
             _setTabTrack.SizeChanged += delegate
             {
-                PanelWindow.MoveSegmentedPill(_setTabTrack, _setTabPillTx, 3, _activeTab, false, 324.0);
+                int tabCount = _hasChargeLimitTab ? 3 : 2;
+                int visualIdx = _hasChargeLimitTab ? _activeTab : Math.Max(0, _activeTab - 1);
+                PanelWindow.MoveSegmentedPill(_setTabTrack, _setTabPillTx, tabCount, visualIdx, false, 324.0);
             };
             _tabLabels = new[]
             {
@@ -101,7 +112,7 @@ namespace HwCharge
                 (FrameworkElement)Root.FindName("PanelSetSystem")
             };
 
-            ((Button)Root.FindName("TabSetCharge")).Click += delegate { SelectTab(0); };
+            _tabSetCharge.Click += delegate { SelectTab(0); };
             ((Button)Root.FindName("TabSetPower")).Click  += delegate { SelectTab(1); };
             ((Button)Root.FindName("TabSetSystem")).Click += delegate { SelectTab(2); };
 
@@ -261,6 +272,11 @@ namespace HwCharge
             SyncSlidersToPreset((TuningPreset)SettingsStore.GetTuningPreset());
 
             // ================= 子切页 2：系统 =================
+            _cardOemKeyboard = (Border)Root.FindName("CardOemKeyboard");
+            _rowMeetingAuto  = (StackPanel)Root.FindName("RowMeetingAuto");
+            _rowMeetBright   = (StackPanel)Root.FindName("RowMeetBright");
+            _rowLowBatLock   = (StackPanel)Root.FindName("RowLowBatLock");
+
             ((Button)Root.FindName("BtnExit")).Click += delegate { _host.ExitApplication(); };
 
             _btnKbd0 = (Button)Root.FindName("BtnKbd0");
@@ -478,14 +494,41 @@ namespace HwCharge
             _btnWeEndPlus.IsEnabled    = we;
         }
 
+        private void ApplyProfileSliderBounds()
+        {
+            if (_host.Hw == null || _host.Hw.Profile == null) return;
+            DeviceProfile p = _host.Hw.Profile;
+            bool prevSuppress = _suppress;
+            _suppress = true;
+            if (p.MinPowerW > 0 && p.MaxPowerW >= p.MinPowerW)
+            {
+                _sldStapm.Minimum = p.MinPowerW;
+                _sldStapm.Maximum = p.MaxPowerW;
+                _sldFast.Minimum  = p.MinPowerW;
+                _sldFast.Maximum  = p.MaxPowerW;
+            }
+            if (p.MinTempC > 0 && p.MaxTempC >= p.MinTempC)
+            {
+                _sldTemp.Minimum = p.MinTempC;
+                _sldTemp.Maximum = p.MaxTempC;
+            }
+            _suppress = prevSuppress;
+        }
+
         private void SyncSlidersToPreset(TuningPreset preset)
         {
+            ApplyProfileSliderBounds();
+            DeviceProfile p = (_host.Hw != null) ? _host.Hw.Profile : null;
             int st, fa, sl, tc, fm;
-            SmuTuner.GetPresetParams(preset, out st, out fa, out sl, out tc, out fm);
+            SmuTuner.GetPresetParams(preset, p, out st, out fa, out sl, out tc, out fm);
+            double minW = _sldStapm.Minimum;
+            double maxW = _sldStapm.Maximum;
+            double minT = _sldTemp.Minimum;
+            double maxT = _sldTemp.Maximum;
             _suppress = true;
-            _sldStapm.Value = Math.Max(15, Math.Min(65, st));
-            _sldFast.Value  = Math.Max(15, Math.Min(65, fa));
-            _sldTemp.Value  = Math.Max(70, Math.Min(100, tc));
+            _sldStapm.Value = Math.Max(minW, Math.Min(maxW, st));
+            _sldFast.Value  = Math.Max(minW, Math.Min(maxW, fa));
+            _sldTemp.Value  = Math.Max(minT, Math.Min(maxT, tc));
             _sldFreq.Value  = (fm <= 0 || fm >= 4500) ? 4500 : Math.Max(2400, fm);
             _chkBootApply.IsChecked = SettingsStore.GetTuneAutoApplyBoot();
 
@@ -539,6 +582,22 @@ namespace HwCharge
             Brush sec = (Brush)_win.Resources["TextSecondary"];
             Brush muted = (Brush)_win.Resources["TextMuted"];
 
+            bool hasChgLim = s.Capabilities.HasFlag(DeviceCapabilities.HasChargeLimit);
+            _hasChargeLimitTab = hasChgLim;
+            if (!hasChgLim)
+            {
+                _tabSetCharge.Visibility = Visibility.Collapsed;
+                _colTabSetCharge.Width = new GridLength(0);
+                Grid.SetColumn(_setTabPill, 1);
+                if (_activeTab == 0) _activeTab = 1;
+            }
+            else
+            {
+                _tabSetCharge.Visibility = Visibility.Visible;
+                _colTabSetCharge.Width = new GridLength(1, GridUnitType.Star);
+                Grid.SetColumn(_setTabPill, 0);
+            }
+
             for (int i = 0; i < 3; i++)
             {
                 _tabPanels[i].Visibility = (i == _activeTab) ? Visibility.Visible : Visibility.Collapsed;
@@ -546,10 +605,12 @@ namespace HwCharge
                 _tabLabels[i].FontWeight = (i == _activeTab) ? FontWeights.SemiBold : FontWeights.Normal;
             }
 
+            int tabCount = hasChgLim ? 3 : 2;
+            int visualIdx = hasChgLim ? _activeTab : Math.Max(0, _activeTab - 1);
             bool tabChanged = (_lastTab >= 0 && _lastTab != _activeTab);
             bool animTab = (tabChanged && _win.IsVisible && PanelWindow.AnimationsAllowed);
             double slideDx = (_lastTab >= 0 && _activeTab > _lastTab) ? 12 : -12;
-            PanelWindow.MoveSegmentedPill(_setTabTrack, _setTabPillTx, 3, _activeTab, animTab, 324.0);
+            PanelWindow.MoveSegmentedPill(_setTabTrack, _setTabPillTx, tabCount, visualIdx, animTab, 324.0);
             _lastTab = _activeTab;
 
             if (_pendingTabIntro && _win.IsVisible && PanelWindow.AnimationsAllowed)
@@ -564,6 +625,7 @@ namespace HwCharge
             }
             else if (_activeTab == 1)
             {
+                ApplyProfileSliderBounds();
                 RenderPowerTab(s);
             }
             else
@@ -682,17 +744,26 @@ namespace HwCharge
             StylePresetCard(_cardPerf,  _dotPerf,  IsPresetActive(s, TuningPreset.Performance, smuOk));
         }
 
-        private static bool IsPresetActive(HubState s, TuningPreset preset, bool smuOk)
+        private bool IsPresetActive(HubState s, TuningPreset preset, bool smuOk)
         {
             if (s.TuningPreset != preset) return false;
             if (!smuOk) return true;
             int st, fa, sl, tc, fm;
-            SmuTuner.GetPresetParams(preset, out st, out fa, out sl, out tc, out fm);
+            DeviceProfile p = (_host.Hw != null) ? _host.Hw.Profile : null;
+            SmuTuner.GetPresetParams(preset, p, out st, out fa, out sl, out tc, out fm);
             return Math.Abs(s.Smu.StapmLimit - st) <= 1.5 && Math.Abs(s.Smu.TctlTemp - tc) <= 1.5;
         }
 
         private void RenderSystemTab(HubState s)
         {
+            bool hasBat    = s.Capabilities.HasFlag(DeviceCapabilities.HasBattery);
+            bool hasOemKbd = s.Capabilities.HasFlag(DeviceCapabilities.HasOemKeyboardExtras);
+
+            _cardOemKeyboard.Visibility = hasOemKbd ? Visibility.Visible : Visibility.Collapsed;
+            _rowMeetingAuto.Visibility  = hasBat ? Visibility.Visible : Visibility.Collapsed;
+            _rowMeetBright.Visibility   = hasBat ? Visibility.Visible : Visibility.Collapsed;
+            _rowLowBatLock.Visibility   = hasBat ? Visibility.Visible : Visibility.Collapsed;
+
             bool isAdmin = WmiBatteryClient.IsElevated();
             _btnKbd0.IsEnabled = isAdmin;
             _btnKbd1.IsEnabled = isAdmin;
@@ -725,7 +796,7 @@ namespace HwCharge
             _chkSmartAlerts.IsChecked = SettingsStore.GetSmartAlertsEnabled();
             _suppress = false;
 
-            _meetBrightRow.Visibility = meetOn ? Visibility.Visible : Visibility.Collapsed;
+            _meetBrightRow.Visibility = (hasBat && meetOn) ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void StylePresetCard(Button btn, Ellipse dot, bool selected)

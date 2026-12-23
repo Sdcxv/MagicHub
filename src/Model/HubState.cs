@@ -34,6 +34,13 @@ namespace HwCharge
         public bool NoticeIsError;
         public bool InWorkWindow;
 
+        public DeviceCapabilities Capabilities;
+        public string ProfileId;
+        public string ProfileDisplayName;
+        public List<ThermalZoneSample> ThermalZones;
+        public List<FanChannelSample> Fans;
+        public List<GpuSample> Gpus;
+
         public double[] CpuLoadHist;
         public double[] PowerHist;
         public double[] CpuPkgHist;

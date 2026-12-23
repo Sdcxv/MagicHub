@@ -28,6 +28,27 @@ namespace HwCharge
         private static IntPtr _ra = IntPtr.Zero;
         private static readonly object _lock = new object();
         private static string _initError;
+        private static int _minW = 10;
+        private static int _maxW = 65;
+        private static int _minTempC = 60;
+        private static int _maxTempC = 100;
+
+        public static void SetActiveBounds(int minW, int maxW, int minTempC, int maxTempC)
+        {
+            lock (_lock)
+            {
+                if (minW > 0 && maxW >= minW)
+                {
+                    _minW = minW;
+                    _maxW = maxW;
+                }
+                if (minTempC > 0 && maxTempC >= minTempC)
+                {
+                    _minTempC = minTempC;
+                    _maxTempC = maxTempC;
+                }
+            }
+        }
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] private static extern IntPtr init_ryzenadj();
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] private static extern int init_table(IntPtr ry);
@@ -111,8 +132,8 @@ namespace HwCharge
             lock (_lock)
             {
                 if (!EnsureInit()) return "失败：" + _initError;
-                if ((stapmW != 0 && (stapmW < 10 || stapmW > 65)) || (fastW != 0 && (fastW < 10 || fastW > 65)) ||
-                    (slowW != 0 && (slowW < 10 || slowW > 65)) || (tctlC != 0 && (tctlC < 60 || tctlC > 100)))
+                if ((stapmW != 0 && (stapmW < _minW || stapmW > _maxW)) || (fastW != 0 && (fastW < _minW || fastW > _maxW)) ||
+                    (slowW != 0 && (slowW < _minW || slowW > _maxW)) || (tctlC != 0 && (tctlC < _minTempC || tctlC > _maxTempC)))
                     return "失败：参数超出允许范围";
                 StringBuilder sb = new StringBuilder();
                 int fails = 0;
@@ -127,6 +148,29 @@ namespace HwCharge
 
         public static void GetPresetParams(TuningPreset preset, out int stapmW, out int fastW, out int slowW, out int tctlC, out int maxFreqMhz)
         {
+            GetPresetParams(preset, null, out stapmW, out fastW, out slowW, out tctlC, out maxFreqMhz);
+        }
+
+        internal static void GetPresetParams(TuningPreset preset, DeviceProfile profile, out int stapmW, out int fastW, out int slowW, out int tctlC, out int maxFreqMhz)
+        {
+            PowerPresetSpec spec = null;
+            if (profile != null)
+            {
+                if (preset == TuningPreset.Quiet) spec = profile.Quiet;
+                else if (preset == TuningPreset.Performance) spec = profile.Performance;
+                else if (preset == TuningPreset.Balanced) spec = profile.Balanced;
+            }
+
+            if (spec != null && spec.SustainedW > 0)
+            {
+                stapmW = spec.SustainedW;
+                fastW = spec.FastW;
+                slowW = spec.SlowW;
+                tctlC = spec.TctlC;
+                maxFreqMhz = spec.MaxFreqMhz;
+                return;
+            }
+
             switch (preset)
             {
                 case TuningPreset.Quiet:

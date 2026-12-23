@@ -281,6 +281,36 @@ namespace HwCharge
             }
             else if (_activeTab == 2) // 供电
             {
+                bool hasBat = s.Capabilities.HasFlag(DeviceCapabilities.HasBattery);
+                if (!hasBat)
+                {
+                    string cpuWStrNoBat = (t.CpuPackageWatts > 0.05) ? string.Format("{0:F1} W", t.CpuPackageWatts) : "--";
+                    _txtHeroKind.Text = "CPU 功耗";
+                    _txtHeroVal.Text = (t.CpuPackageWatts > 0.05) ? string.Format("{0:F1}", t.CpuPackageWatts) : "--";
+                    _txtHeroVal.Foreground = priBrush;
+                    _txtHeroUnit.Text = "W";
+                    _txtHeroRightTop.Text = "交流供电";
+                    _txtHeroRightTop.Foreground = secBrush;
+                    _txtHeroRightSub.Text = "无电池设备";
+
+                    _dotLegendPri.Fill = accentBrush;
+                    _lblLegendPri.Text = "CPU 功耗 " + cpuWStrNoBat;
+                    _dotLegendSec.Fill = mutedBrush;
+                    _lblLegendSec.Text = "交流直供";
+
+                    Charts.DrawSparkline(_chartCanvas, s.CpuPkgHist, accent, 0, 10.0, true, 304, 60, " W", mutedBrush);
+
+                    _mPdPort.Text       = "交流供电";
+                    _mPdSpec.Text       = "--";
+                    _mPdCap.Text        = "--";
+                    _mBatElec.Text      = "--";
+                    _txtBatPctInfo.Text = "--";
+                    _txtBatHealth.Text  = "--";
+                    _txtBatCap.Text     = "--";
+                    _txtBatCycles.Text  = "--";
+                    return;
+                }
+
                 int pct = s.Power.Percent >= 0 ? s.Power.Percent : t.BatteryPercent;
                 string cpuWStr = (t.CpuPackageWatts > 0.05) ? string.Format("{0:F1} W", t.CpuPackageWatts) : "--";
 

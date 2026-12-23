@@ -21,7 +21,11 @@ if (-not (Test-Path $binDir)) { New-Item -ItemType Directory -Path $binDir | Out
 $shared = @(
     (Join-Path $srcDir 'WmiBattery.cs'),
     (Join-Path $srcDir 'SmuTuner.cs'),
-    (Join-Path $srcDir 'SystemIntegration.cs')
+    (Join-Path $srcDir 'SystemIntegration.cs'),
+    (Join-Path $srcDir 'Core\DeviceCapabilities.cs'),
+    (Join-Path $srcDir 'Core\FanCurveEngine.cs'),
+    (Join-Path $srcDir 'Core\DdcDisplayController.cs'),
+    (Join-Path $srcDir 'Core\SystemProbe.cs')
 )
 
 $appIcon    = Join-Path $srcDir 'app.ico'
@@ -62,6 +66,8 @@ $wpfDir = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\WPF'
 $guiSources = $shared + @(
     (Join-Path $srcDir 'HardwareControls.cs'),
     (Join-Path $srcDir 'NahimicController.cs'),
+    (Join-Path $srcDir 'Core\HardwareAbstractions.cs'),
+    (Join-Path $srcDir 'Core\Providers.cs'),
     (Join-Path $srcDir 'TrayIconRenderer.cs'),
     (Join-Path $srcDir 'FluentContextMenuWindow.cs'),
     (Join-Path $srcDir 'Model\HubState.cs'),
