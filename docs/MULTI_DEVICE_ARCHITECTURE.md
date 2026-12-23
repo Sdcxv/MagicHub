@@ -1,7 +1,7 @@
 # MagicHub 跨设备架构与实施规范
 
 > 本文档面向后续在 **魔方 M600（7735HS）** 与 **七彩虹战斧 B760M 超级黑刃 V20 + 14 代 KF + RTX 3080** 实机上实施 Phase 2 / Phase 3 的开发者与 AI Agent。  
-> 当前仓库基线：`main` @ `8d5ce0d`（Phase 1 已完成，49/49 自动化回归通过；`v1.0.0` 标签锁定在 MagicBook 16 首个正式版 `d524250`）。
+> 当前仓库基线：`main` @ UI V6 + MSI Afterburner（56/56 自动化回归通过；`v1.0.0` 标签锁定在 MagicBook 16 首个正式版 `d524250`）。
 
 ---
 
@@ -11,7 +11,7 @@
 | --- | --- | --- | --- |
 | **荣耀 MagicBook 16（2021 锐龙版）** | `HYM-WXX` / Ryzen 7 5800H / BIOS 2.12 | 电池 + 内屏 eDP（支持外接） | HONOR ACPI-WMI (`HWMI_0`) + AMD SMU (`libryzenadj`) + Nahimic |
 | **魔方 M600** | Morefine M600 / Ryzen 7 7735HS（6900HX 同平台 Rembrandt） | 无电池；常驻无头 ↔ 热插拔飞利浦 4K60（支持 DDC/CI） | AMD SMU (`libryzenadj`) + **`ITE EC-V14.6`（`0x62/0x66`）** |
-| **七彩虹 B760M 主机** | `BATTLE-AX B760M-PLUS S WIFI7 V20` / BIOS `1011` / i7-14600KF / RTX 3080 | 无电池、无核显；主屏雷鸟鹤6U 85" 2025 款（HDMI 电视，通常无 DDC/CI，支持高刷切换） | Intel MSR RAPL (`0x610`) + **新唐 Nuvoton `NCT5567D/NCT5585D`（`0x0A20`）** + **NVIDIA `nvml.dll` / `nvapi64.dll`** |
+| **七彩虹 B760M 主机** | `BATTLE-AX B760M-PLUS S WIFI7 V20` / BIOS `1011` / i7-14600KF / RTX 3080 | 无电池、无核显；主屏雷鸟鹤6U 85" 2025 款（HDMI 电视，通常无 DDC/CI，支持高刷切换） | Intel MSR RAPL (`0x610`) + **新唐 Nuvoton `NCT5567D/NCT5585D`（`0x0A20`）** + **MSI Afterburner 双接口 / NVIDIA `nvml.dll`（风扇默认只读）** |
 
 ---
 
@@ -24,26 +24,28 @@ Phase 1 已落地能力驱动（Capability-Driven / Ports & Adapters）分层，
 - `src/Core/Providers.cs`：`HardwareContext` 组合根与首批适配器（含 `WindowsPowerPlanTuner` 永不失败兜底及 `Null*` 空对象）。
 - `src/Core/FanCurveEngine.cs`：纯逻辑闭环曲线引擎（`静谧 / 常规 / 性能 / 自定义`、EMA 滑动平滑、3 ℃ 非对称滞回、升降速斜率限制 `+8%/s` / `-3%/s`、95 ℃ 紧急拉满）。
 - `src/Core/DdcDisplayController.cs`：纯 Win32 `dxva2.dll` 外接屏 DDC/CI 亮度探测与控制（自动过滤 RDP / 虚拟屏与不支持 DDC 的电视，句柄必释放）。
+- `src/Core/MsiAfterburnerClient.cs`：**MSI Afterburner 原生双接口**（只读解析 `MAHMSharedMemory` / `Global\MAHMSharedMemory` 遥测，扫描 `Profiles\*.cfg` 检测 `[Profile1..5]` 槽位，调用 `MSIAfterburner.exe -Profile1..5` 静默切换档案及打开主面板）。
 - `src/Core/SystemProbe.cs` + `HwChargeCli.exe probe-sys`：100% 只读跨机硬件探测报告（SMBIOS、Matched Profile、显示器与 DDC/CI、动态 `nvml.dll`、AMD SMU、ACPI 温区、HONOR WMI）。
 - 宿主与 UI：`TrayHost`、`HomePage`、`SettingsPage`、`MonitorPage` 已接入 `EffectiveCapabilities` 动态裁剪；无电池设备不再出现托盘红圈误报，右键菜单按能力裁剪 `充电 / 音效 / 刷新率`，`SystemEvents.DisplaySettingsChanged` 支持热插拔重探测。
 
 ---
 
-## 3. 已拍板的控制页中段「场景槽位」与兜底方案
+## 3. UI V6 跨设备控制页布局与窗口高度
 
-Phase 1 中，无头无音效无独显的桌面端直接折叠了中段「亮度 + 音效」卡片，导致固定 `360 × 520` 窗口中间出现约 125 px 黑洞。**已确认采用「中段场景槽位 + 方案 A 自适应收紧窗口高度」**：
+UI V6 移除了无意义的固定大黑洞与多余说明小字，按设备能力动态裁剪并在控制页采用自适应紧凑高度（切到监控/设置页时平滑恢复 `360 × 520`）：
 
-| 设备形态 | 中段场景卡（高度约 115–125 px） | 快捷磁贴行 | 窗口高度 |
+| 设备形态 | 控制页核心视图与功能区 | 快捷磁贴行 | 窗口高度 |
 | --- | --- | --- | --- |
-| **MagicBook 16（笔记本）** | 内屏亮度 + Nahimic 音效（保持现状） | 麦克风 · 保持亮屏 · 刷新率 | `360 × 520` |
-| **魔方 M600（无头 / 远程）** | **风扇控制卡**：顶部实时 RPM + 微缩温度→PWM 曲线图，底部 `静谧 / 常规 / 性能` 三档直切（含跟随性能模式联动/独立开关） | 麦克风 · 保持亮屏（2 等分） | `360 × 520` |
-| **魔方 M600（接入飞利浦 4K60）** | **外接屏 DDC/CI 亮度 + 风扇档位**（上半区滑出亮度滑块，下半区保留风扇三档直切，与笔记本同构） | 麦克风 · 保持亮屏（2 等分；若支持多刷新率则 3 等分） | `360 × 520` |
-| **B760M + RTX 3080 + 雷鸟鹤6U** | **独显 + 风扇合一卡**：上半区 RTX 3080 实时状态条（温度 · 功耗 W · 占用 % · 显存，点击直达监控页），下半区 `静谧 / 常规 / 性能` 风扇三档直切（右侧显示 CPU / 机箱 / 显卡转速摘要） | 麦克风 · 保持亮屏 · `144 Hz`（亮度不支持 DDC 时自动隐藏） | `360 × 520` |
-| **纯通用 PC（无亮度/音效/独显/风扇控制）** | 无中段卡 | 麦克风 · 保持亮屏 | **方案 A：控制页自动收紧至约 `360 × 390`**，切到监控/设置再平滑回到 `360 × 520` |
+| **MagicBook 16（笔记本）** | 单核功耗 + 内屏亮度 + Nahimic 音效（保持 `v1.0.0` 基线） | 麦克风 · 保持亮屏 · 刷新率 | `360 × 520` |
+| **魔方 M600（无头 / 远程）** | 单核功耗 + 轻量 **EC 风扇卡**（档位胶囊 + 微缩温度曲线与实时点位） | 麦克风 · 保持亮屏（2 等分） | `360 × 468` |
+| **魔方 M600（接入飞利浦 4K60）** | 单核功耗 + **36 px 外接屏 DDC/CI 亮度滑块** + 轻量 EC 风扇卡 | 麦克风 · 保持亮屏（支持多刷新率则 3 等分） | `360 × 512` |
+| **B760M + RTX 3080 + 雷鸟鹤6U** | **双核英雄卡**（`核心功耗` 双色曲线 + 对称 `CPU` / `RTX 3080` 频率电压 + 底部 `显存 / 内存 / 主板`）+ **并排双覆盖磁贴**（`机箱风扇` / `显卡档案`） | 麦克风 · 保持亮屏 · 刷新率（无 DDC 时不显示亮度） | `360 × 520` |
+| **纯通用 PC（无亮度/音效/独显/风扇控制）** | 单核负载视图（`负载 41%` 兜底，无多余占位卡） | 麦克风 · 保持亮屏 | `360 × 384` |
 
-### Phase 1 遗留的两处小文案收口（实施时一并处理）
-1. `SettingsPage → 系统`：无电池（`!HasBattery`）时，将 `"高温或慢充时提醒"` 动态显示为 `"高温时提醒"`。
-2. `MonitorPage → 供电`：无电池（`!HasBattery`）时，替换详情卡中空的 `"USB-C 供电"` 与 `"电池信息"` 标题，改为真实可用指标（如 CPU 封装功耗 / 功耗墙 STAPM 或 PL1/PL2 / 独显功耗）。
+### UI V6 监控与设置要点
+1. **监控五页等高骨架**：全设备保持 `148 × 60 × 222` 统一结构；桌面端 `散热` 将温度（含 `显卡热点`）与转速（`CPU_FAN` / `CHA_FAN1` / `RTX 3080` / `AIO_PUMP`）分栏展示，去掉无效的电池与核显占位。
+2. **设置页视觉曲线与 MSI AB 档案联动**：`风扇` 页支持 `CPU | GPU | 高值` 曲线温源切换与实时坐标图；`功耗` 页支持 `PL1/PL2` 调整及按性能档位绑定 MSI Afterburner `不切 | 1..5` 档案槽位（`W · 档 N` 动态呈现）。
+3. **无电池文案收口**：`SettingsPage → 系统` 显示 `"高温时提醒"`；`MonitorPage → 供电` 展示 `核心功耗` 双线、`PL1/PL2` 与 `RTX 3080` 功耗占比。
 
 ---
 
@@ -88,11 +90,13 @@ Phase 1 中，无头无音效无独显的桌面端直接折叠了中段「亮度
   - Bank `0x0C` Reg `0x08 = 0x3F`、`0x26..0x2B = 0x02`：启用全部 **6 路 SMART FAN IV 通道**，对应 Setup 顺序：`AIO_PUMP (SYSFANOUT)`、`CHA_FAN1`、`CPU_FAN`、`CHA_FAN2/3`、`SYSFAN1`、`SYSFAN3 (SYSFANOUT6)`。
   - 同时支持软件手动 PWM 占空比覆盖与芯片原生 4 点硬件曲线（`T1..T4` / `PWM1..PWM4` / `T5` 临界温度 / `StepUp & StepDown`）。
 - **无主板 WMI 接口**：DSDT 内仅有的两个 `PNP0C14`（`WFDE` / `WFTE`）均为 Intel Wi-Fi Dynamic SAR。
-- **CPU 功耗墙**：Intel MSR `0x610`（Package RAPL PL1/PL2）；BIOS 内置档位参考：`Air Cooler (95/95 W)`、`Tower Air Cooler (253/253 W)`、`Water Cooler (400/450 W)`、`Split Water Cooler (Unlimited)`。
-- **显卡（KF 无核显，RTX 3080 为唯一 GPU）**：
-  - 直接通过 NVIDIA 官方驱动自带 **`nvml.dll`** 读取温度、热点、功耗、显存、频率与转速（免额外驱动、过 HVCI）。
-  - 通过 **`nvapi64.dll`** 写入 RTX 3080 多风扇曲线（支持 0-RPM 启停，退出/异常自动还原 `Auto`）。
-- **机箱混温联动**：机箱风扇通道绑定 `Max(CPU, RTX 3080)` 温度源，防止显卡满载 320 W 时因 CPU 偏凉导致风道不足。
+- **CPU 功耗墙**：Intel MSR `0x610`（Package RAPL PL1/PL2）；BIOS 内置档位参考：`Air Cooler (95/95 W)`、`Tower Air Cooler (253/253 W)`、`Water Cooler (400/450 W)`、`Split Water Cooler (Unlimited)`；MagicHub 内置 `性能` 预设已对齐 `253/253/253 W`（`TuneStapmW/FastW/SlowW` 上限提升至 `400 W`）。
+- **显卡（KF 无核显，RTX 3080 为唯一 GPU）与 MSI Afterburner 双接口集成**：
+  - **遥测读取（`MAHMSharedMemory` 优先，`nvml.dll` 兜底）**：读取温度、热点温度、功耗、显存、核心频率、核心电压与风扇转速；无 AB 运行时自动回退到 NVIDIA 官方 `nvml.dll`。
+  - **档案切换（`Profiles\*.cfg` + `-Profile1..5`）**：自动识别 MSI Afterburner 目录中实际配置的 `[Profile1..5]` 槽位，支持在控制页磁贴循环切换、在 `设置 → 功耗` 页为每个性能档位绑定 `不切 | 1..5`，并通过 `MSIAfterburner.exe -Profile{slot}` 静默应用，以及一键打开 MSI AB 主面板。
+  - **权属安全边界（禁止抢写）**：**默认关闭显卡风扇写入（`AllowGpuFanWrite = false`）**，MagicHub 不直接修改 RTX 3080 电压、频率、功耗墙或风扇转速，所有显卡调优与启停曲线均交由 MSI Afterburner 管理。
+- **水泵保护**：检测到 `AIO_PUMP`（`IsPumpLabel` 匹配 `PUMP`）时标记 `IsPump = true, CanControl = false`，拒绝任何占空比写入并排除出曲线引擎。
+- **机箱混温联动**：机箱与 CPU 风扇曲线默认支持 `CPU | GPU | 高值`（`Max(CPU, RTX 3080)`）三种温源，防止显卡满载时因 CPU 偏凉导致风道不足。
 - **冲突提示**：不要与七彩虹 `iGame Center` 的风扇/监控模块同时运行，避免抢占 SuperIO LPC 端口 `0x0A25/0x0A26`。
 
 ---
@@ -112,7 +116,7 @@ Phase 1 中，无头无音效无独显的桌面端直接折叠了中段「亮度
 ## 7. 严格工程约束
 
 1. **C# 5.0 语法限定**：`build.ps1` 使用系统自带 `.NET Framework 4.x csc.exe` 编译，**禁止**使用 `?.`、`$"..."`、`nameof()`、表达式属性 `=>`、内联 `out int x`、`System.Text.Json`。
-2. **界面文案规范**：`src/UI/*`、`TrayHost.cs`、`SmuTuner.cs`、`RulesEngine.cs` 的字符串字面量中禁止中文括号 `（...）`、`X与X` 及禁用旧词（`盘网`、`限充`、`起充`、`停充`、`已停充`、`离电屏幕亮度`、`电池档案`、`主频`、`不限频`、`不限`、`低电量省电`、`自动保护`）。
-3. **零回归约束**：不得破坏 MagicBook 16（`HasBattery == true`）上的任何既有行为与 `verify_v2.ps1` 断言（特别是 `ExtOnly` 禁用提示、`148 × 60 × 222` 监控五页等高骨架、360 × 520 布局与 `PASS=49 FAIL=0`）。
+2. **界面文案规范**：`src/UI/*`、`TrayHost.cs`、`SmuTuner.cs`、`RulesEngine.cs` 的字符串字面量中禁止中文括号 `（...）`、`X与X` 及禁用旧词/AI 碎碎念词（如 `盘网`、`限充`、`起充`、`停充`、`已停充`、`离电屏幕亮度`、`电池档案`、`主频`、`不限频`、`不限`、`低电量省电`、`自动保护`、`只读`、`驱动托管`、`MagicHub 控速`、`已接管通道`、`未接管通道`、`持续上限`、`台式供电`、`低温低噪`、`均衡温控`、`强力散热` 等）。
+3. **零回归约束**：不得破坏 MagicBook 16（`HasBattery == true`）上的任何既有行为与 `verify_v2.ps1` 断言（特别是 `ExtOnly` 禁用提示、`148 × 60 × 222` 监控五页等高骨架、360 × 520 布局、MSI AB `MAHMSharedMemory` / `cfg` 解析、安全边界与 `PASS=56 FAIL=0`）。
 4. **安全底线**：任何 EC / SuperIO / NVAPI 风扇接管必须在进程退出、崩溃、系统休眠时恢复自动控制；不得盲写未经只读校验的寄存器。
 5. **CLI 独立性**：`HwChargeCli.exe` 保持仅依赖 `System.dll`、`System.Core.dll`、`System.Management.dll`（不引入 WPF / WinForms）。

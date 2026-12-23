@@ -40,6 +40,8 @@ namespace HwCharge
         public int Rpm = -1;
         public int DutyPct = -1;
         public bool CanControl;
+        public bool IsPump;
+        public bool IsGpu;
 
         public FanChannelSample() { }
 
@@ -59,11 +61,15 @@ namespace HwCharge
         public bool IsDiscrete;
         public int Load3dPct;
         public int TempC = -1;
+        public int HotspotTempC = -1;
         public double PowerWatts = -1;
         public int VramUsedMb;
         public int VramTotalMb;
+        public int CoreClockMHz = 0;
+        public int CoreVoltageMv = 0;
         public int FanRpm = -1;
         public int FanDutyPct = -1;
+        public bool FromAfterburner = false;
     }
 
     internal interface IPowerTuner

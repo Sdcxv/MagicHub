@@ -138,6 +138,7 @@ namespace HwCharge
         private bool _disposed;
 
         public FanPreset CurrentPreset { get; set; }
+        public FanTempSourceMode TempSourceMode { get; private set; }
         public bool LinkedToPerfTier { get; set; }
         public bool Enabled { get; set; }
         public IFanController Controller { get { return _controller; } }
@@ -148,9 +149,33 @@ namespace HwCharge
         {
             _controller = controller;
             CurrentPreset = FanPreset.Normal;
+            TempSourceMode = FanTempSourceMode.MaxCpuGpu;
             LinkedToPerfTier = true;
             Enabled = false;
             HookLifecycleEvents();
+        }
+
+        public void SetTempSourceMode(FanTempSourceMode mode)
+        {
+            lock (_lock)
+            {
+                TempSourceMode = mode;
+                string ts = (mode == FanTempSourceMode.Cpu) ? "CpuPkg"
+                          : (mode == FanTempSourceMode.Gpu) ? "GpuCore"
+                                                            : "MaxCpuGpu";
+                List<string> keys = new List<string>(_tempSources.Keys);
+                for (int i = 0; i < keys.Count; i++)
+                {
+                    string k = keys[i];
+                    string grp = "Cpu";
+                    _groups.TryGetValue(k, out grp);
+                    if (!string.Equals(grp, "Gpu", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _tempSources[k] = ts;
+                    }
+                }
+                _lastAppliedDuty.Clear();
+            }
         }
 
         private void HookLifecycleEvents()
@@ -209,11 +234,13 @@ namespace HwCharge
                 for (int i = 0; i < detectedFans.Count; i++)
                 {
                     FanChannelSample fan = detectedFans[i];
-                    if (fan == null || string.IsNullOrEmpty(fan.Id) || !fan.CanControl) continue;
+                    if (fan == null || string.IsNullOrEmpty(fan.Id) || !fan.CanControl || fan.IsPump || fan.IsGpu) continue;
 
                     FanChannelSpec spec = FindMatchingSpec(profile, fan);
                     string group = InferGroup(fan, spec);
-                    string tempSource = InferTempSource(group, spec);
+                    string tempSource = (TempSourceMode == FanTempSourceMode.Cpu) ? "CpuPkg"
+                                      : (TempSourceMode == FanTempSourceMode.Gpu) ? "GpuCore"
+                                                                                  : "MaxCpuGpu";
                     int minDuty = (spec != null && spec.MinDutyPct >= 0 && spec.MinDutyPct <= 100)
                         ? spec.MinDutyPct
                         : (group == "Gpu" ? 30 : 25);

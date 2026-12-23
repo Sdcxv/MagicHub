@@ -11,6 +11,13 @@ namespace HwCharge
         Custom = 3
     }
 
+    public enum FanTempSourceMode
+    {
+        Cpu = 0,
+        Gpu = 1,
+        MaxCpuGpu = 2
+    }
+
     internal sealed class FanCurveConfig
     {
         public string ChannelId = "";
@@ -167,25 +174,25 @@ namespace HwCharge
                 switch (preset)
                 {
                     case FanPreset.Silent:
-                        pts.Add(new FanCurvePoint(35, 20));
-                        pts.Add(new FanCurvePoint(55, 28));
-                        pts.Add(new FanCurvePoint(70, 45));
-                        pts.Add(new FanCurvePoint(85, 70));
-                        pts.Add(new FanCurvePoint(92, 95));
+                        pts.Add(new FanCurvePoint(30, 20));
+                        pts.Add(new FanCurvePoint(45, 25));
+                        pts.Add(new FanCurvePoint(65, 45));
+                        pts.Add(new FanCurvePoint(80, 65));
+                        pts.Add(new FanCurvePoint(90, 95));
                         return pts;
                     case FanPreset.Performance:
-                        pts.Add(new FanCurvePoint(35, 38));
-                        pts.Add(new FanCurvePoint(50, 52));
-                        pts.Add(new FanCurvePoint(65, 72));
-                        pts.Add(new FanCurvePoint(80, 90));
-                        pts.Add(new FanCurvePoint(90, 100));
+                        pts.Add(new FanCurvePoint(30, 35));
+                        pts.Add(new FanCurvePoint(35, 45));
+                        pts.Add(new FanCurvePoint(55, 68));
+                        pts.Add(new FanCurvePoint(75, 100));
+                        pts.Add(new FanCurvePoint(85, 100));
                         return pts;
                     default:
-                        pts.Add(new FanCurvePoint(35, 25));
-                        pts.Add(new FanCurvePoint(55, 38));
-                        pts.Add(new FanCurvePoint(70, 58));
-                        pts.Add(new FanCurvePoint(85, 82));
-                        pts.Add(new FanCurvePoint(92, 100));
+                        pts.Add(new FanCurvePoint(30, 20));
+                        pts.Add(new FanCurvePoint(40, 30));
+                        pts.Add(new FanCurvePoint(60, 50));
+                        pts.Add(new FanCurvePoint(80, 80));
+                        pts.Add(new FanCurvePoint(90, 100));
                         return pts;
                 }
             }
@@ -218,29 +225,29 @@ namespace HwCharge
                 }
             }
 
-            // Default: CPU curve
+            // Default: CPU curve (matches V6 spec nodes)
             switch (preset)
             {
                 case FanPreset.Silent:
-                    pts.Add(new FanCurvePoint(40, 20));
-                    pts.Add(new FanCurvePoint(60, 30));
-                    pts.Add(new FanCurvePoint(75, 48));
-                    pts.Add(new FanCurvePoint(85, 72));
-                    pts.Add(new FanCurvePoint(93, 100));
+                    pts.Add(new FanCurvePoint(30, 20));
+                    pts.Add(new FanCurvePoint(45, 25));
+                    pts.Add(new FanCurvePoint(65, 45));
+                    pts.Add(new FanCurvePoint(80, 65));
+                    pts.Add(new FanCurvePoint(90, 95));
                     return pts;
                 case FanPreset.Performance:
-                    pts.Add(new FanCurvePoint(35, 40));
-                    pts.Add(new FanCurvePoint(50, 55));
-                    pts.Add(new FanCurvePoint(65, 75));
-                    pts.Add(new FanCurvePoint(78, 92));
-                    pts.Add(new FanCurvePoint(88, 100));
+                    pts.Add(new FanCurvePoint(30, 35));
+                    pts.Add(new FanCurvePoint(35, 45));
+                    pts.Add(new FanCurvePoint(55, 68));
+                    pts.Add(new FanCurvePoint(75, 100));
+                    pts.Add(new FanCurvePoint(85, 100));
                     return pts;
                 default:
-                    pts.Add(new FanCurvePoint(40, 25));
-                    pts.Add(new FanCurvePoint(58, 40));
-                    pts.Add(new FanCurvePoint(72, 60));
-                    pts.Add(new FanCurvePoint(84, 82));
-                    pts.Add(new FanCurvePoint(92, 100));
+                    pts.Add(new FanCurvePoint(30, 20));
+                    pts.Add(new FanCurvePoint(40, 30));
+                    pts.Add(new FanCurvePoint(60, 50));
+                    pts.Add(new FanCurvePoint(80, 80));
+                    pts.Add(new FanCurvePoint(90, 100));
                     return pts;
             }
         }

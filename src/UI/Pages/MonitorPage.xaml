@@ -32,7 +32,7 @@
         </Grid>
     </Border>
 
-    <!-- 统一顶部曲线卡（所有 5 个子页锁定 148px 等高、60px 等高图表、同基线图例） -->
+    <!-- 统一顶部曲线卡（所有 5 个子页锁定 148px 等高、60px 等高图表） -->
     <Border Grid.Row="1" Style="{StaticResource CardBorder}" Padding="12,10" ClipToBounds="True">
         <Grid x:Name="MonHeroContent">
             <Grid.RowDefinitions>
@@ -41,13 +41,14 @@
                 <RowDefinition Height="60"/>
             </Grid.RowDefinitions>
 
-            <!-- Hero 标题行（左：类别 + 大数字 + 单位；右：状态 + 副信息） -->
             <Grid Grid.Row="0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0" VerticalAlignment="Bottom">
+
+                <!-- 单主数（笔记本 / 供电 / 磁盘 / 网络） -->
+                <StackPanel x:Name="HeroSinglePanel" Grid.Column="0" VerticalAlignment="Bottom">
                     <TextBlock x:Name="TxtHeroKind" Text="处理器占用" FontSize="11" Foreground="{DynamicResource TextSecondary}"
                                LineHeight="14" LineStackingStrategy="BlockLineHeight"/>
                     <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
@@ -58,16 +59,48 @@
                                    VerticalAlignment="Bottom" Margin="4,0,0,2"/>
                     </StackPanel>
                 </StackPanel>
+
+                <!-- 双核并列（独显台式机 性能 / 散热） -->
+                <StackPanel x:Name="HeroDualPair" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Bottom" Visibility="Collapsed">
+                    <StackPanel Margin="0,0,18,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse x:Name="DotDualA" Width="5" Height="5" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                            <TextBlock x:Name="LblDualA" Text="CPU" FontSize="10.5" Foreground="{DynamicResource TextSecondary}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
+                            <TextBlock x:Name="TxtDualAVal" Text="--" FontSize="24" FontWeight="SemiBold"
+                                       Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}"
+                                       LineHeight="26" LineStackingStrategy="BlockLineHeight"/>
+                            <TextBlock x:Name="TxtDualAUnit" Text="%" FontSize="11.5" Foreground="{DynamicResource TextSecondary}"
+                                       VerticalAlignment="Bottom" Margin="2,0,0,2"/>
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse x:Name="DotDualB" Width="5" Height="5" Fill="{DynamicResource GpuBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                            <TextBlock x:Name="LblDualB" Text="GPU" FontSize="10.5" Foreground="{DynamicResource TextSecondary}"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
+                            <TextBlock x:Name="TxtDualBVal" Text="--" FontSize="24" FontWeight="SemiBold"
+                                       Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}"
+                                       LineHeight="26" LineStackingStrategy="BlockLineHeight"/>
+                            <TextBlock x:Name="TxtDualBUnit" Text="%" FontSize="11.5" Foreground="{DynamicResource TextSecondary}"
+                                       VerticalAlignment="Bottom" Margin="2,0,0,2"/>
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
+
                 <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,0,2">
                     <TextBlock x:Name="TxtHeroRightTop" Text="" FontSize="12" FontWeight="SemiBold"
+                               Typography.NumeralAlignment="Tabular"
                                Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Right"/>
                     <TextBlock x:Name="TxtHeroRightSub" Text="" FontSize="11" Typography.NumeralAlignment="Tabular"
                                Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Right" Margin="0,1,0,0"/>
                 </StackPanel>
             </Grid>
 
-            <!-- 统一图例行（同位置、同圆点 6px、同字号 11px） -->
-            <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,1,0,3">
+            <!-- 图例行 -->
+            <StackPanel x:Name="MonLegendRow" Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,1,0,3">
                 <Ellipse x:Name="DotLegendPri" Width="6" Height="6" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
                 <TextBlock x:Name="LblLegendPri" Text="--" FontSize="11" Typography.NumeralAlignment="Tabular"
                            Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,14,0"/>
@@ -76,13 +109,13 @@
                            Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
             </StackPanel>
 
-            <!-- 统一 60px 动态图表 -->
+            <!-- 60px 动态图表 -->
             <Canvas x:Name="MonChartCanvas" Grid.Row="2" Height="60" ClipToBounds="True"/>
         </Grid>
     </Border>
 
-    <!-- 统一底部详情卡（所有 5 个子页锁定 222px 等高、同顶边、同底边、无滚动） -->
-    <Border Grid.Row="3" Style="{StaticResource CardBorder}" Padding="12,11" ClipToBounds="True">
+    <!-- 统一底部详情卡（锁定等高、无滚动） -->
+    <Border Grid.Row="3" Style="{StaticResource CardBorder}" Padding="12,10" ClipToBounds="True">
         <Grid x:Name="MonDetailContent">
 
             <!-- Tab 0: 性能 -->
@@ -96,7 +129,7 @@
                 </Grid.RowDefinitions>
 
                 <StackPanel Grid.Row="0" VerticalAlignment="Center">
-                    <TextBlock Text="处理器" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
+                    <TextBlock Text="处理器" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,5"/>
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -109,12 +142,12 @@
                                        Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
                         </StackPanel>
                         <StackPanel Grid.Column="1">
-                            <TextBlock Text="CPU 功耗" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                            <TextBlock x:Name="LblMCpuMid" Text="CPU 功耗" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
                             <TextBlock x:Name="MCpuPkg" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                                        Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
                         </StackPanel>
                         <StackPanel Grid.Column="2">
-                            <TextBlock Text="功率上限" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                            <TextBlock x:Name="LblMCpuRight" Text="功率上限" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
                             <TextBlock x:Name="MCpuStapm" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                                        Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
                         </StackPanel>
@@ -124,11 +157,8 @@
                 <Border Grid.Row="1" Height="1" Background="{DynamicResource DividerBrush}"/>
 
                 <StackPanel Grid.Row="2" VerticalAlignment="Center">
-                    <Grid Margin="0,0,0,6">
-                        <TextBlock x:Name="LblMonGpuTitle" Text="核显" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                        <TextBlock x:Name="TxtMonGpuMeta" Text="" FontSize="11" Typography.NumeralAlignment="Tabular"
-                                   Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed"/>
-                    </Grid>
+                    <TextBlock x:Name="LblMonGpuTitle" Text="核显" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,5"/>
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -136,7 +166,7 @@
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0">
-                            <TextBlock Text="图形占用" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                            <TextBlock x:Name="LblMonGpuCol0" Text="图形占用" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
                             <TextBlock x:Name="MGpu3d" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                                        Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
                         </StackPanel>
@@ -156,7 +186,7 @@
                 <Border Grid.Row="3" Height="1" Background="{DynamicResource DividerBrush}"/>
 
                 <StackPanel Grid.Row="4" VerticalAlignment="Center">
-                    <TextBlock Text="内存" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
+                    <TextBlock Text="内存" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,5"/>
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -174,7 +204,7 @@
                                        Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
                         </StackPanel>
                         <StackPanel Grid.Column="2">
-                            <TextBlock Text="占用率" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                            <TextBlock Text="占用" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
                             <TextBlock x:Name="MRamPct" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                                        Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
                         </StackPanel>
@@ -182,42 +212,68 @@
                 </StackPanel>
             </Grid>
 
-            <!-- Tab 1: 散热（合并进同一张详情卡，与其它 4 页严格等高） -->
+            <!-- Tab 1: 散热 -->
             <Grid x:Name="PanelTherm" Visibility="Collapsed">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
-
-                <Grid Grid.Row="0" Margin="0,0,0,8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock x:Name="LblFanL" Text="左风扇" FontSize="11" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                        <TextBlock x:Name="MFanL" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                                   Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
-                    </StackPanel>
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
-                        <TextBlock x:Name="LblFanR" Text="右风扇" FontSize="11" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                        <TextBlock x:Name="MFanR" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                                   Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Grid>
-
-                <Border Grid.Row="1" Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,7"/>
-
-                <Grid Grid.Row="2">
+                <!-- 1A. 笔记本散热视图（保留原样） -->
+                <Grid x:Name="PanelLaptopTherm">
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
-                    <TextBlock Grid.Row="0" Text="热源排行" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,4"/>
-                    <StackPanel x:Name="HeatBarsHost" Grid.Row="1" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="TxtThermEmpty" Grid.Row="1" Text="暂无传感器读数" FontSize="11"
-                               Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="左风扇" FontSize="11" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock x:Name="MFanL" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                       Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+                            <TextBlock Text="右风扇" FontSize="11" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock x:Name="MFanR" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                       Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Grid.Row="1" Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,7"/>
+
+                    <Grid Grid.Row="2">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Text="热源排行" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,4"/>
+                        <StackPanel x:Name="HeatBarsHost" Grid.Row="1" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="TxtThermEmpty" Grid.Row="1" Text="暂无传感器读数" FontSize="11"
+                                   Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                    </Grid>
+                </Grid>
+
+                <!-- 1B. 桌面散热视图（温度 °C 与 转速 RPM 严格拆开，零幽灵传感器） -->
+                <Grid x:Name="PanelDesktopTherm" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0">
+                        <TextBlock Text="温度" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,3"/>
+                        <StackPanel x:Name="DeskTempBarsHost"/>
+                    </StackPanel>
+
+                    <Border Grid.Row="1" Height="1" Background="{DynamicResource DividerBrush}" Margin="0,5,0,4"/>
+
+                    <StackPanel Grid.Row="2">
+                        <TextBlock Text="转速" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,3"/>
+                        <StackPanel x:Name="DeskFanBarsHost"/>
+                        <TextBlock x:Name="TxtDeskThermEmpty" Text="暂无读数" FontSize="11"
+                                   Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Center" Margin="0,8,0,0" Visibility="Collapsed"/>
+                    </StackPanel>
                 </Grid>
             </Grid>
 
@@ -300,28 +356,35 @@
                     </StackPanel>
                 </Grid>
 
+                <!-- 桌面供电详情（处理器 + 独立显卡 + 占比横条） -->
                 <Grid x:Name="PanelDesktopPowerDetail" Visibility="Collapsed">
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="0.9*"/>
                         <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="1.15*"/>
                     </Grid.RowDefinitions>
 
                     <StackPanel Grid.Row="0" VerticalAlignment="Center">
-                        <TextBlock Text="处理器功耗" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8"/>
+                        <TextBlock Text="处理器" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,7"/>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="CPU 封装功耗" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock Text="功耗" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
                                 <TextBlock x:Name="MDeskCpuPkg" Text="--" FontSize="13" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                                            Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
                             </StackPanel>
                             <StackPanel Grid.Column="1">
-                                <TextBlock Text="功耗上限" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                                <TextBlock x:Name="MDeskCpuLimit" Text="--" FontSize="13" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                <TextBlock x:Name="LblDeskPl1" Text="PL1" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="MDeskPl1" Text="--" FontSize="13" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                           Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock x:Name="LblDeskPl2" Text="PL2" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="MDeskPl2" Text="--" FontSize="13" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                                            Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
                             </StackPanel>
                         </Grid>
@@ -329,23 +392,46 @@
 
                     <Border Grid.Row="1" Height="1" Background="{DynamicResource DividerBrush}"/>
 
-                    <StackPanel Grid.Row="2" VerticalAlignment="Center">
-                        <TextBlock Text="整机功耗参考" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8"/>
+                    <StackPanel x:Name="BlockDeskGpuPower" Grid.Row="2" VerticalAlignment="Center">
+                        <TextBlock x:Name="LblDeskGpuTitle" Text="RTX 3080" FontSize="12" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,7"/>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <StackPanel x:Name="ColDeskGpuPwr" Grid.Column="0">
-                                <TextBlock Text="独立显卡功耗" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="功耗" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
                                 <TextBlock x:Name="MDeskGpuPwr" Text="--" FontSize="13" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                                           Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                                           Foreground="{DynamicResource GpuBrush}" Margin="0,2,0,0"/>
                             </StackPanel>
                             <StackPanel Grid.Column="1">
-                                <TextBlock Text="CPU 显卡合计" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                                <TextBlock x:Name="MDeskTotalPwr" Text="--" FontSize="13" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                <TextBlock x:Name="LblDeskGpuMid" Text="电压" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="MDeskGpuMid" Text="--" FontSize="13" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                                            Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
                             </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="占比" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="MDeskGpuShare" Text="--" FontSize="13" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                           Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid Height="7" Margin="0,12,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition x:Name="ColPwrCpuShare" Width="0.1*"/>
+                                <ColumnDefinition Width="2"/>
+                                <ColumnDefinition x:Name="ColPwrGpuShare" Width="0.9*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" CornerRadius="3.5,0,0,3.5" Background="{DynamicResource AccentBrush}"/>
+                            <Border Grid.Column="2" CornerRadius="0,3.5,3.5,0" Background="{DynamicResource GpuBrush}"/>
+                        </Grid>
+                        <Grid Margin="0,5,0,0">
+                            <TextBlock x:Name="TxtShareLeft" Text="CPU --" FontSize="10" Typography.NumeralAlignment="Tabular"
+                                       Foreground="{DynamicResource TextSecondary}"/>
+                            <TextBlock x:Name="TxtShareRight" Text="GPU --" FontSize="10" Typography.NumeralAlignment="Tabular"
+                                       Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Right"/>
                         </Grid>
                     </StackPanel>
                 </Grid>

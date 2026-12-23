@@ -35,6 +35,7 @@ namespace HwCharge
 
         private static string FormatScaleVal(double val, string refUnit)
         {
+            if (Math.Abs(val) < 0.05) return "0" + (refUnit ?? "");
             if (refUnit == " KB/s" && val >= 1024.0)
                 return string.Format("{0:F1} MB/s", val / 1024.0);
             string num = (val >= 100) ? Math.Round(val).ToString("F0")
@@ -102,6 +103,272 @@ namespace HwCharge
                 PlotSeries(canvas, secondary, secondaryColor, 0, hi, w, h, false, secondaryDashed, 1.3);
             if (primary != null && primary.Length > 0)
                 PlotSeries(canvas, primary, primaryColor, 0, hi, w, h, true, false, 1.6);
+        }
+
+        /// <summary>双实线对比曲线（CPU + GPU 共享量程，均带柔和渐变填充和端点圆点）。</summary>
+        public static void DrawDualSeries(
+            Canvas canvas,
+            double[] seriesA, Color colorA,
+            double[] seriesB, Color colorB,
+            double minVal, double maxVal, bool autoScale,
+            double fallbackWidth, double fallbackHeight,
+            string refUnit, Brush refLabelBrush,
+            bool showMinLabel = true)
+        {
+            canvas.Children.Clear();
+            double w = canvas.ActualWidth > 10 ? canvas.ActualWidth : fallbackWidth;
+            double h = canvas.ActualHeight > 10 ? canvas.ActualHeight : fallbackHeight;
+            if (w <= 4 || h <= 4) return;
+
+            double lo = minVal;
+            double hi = maxVal;
+            if (autoScale)
+            {
+                double peak = 0;
+                if (seriesA != null)
+                    for (int i = 0; i < seriesA.Length; i++)
+                        if (!double.IsNaN(seriesA[i]) && seriesA[i] > peak) peak = seriesA[i];
+                if (seriesB != null)
+                    for (int i = 0; i < seriesB.Length; i++)
+                        if (!double.IsNaN(seriesB[i]) && seriesB[i] > peak) peak = seriesB[i];
+                hi = Math.Max(maxVal, peak * 1.18);
+            }
+            if (hi <= lo) hi = lo + 1.0;
+
+            if (refLabelBrush != null && h >= 42)
+            {
+                AddScaleLabel(canvas, FormatScaleVal(hi, refUnit), 2, 0, refLabelBrush, 0.72);
+                if (showMinLabel)
+                    AddScaleLabel(canvas, FormatScaleVal(lo, refUnit), 2, h - 13, refLabelBrush, 0.62);
+            }
+
+            if (seriesB != null && seriesB.Length > 0)
+                PlotSeries(canvas, seriesB, colorB, lo, hi, w, h, true, false, 1.55);
+            if (seriesA != null && seriesA.Length > 0)
+                PlotSeries(canvas, seriesA, colorA, lo, hi, w, h, true, false, 1.75);
+        }
+
+        /// <summary>风扇温控曲线图（30°C..90°C × 0%..100%，含网格线、节点、实时工作点投影与读数徽章）。</summary>
+        public static void DrawFanCurveChart(
+            Canvas canvas,
+            List<FanCurvePoint> points,
+            double liveTempC,
+            Color curveColor,
+            Color liveColor,
+            Brush gridBrush,
+            Brush labelBrush,
+            Brush badgeBg,
+            double fallbackWidth,
+            double fallbackHeight)
+        {
+            canvas.Children.Clear();
+            double w = canvas.ActualWidth > 40 ? canvas.ActualWidth : fallbackWidth;
+            double h = canvas.ActualHeight > 30 ? canvas.ActualHeight : fallbackHeight;
+            if (points == null || points.Count < 2) return;
+
+            double padL = 28.0;
+            double padR = 6.0;
+            double padT = 8.0;
+            double padB = 15.0;
+            double plotW = Math.Max(40.0, w - padL - padR);
+            double plotH = Math.Max(30.0, h - padT - padB);
+
+            const double minT = 30.0;
+            const double maxT = 90.0;
+
+            // Grid lines
+            double[] yTicks = new double[] { 0, 50, 100 };
+            for (int i = 0; i < yTicks.Length; i++)
+            {
+                double y = Math.Round(padT + (1.0 - yTicks[i] / 100.0) * plotH) + 0.5;
+                Line ln = new Line
+                {
+                    X1 = padL, Y1 = y, X2 = padL + plotW, Y2 = y,
+                    Stroke = gridBrush, StrokeThickness = 1, Opacity = (i == 0 ? 0.9 : 0.55)
+                };
+                if (i == 1) ln.StrokeDashArray = new DoubleCollection { 3, 3 };
+                canvas.Children.Add(ln);
+
+                TextBlock yl = new TextBlock
+                {
+                    Text = ((int)yTicks[i]).ToString() + "%",
+                    FontSize = 9,
+                    Foreground = labelBrush
+                };
+                Typography.SetNumeralAlignment(yl, FontNumeralAlignment.Tabular);
+                Canvas.SetLeft(yl, 0);
+                Canvas.SetTop(yl, y - 6);
+                canvas.Children.Add(yl);
+            }
+
+            double[] xTicks = new double[] { 30, 50, 70, 90 };
+            for (int i = 0; i < xTicks.Length; i++)
+            {
+                double x = padL + ((xTicks[i] - minT) / (maxT - minT)) * plotW;
+                if (i > 0 && i < xTicks.Length - 1)
+                {
+                    canvas.Children.Add(new Line
+                    {
+                        X1 = Math.Round(x) + 0.5, Y1 = padT,
+                        X2 = Math.Round(x) + 0.5, Y2 = padT + plotH,
+                        Stroke = gridBrush, StrokeThickness = 1, Opacity = 0.35
+                    });
+                }
+                TextBlock xl = new TextBlock
+                {
+                    Text = ((int)xTicks[i]).ToString() + "°C",
+                    FontSize = 9,
+                    Foreground = labelBrush
+                };
+                Typography.SetNumeralAlignment(xl, FontNumeralAlignment.Tabular);
+                double xOff = (i == xTicks.Length - 1) ? (x - 22) : ((i == 0) ? x : (x - 10));
+                Canvas.SetLeft(xl, xOff);
+                Canvas.SetTop(xl, padT + plotH + 2);
+                canvas.Children.Add(xl);
+            }
+
+            // Curve polyline & fill
+            List<FanCurvePoint> sorted = new List<FanCurvePoint>(points.Count);
+            for (int i = 0; i < points.Count; i++)
+                if (points[i] != null) sorted.Add(points[i]);
+            sorted.Sort(delegate(FanCurvePoint a, FanCurvePoint b) { return a.TempC.CompareTo(b.TempC); });
+            if (sorted.Count < 2) return;
+
+            PointCollection linePts = new PointCollection();
+            PointCollection areaPts = new PointCollection();
+            double firstX = padL;
+            double lastX = padL + plotW;
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                double tx = Math.Max(minT, Math.Min(maxT, (double)sorted[i].TempC));
+                double ty = Math.Max(0.0, Math.Min(100.0, (double)sorted[i].DutyPct));
+                double x = padL + ((tx - minT) / (maxT - minT)) * plotW;
+                double y = padT + (1.0 - ty / 100.0) * plotH;
+                if (i == 0)
+                {
+                    firstX = x;
+                    areaPts.Add(new Point(firstX, padT + plotH));
+                }
+                Point p = new Point(x, y);
+                linePts.Add(p);
+                areaPts.Add(p);
+                lastX = x;
+            }
+            areaPts.Add(new Point(lastX, padT + plotH));
+
+            LinearGradientBrush fill = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+            fill.GradientStops.Add(new GradientStop(Color.FromArgb(48, curveColor.R, curveColor.G, curveColor.B), 0.0));
+            fill.GradientStops.Add(new GradientStop(Color.FromArgb(0, curveColor.R, curveColor.G, curveColor.B), 1.0));
+            canvas.Children.Add(new Polygon { Points = areaPts, Fill = fill });
+            canvas.Children.Add(new Polyline
+            {
+                Points = linePts,
+                Stroke = new SolidColorBrush(curveColor),
+                StrokeThickness = 1.9,
+                StrokeLineJoin = PenLineJoin.Round,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round
+            });
+
+            for (int i = 0; i < linePts.Count; i++)
+            {
+                Ellipse nd = new Ellipse
+                {
+                    Width = 5, Height = 5,
+                    Fill = badgeBg,
+                    Stroke = new SolidColorBrush(curveColor),
+                    StrokeThickness = 1.5
+                };
+                Canvas.SetLeft(nd, linePts[i].X - 2.5);
+                Canvas.SetTop(nd, linePts[i].Y - 2.5);
+                canvas.Children.Add(nd);
+            }
+
+            // Live operating point projection & badge
+            if (liveTempC > 0 && !double.IsNaN(liveTempC) && !double.IsInfinity(liveTempC))
+            {
+                double clampedT = Math.Max(minT, Math.Min(maxT, liveTempC));
+                double duty = InterpolateDuty(sorted, clampedT);
+                double lx = padL + ((clampedT - minT) / (maxT - minT)) * plotW;
+                double ly = padT + (1.0 - duty / 100.0) * plotH;
+
+                Line vx = new Line
+                {
+                    X1 = lx, Y1 = ly, X2 = lx, Y2 = padT + plotH,
+                    Stroke = new SolidColorBrush(Color.FromArgb(140, liveColor.R, liveColor.G, liveColor.B)),
+                    StrokeThickness = 1,
+                    StrokeDashArray = new DoubleCollection { 2.5, 2.5 }
+                };
+                Line hx = new Line
+                {
+                    X1 = padL, Y1 = ly, X2 = lx, Y2 = ly,
+                    Stroke = new SolidColorBrush(Color.FromArgb(120, liveColor.R, liveColor.G, liveColor.B)),
+                    StrokeThickness = 1,
+                    StrokeDashArray = new DoubleCollection { 2.5, 2.5 }
+                };
+                canvas.Children.Add(vx);
+                canvas.Children.Add(hx);
+
+                Ellipse halo = new Ellipse
+                {
+                    Width = 11, Height = 11,
+                    Fill = new SolidColorBrush(Color.FromArgb(56, liveColor.R, liveColor.G, liveColor.B))
+                };
+                Canvas.SetLeft(halo, lx - 5.5);
+                Canvas.SetTop(halo, ly - 5.5);
+                canvas.Children.Add(halo);
+
+                Ellipse liveDot = new Ellipse
+                {
+                    Width = 6.5, Height = 6.5,
+                    Fill = badgeBg,
+                    Stroke = new SolidColorBrush(liveColor),
+                    StrokeThickness = 2
+                };
+                Canvas.SetLeft(liveDot, lx - 3.25);
+                Canvas.SetTop(liveDot, ly - 3.25);
+                canvas.Children.Add(liveDot);
+
+                string badgeText = string.Format("{0:F0}°C · {1:F0}%", Math.Round(liveTempC), Math.Round(duty));
+                Border badge = new Border
+                {
+                    Background = badgeBg,
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(120, liveColor.R, liveColor.G, liveColor.B)),
+                    BorderThickness = new Thickness(0.9),
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(5, 1, 5, 1),
+                    Child = new TextBlock
+                    {
+                        Text = badgeText,
+                        FontSize = 9.5,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = new SolidColorBrush(liveColor)
+                    }
+                };
+                double bx = (lx > padL + plotW * 0.55) ? Math.Max(padL + 4, lx - 72) : Math.Min(padL + plotW - 68, lx + 8);
+                double by = Math.Max(1, ly - 22);
+                Canvas.SetLeft(badge, bx);
+                Canvas.SetTop(badge, by);
+                canvas.Children.Add(badge);
+            }
+        }
+
+        private static double InterpolateDuty(List<FanCurvePoint> sorted, double tempC)
+        {
+            if (tempC <= sorted[0].TempC) return sorted[0].DutyPct;
+            if (tempC >= sorted[sorted.Count - 1].TempC) return sorted[sorted.Count - 1].DutyPct;
+            for (int i = 0; i < sorted.Count - 1; i++)
+            {
+                FanCurvePoint a = sorted[i];
+                FanCurvePoint b = sorted[i + 1];
+                if (tempC >= a.TempC && tempC <= b.TempC)
+                {
+                    int span = b.TempC - a.TempC;
+                    if (span <= 0) return b.DutyPct;
+                    return a.DutyPct + (b.DutyPct - a.DutyPct) * ((tempC - a.TempC) / (double)span);
+                }
+            }
+            return sorted[sorted.Count - 1].DutyPct;
         }
 
         /// <summary>

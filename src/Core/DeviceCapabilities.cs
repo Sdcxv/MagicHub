@@ -20,7 +20,8 @@ namespace HwCharge
         HasDdcBrightness = 1 << 9,
         HasSwitchableRefreshRate = 1 << 10,
         HasAudioProfiles = 1 << 11,
-        HasOemKeyboardExtras = 1 << 12
+        HasOemKeyboardExtras = 1 << 12,
+        HasAfterburner = 1 << 13
     }
 
     internal enum CpuVendorKind
@@ -435,7 +436,7 @@ namespace HwCharge
             p.MaxTempC = 100;
             p.Quiet = new PowerPresetSpec(65, 115, 65, 85, 0);
             p.Balanced = new PowerPresetSpec(125, 181, 125, 92, 0);
-            p.Performance = new PowerPresetSpec(181, 253, 181, 100, 0);
+            p.Performance = new PowerPresetSpec(253, 253, 253, 100, 0);
             p.FanChannels.Add(new FanChannelSpec("nct/0x0a20/aio_pump", "AIO_PUMP", "Chassis", "CPU", 40, false));
             p.FanChannels.Add(new FanChannelSpec("nct/0x0a20/cha_fan1", "CHA_FAN1", "Chassis", "CPU", 25, false));
             p.FanChannels.Add(new FanChannelSpec("nct/0x0a20/cpu_fan", "CPU_FAN", "Cpu", "CPU", 25, false));

@@ -9,203 +9,370 @@
         <RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
 
-    <!-- 1. 顶部紧凑实时状态卡（单卡无内盒） -->
-    <Border Grid.Row="0" Style="{StaticResource CardBorder}" Padding="12,9">
+    <!-- 1. 顶部 Hero 实时状态卡（单核标准态 / 独显双核对等态） -->
+    <Border Grid.Row="0" Style="{StaticResource CardBorder}" Padding="12,10">
         <Grid>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
+            <!-- A. 单核标准态（笔记本 / M600 / 通用台式机） -->
+            <Grid x:Name="HeroSingleView">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
 
-            <Grid Grid.Row="0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0" VerticalAlignment="Center" MinWidth="82" Margin="0,0,12,0">
-                    <TextBlock x:Name="TxtPowerKind" Text="CPU 功耗" FontSize="11" Foreground="{DynamicResource TextSecondary}"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
-                        <TextBlock x:Name="TxtPowerVal" Text="--" FontSize="28" FontWeight="SemiBold"
-                                   Typography.NumeralAlignment="Tabular"
-                                   Foreground="{DynamicResource TextPrimary}" LineHeight="30" LineStackingStrategy="BlockLineHeight"/>
-                        <TextBlock Text="W" FontSize="11" Foreground="{DynamicResource TextSecondary}"
-                                   VerticalAlignment="Bottom" Margin="4,0,0,3"/>
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center" MinWidth="82" Margin="0,0,12,0">
+                        <TextBlock x:Name="TxtPowerKind" Text="CPU 功耗" FontSize="11" Foreground="{DynamicResource TextSecondary}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
+                            <TextBlock x:Name="TxtPowerVal" Text="--" FontSize="28" FontWeight="SemiBold"
+                                       Typography.NumeralAlignment="Tabular"
+                                       Foreground="{DynamicResource TextPrimary}" LineHeight="30" LineStackingStrategy="BlockLineHeight"/>
+                            <TextBlock Text="W" FontSize="11" Foreground="{DynamicResource TextSecondary}"
+                                       VerticalAlignment="Bottom" Margin="4,0,0,3"/>
+                        </StackPanel>
                     </StackPanel>
-                </StackPanel>
-                <Canvas x:Name="PowerSparkCanvas" Grid.Column="1" Height="42"
-                        VerticalAlignment="Center" ClipToBounds="True"/>
+                    <Canvas x:Name="PowerSparkCanvas" Grid.Column="1" Height="42"
+                            VerticalAlignment="Center" ClipToBounds="True"/>
+                </Grid>
+
+                <Border Grid.Row="1" Height="1" Background="{DynamicResource DividerBrush}" Margin="0,7,0,7"/>
+
+                <Grid Grid.Row="2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="0.95*"/>
+                        <ColumnDefinition Width="1.25*"/>
+                        <ColumnDefinition Width="0.9*"/>
+                        <ColumnDefinition Width="0.95*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="温度" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                        <TextBlock x:Name="TxtLiveTemp" Text="--" FontSize="12" FontWeight="SemiBold"
+                                   Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Text="频率" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                        <TextBlock x:Name="TxtLiveFreq" Text="--" FontSize="12" FontWeight="SemiBold"
+                                   Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock x:Name="LblCol3Title" Text="风扇" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                        <TextBlock x:Name="TxtLiveFan" Text="--" FontSize="12" FontWeight="SemiBold"
+                                   Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                    <StackPanel x:Name="BatMetricCol" Grid.Column="3" Background="Transparent">
+                        <TextBlock x:Name="LblBatMetricTitle" Text="电量" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
+                            <TextBlock x:Name="TxtLiveBatPct" Text="--" FontSize="12" FontWeight="SemiBold"
+                                       Typography.NumeralAlignment="Tabular"
+                                       Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="IcoLiveBatChg" FontFamily="Segoe Fluent Icons" FontSize="10"
+                                       Text="&#xE945;" Foreground="{DynamicResource ChargeBrush}"
+                                       VerticalAlignment="Center" Margin="2,0,0,0" Visibility="Collapsed"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
             </Grid>
 
-            <Border Grid.Row="1" Height="1" Background="{DynamicResource DividerBrush}" Margin="0,7,0,7"/>
+            <!-- B. 双核对等态（独显台式机：核心功耗 + CPU / GPU 对称分栏 + 显存/内存/主板） -->
+            <Grid x:Name="HeroDualCoreView" Visibility="Collapsed" Cursor="Hand" Background="Transparent">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
 
-            <Grid Grid.Row="2">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="0.95*"/>
-                    <ColumnDefinition Width="1.25*"/>
-                    <ColumnDefinition Width="0.9*"/>
-                    <ColumnDefinition Width="0.95*"/>
-                </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0">
-                    <TextBlock Text="温度" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                    <TextBlock x:Name="TxtLiveTemp" Text="--" FontSize="12" FontWeight="SemiBold"
-                               Typography.NumeralAlignment="Tabular"
-                               Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0"/>
-                </StackPanel>
-                <StackPanel Grid.Column="1">
-                    <TextBlock Text="频率" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                    <TextBlock x:Name="TxtLiveFreq" Text="--" FontSize="12" FontWeight="SemiBold"
-                               Typography.NumeralAlignment="Tabular"
-                               Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0"/>
-                </StackPanel>
-                <StackPanel Grid.Column="2">
-                    <TextBlock Text="风扇" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                    <TextBlock x:Name="TxtLiveFan" Text="--" FontSize="12" FontWeight="SemiBold"
-                               Typography.NumeralAlignment="Tabular"
-                               Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
-                </StackPanel>
-                <StackPanel x:Name="BatMetricCol" Grid.Column="3" Background="Transparent">
-                    <TextBlock x:Name="LblBatMetricTitle" Text="电量" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
-                        <TextBlock x:Name="TxtLiveBatPct" Text="--" FontSize="12" FontWeight="SemiBold"
-                                   Typography.NumeralAlignment="Tabular"
-                                   Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="IcoLiveBatChg" FontFamily="Segoe Fluent Icons" FontSize="10"
-                                   Text="&#xE945;" Foreground="{DynamicResource ChargeBrush}"
-                                   VerticalAlignment="Center" Margin="2,0,0,0" Visibility="Collapsed"/>
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <TextBlock Text="核心功耗" FontSize="11" Foreground="{DynamicResource TextSecondary}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
+                            <TextBlock x:Name="TxtDualTotalW" Text="--" FontSize="28" FontWeight="SemiBold"
+                                       Typography.NumeralAlignment="Tabular"
+                                       Foreground="{DynamicResource TextPrimary}" LineHeight="29" LineStackingStrategy="BlockLineHeight"/>
+                            <TextBlock Text="W" FontSize="12" Foreground="{DynamicResource TextSecondary}"
+                                       VerticalAlignment="Bottom" Margin="4,0,0,3"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                            <Ellipse Width="5" Height="5" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                            <TextBlock Text="CPU" FontSize="10" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,9,0"/>
+                            <Ellipse Width="5" Height="5" Fill="{DynamicResource GpuBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                            <TextBlock Text="GPU" FontSize="10" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                        </StackPanel>
                     </StackPanel>
-                </StackPanel>
+                    <Canvas x:Name="DualPowerSparkCanvas" Grid.Column="1" Height="52"
+                            VerticalAlignment="Center" ClipToBounds="True"/>
+                </Grid>
+
+                <Border Grid.Row="1" Height="1" Background="{DynamicResource DividerBrush}" Margin="0,9,0,8"/>
+
+                <Grid Grid.Row="2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="1"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="5" Height="5" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                            <TextBlock Text="CPU" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}"/>
+                        </StackPanel>
+                        <Grid Margin="0,2,0,0">
+                            <TextBlock x:Name="TxtDualCpuW" Text="--" FontSize="15" FontWeight="SemiBold"
+                                       Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}"/>
+                            <TextBlock x:Name="TxtDualCpuTemp" Text="--" FontSize="12" FontWeight="SemiBold"
+                                       Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource WarnBrush}"
+                                       HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
+                        </Grid>
+                        <TextBlock x:Name="TxtDualCpuSub" Text="--" FontSize="10.5" Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+
+                    <Border Grid.Column="1" Background="{DynamicResource DividerBrush}"/>
+
+                    <StackPanel Grid.Column="2" Margin="12,0,0,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="5" Height="5" Fill="{DynamicResource GpuBrush}" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                            <TextBlock x:Name="TxtDualGpuName" Text="GPU" FontSize="11" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                        <Grid Margin="0,2,0,0">
+                            <TextBlock x:Name="TxtDualGpuW" Text="--" FontSize="15" FontWeight="SemiBold"
+                                       Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}"/>
+                            <TextBlock x:Name="TxtDualGpuTemp" Text="--" FontSize="12" FontWeight="SemiBold"
+                                       Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource GpuTempBrush}"
+                                       HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
+                        </Grid>
+                        <TextBlock x:Name="TxtDualGpuSub" Text="--" FontSize="10.5" Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </Grid>
+
+                <Border Grid.Row="3" Height="1" Background="{DynamicResource DividerBrush}" Margin="0,8,0,7"/>
+
+                <Grid Grid.Row="4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.28*"/>
+                        <ColumnDefinition Width="0.88*"/>
+                        <ColumnDefinition Width="0.92*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal">
+                        <TextBlock Text="显存" FontSize="10.5" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="TxtDualVram" Text="--" FontSize="10.5" FontWeight="SemiBold"
+                                   Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}"
+                                   VerticalAlignment="Center" Margin="4,0,0,0"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center">
+                        <TextBlock Text="内存" FontSize="10.5" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="TxtDualRam" Text="--" FontSize="10.5" FontWeight="SemiBold"
+                                   Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}"
+                                   VerticalAlignment="Center" Margin="4,0,0,0"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                        <TextBlock x:Name="LblDualThird" Text="主板" FontSize="10.5" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="TxtDualThird" Text="--" FontSize="10.5" FontWeight="SemiBold"
+                                   Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}"
+                                   VerticalAlignment="Center" Margin="4,0,0,0"/>
+                    </StackPanel>
+                </Grid>
             </Grid>
         </Grid>
     </Border>
 
-    <!-- 2. 屏幕音效卡（亮度滑块 + 音效 4 选 1 直选） -->
-    <Border x:Name="CardScreenAudio" Grid.Row="1" Style="{StaticResource CardBorder}" Margin="0,12,0,0" Padding="12,10">
-        <StackPanel>
-            <!-- 内屏亮度滑块行 -->
-            <Grid x:Name="RowHomeBright">
+    <!-- 2. 中段自适应区（按设备类型互斥显隐，绝不叠两排厚重三选一） -->
+    <StackPanel Grid.Row="1">
+        <!-- 2A. 笔记本屏幕音效卡（MagicBook 16） -->
+        <Border x:Name="CardScreenAudio" Style="{StaticResource CardBorder}" Margin="0,10,0,0" Padding="12,10">
+            <StackPanel>
+                <Grid x:Name="RowHomeBright">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="IcoHomeBright" Grid.Column="0" FontFamily="Segoe Fluent Icons" FontSize="14"
+                               Text="&#xE706;" Foreground="{DynamicResource TextSecondary}"
+                               VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <Slider x:Name="SldHomeBright" Grid.Column="1" Style="{StaticResource FluentSlider}"
+                            Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                    <TextBlock x:Name="TxtHomeBright" Grid.Column="2" Text="--" FontSize="12" FontWeight="SemiBold"
+                               Typography.NumeralAlignment="Tabular" MinWidth="36" TextAlignment="Right"
+                               Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                </Grid>
+
+                <Border x:Name="DivBrightAudio" Height="1" Background="{DynamicResource DividerBrush}" Margin="0,9,0,9"/>
+
+                <StackPanel x:Name="BlockHomeAudio">
+                    <TextBlock x:Name="LblHomeAudTitle" Text="音效" FontSize="11"
+                               Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
+                    <Border x:Name="HomeAudTrackBorder" Style="{StaticResource SegTrack}" Height="32">
+                        <Grid x:Name="HomeAudTrack">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="HomeAudPill" Grid.Column="0" CornerRadius="4" Background="{DynamicResource SegPillBg}"
+                                    BorderBrush="{DynamicResource SegPillRim}" BorderThickness="1">
+                                <Border.RenderTransform>
+                                    <TranslateTransform x:Name="HomeAudPillTx" X="0"/>
+                                </Border.RenderTransform>
+                            </Border>
+                            <Button x:Name="BtnHomeAudSmart" Grid.Column="0" Style="{StaticResource SegBtn}">
+                                <TextBlock x:Name="LblHomeAudSmart" Text="智能" FontSize="12"/>
+                            </Button>
+                            <Button x:Name="BtnHomeAudComm" Grid.Column="1" Style="{StaticResource SegBtn}">
+                                <TextBlock x:Name="LblHomeAudComm" Text="人声" FontSize="12"/>
+                            </Button>
+                            <Button x:Name="BtnHomeAudMusic" Grid.Column="2" Style="{StaticResource SegBtn}">
+                                <TextBlock x:Name="LblHomeAudMusic" Text="音乐" FontSize="12"/>
+                            </Button>
+                            <Button x:Name="BtnHomeAudPure" Grid.Column="3" Style="{StaticResource SegBtn}">
+                                <TextBlock x:Name="LblHomeAudPure" Text="原声" FontSize="12"/>
+                            </Button>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- 2B. 独显台式机 2 格紧凑循环切换卡（机箱风扇 + 显卡档案） -->
+        <Grid x:Name="RowDesktopOverrideCards" Visibility="Collapsed" Margin="0,9,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="ColOverrideFan" Width="*"/>
+                <ColumnDefinition x:Name="ColOverrideGap" Width="8"/>
+                <ColumnDefinition x:Name="ColOverrideGpu" Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <Button x:Name="BtnCycleFan" Grid.Column="0" Style="{StaticResource QuickTileBtn}" Height="54" Padding="11,8,10,8">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Grid Grid.Row="0">
+                        <TextBlock Text="机箱风扇" FontSize="10.5" Foreground="{DynamicResource TextSecondary}"/>
+                        <TextBlock x:Name="TxtOverrideFanRpm" Text="--" FontSize="10" Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Right"/>
+                    </Grid>
+                    <Grid Grid.Row="1" VerticalAlignment="Bottom">
+                        <TextBlock x:Name="TxtOverrideFanMode" Text="常规" FontSize="13" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                        <Border Width="20" Height="20" CornerRadius="4" Background="{DynamicResource HoverTint}"
+                                HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <TextBlock FontFamily="Segoe Fluent Icons" FontSize="10" Text="&#xE895;"
+                                       Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </Button>
+
+            <Button x:Name="BtnCycleGpuProfile" Grid.Column="2" Style="{StaticResource QuickTileBtn}" Height="54" Padding="11,8,10,8">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <Grid Grid.Row="0">
+                        <TextBlock Text="显卡档案" FontSize="10.5" Foreground="{DynamicResource TextSecondary}"/>
+                        <TextBlock Text="Afterburner" FontSize="10" Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Right"/>
+                    </Grid>
+                    <Grid Grid.Row="1" VerticalAlignment="Bottom">
+                        <TextBlock x:Name="TxtOverrideGpuProf" Text="未指定" FontSize="13" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                        <Border Width="20" Height="20" CornerRadius="4" Background="{DynamicResource HoverTint}"
+                                HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <TextBlock FontFamily="Segoe Fluent Icons" FontSize="10" Text="&#xE895;"
+                                       Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </Button>
+        </Grid>
+
+        <!-- 2C. 桌面热插拔显示器单行 DDC/CI 亮度条（M600 接飞利浦 4K60） -->
+        <Border x:Name="CardDdcBright" Visibility="Collapsed" Style="{StaticResource CardBorder}"
+                Margin="0,8,0,0" Padding="12,0" Height="36">
+            <Grid VerticalAlignment="Center">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <TextBlock x:Name="IcoHomeBright" Grid.Column="0" FontFamily="Segoe Fluent Icons" FontSize="14"
+                <TextBlock Grid.Column="0" FontFamily="Segoe Fluent Icons" FontSize="13.5"
                            Text="&#xE706;" Foreground="{DynamicResource TextSecondary}"
                            VerticalAlignment="Center" Margin="0,0,10,0"/>
-                <Slider x:Name="SldHomeBright" Grid.Column="1" Style="{StaticResource FluentSlider}"
+                <Slider x:Name="SldDdcBright" Grid.Column="1" Style="{StaticResource FluentSlider}"
                         Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"/>
-                <TextBlock x:Name="TxtHomeBright" Grid.Column="2" Text="--" FontSize="12" FontWeight="SemiBold"
-                           Typography.NumeralAlignment="Tabular" MinWidth="36" TextAlignment="Right"
+                <TextBlock x:Name="TxtDdcBright" Grid.Column="2" Text="--" FontSize="12" FontWeight="SemiBold"
+                           Typography.NumeralAlignment="Tabular" MinWidth="34" TextAlignment="Right"
                            Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" Margin="10,0,0,0"/>
             </Grid>
+        </Border>
 
-            <!-- 显卡概览条 -->
-            <Grid x:Name="BlockHomeGpu" Visibility="Collapsed" Cursor="Hand" Background="Transparent" MinHeight="28">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12.5" Text="&#xE7F4;"
-                               Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,7,0"/>
-                    <TextBlock x:Name="TxtHomeGpuName" Text="GPU" FontSize="12" FontWeight="SemiBold"
+        <!-- 2D. 小主机轻量 EC 风扇卡（M600 无头 / 飞利浦 4K60） -->
+        <Border x:Name="CardMiniEcFan" Visibility="Collapsed" Style="{StaticResource CardBorder}"
+                Margin="0,8,0,0" Padding="12,8">
+            <StackPanel>
+                <Grid Margin="0,0,0,7">
+                    <TextBlock Text="EC 风扇" FontSize="12" FontWeight="SemiBold"
                                Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
-                </StackPanel>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock x:Name="TxtHomeGpuTemp" Text="--" FontSize="11.5" Typography.NumeralAlignment="Tabular"
-                               Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
-                    <TextBlock Text=" · " FontSize="11" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="TxtHomeGpuPower" Text="--" FontSize="11.5" Typography.NumeralAlignment="Tabular"
-                               Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
-                    <TextBlock Text=" · " FontSize="11" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="TxtHomeGpuLoad" Text="--" FontSize="11.5" Typography.NumeralAlignment="Tabular"
-                               Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
-                    <TextBlock Text=" · " FontSize="11" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="TxtHomeGpuVram" Text="--" FontSize="11" Typography.NumeralAlignment="Tabular"
-                               Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Grid>
-
-            <Border x:Name="DivBrightAudio" Height="1" Background="{DynamicResource DividerBrush}" Margin="0,9,0,9"/>
-
-            <Border x:Name="DivMiddleSlot2" Height="1" Background="{DynamicResource DividerBrush}" Margin="0,9,0,9" Visibility="Collapsed"/>
-
-            <!-- 风扇 3 段直选 -->
-            <StackPanel x:Name="BlockHomeFan" Visibility="Collapsed">
-                <Grid Margin="0,0,0,6">
-                    <TextBlock Text="风扇" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="TxtHomeFanMeta" Text="--" FontSize="11" Typography.NumeralAlignment="Tabular"
-                               Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    <Border Style="{StaticResource SegTrack}" Height="24" Padding="2" HorizontalAlignment="Right" Width="148">
+                        <Grid x:Name="MiniFanTrack">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="MiniFanPill" Grid.Column="0" CornerRadius="4" Background="{DynamicResource SegPillBg}">
+                                <Border.RenderTransform>
+                                    <TranslateTransform x:Name="MiniFanPillTx" X="0"/>
+                                </Border.RenderTransform>
+                            </Border>
+                            <Button x:Name="BtnMiniFanSilent" Grid.Column="0" Style="{StaticResource SegBtn}">
+                                <TextBlock x:Name="LblMiniFanSilent" Text="静谧" FontSize="10.5"/>
+                            </Button>
+                            <Button x:Name="BtnMiniFanNormal" Grid.Column="1" Style="{StaticResource SegBtn}">
+                                <TextBlock x:Name="LblMiniFanNormal" Text="常规" FontSize="10.5"/>
+                            </Button>
+                            <Button x:Name="BtnMiniFanPerf" Grid.Column="2" Style="{StaticResource SegBtn}">
+                                <TextBlock x:Name="LblMiniFanPerf" Text="性能" FontSize="10.5"/>
+                            </Button>
+                        </Grid>
+                    </Border>
                 </Grid>
-                <Border x:Name="RowHomeFanMini" Visibility="Collapsed" Height="28" Margin="0,0,0,6"
-                        CornerRadius="4" Background="{DynamicResource TrackBg}" ClipToBounds="True">
-                    <Canvas x:Name="HomeFanMiniCanvas" Height="28" ClipToBounds="True"/>
-                </Border>
-                <Border Style="{StaticResource SegTrack}" Height="32">
-                    <Grid x:Name="HomeFanTrack">
+
+                <Border Height="28" CornerRadius="5" Background="{DynamicResource TrackBg}" Padding="6,2" ClipToBounds="True">
+                    <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <Border x:Name="HomeFanPill" Grid.Column="0" CornerRadius="4" Background="{DynamicResource SegPillBg}"
-                                BorderBrush="{DynamicResource SegPillRim}" BorderThickness="1">
-                            <Border.RenderTransform>
-                                <TranslateTransform x:Name="HomeFanPillTx" X="0"/>
-                            </Border.RenderTransform>
-                        </Border>
-                        <Button x:Name="BtnHomeFanSilent" Grid.Column="0" Style="{StaticResource SegBtn}">
-                            <TextBlock x:Name="LblHomeFanSilent" Text="静谧" FontSize="12"/>
-                        </Button>
-                        <Button x:Name="BtnHomeFanNormal" Grid.Column="1" Style="{StaticResource SegBtn}">
-                            <TextBlock x:Name="LblHomeFanNormal" Text="常规" FontSize="12"/>
-                        </Button>
-                        <Button x:Name="BtnHomeFanPerf" Grid.Column="2" Style="{StaticResource SegBtn}">
-                            <TextBlock x:Name="LblHomeFanPerf" Text="性能" FontSize="12"/>
-                        </Button>
+                        <Canvas x:Name="HomeFanMiniCanvas" Grid.Column="0" Height="22" ClipToBounds="True"/>
+                        <TextBlock x:Name="TxtMiniFanTemp" Grid.Column="1" Text="--" FontSize="10" FontWeight="SemiBold"
+                                   Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource WarnBrush}"
+                                   VerticalAlignment="Center" Margin="8,0,2,0"/>
                     </Grid>
                 </Border>
             </StackPanel>
+        </Border>
+    </StackPanel>
 
-            <!-- 音效 4 段直选 -->
-            <StackPanel x:Name="BlockHomeAudio">
-                <TextBlock x:Name="LblHomeAudTitle" Text="音效" FontSize="11"
-                           Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
-                <Border x:Name="HomeAudTrackBorder" Style="{StaticResource SegTrack}" Height="32">
-                    <Grid x:Name="HomeAudTrack">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <Border x:Name="HomeAudPill" Grid.Column="0" CornerRadius="4" Background="{DynamicResource SegPillBg}"
-                                BorderBrush="{DynamicResource SegPillRim}" BorderThickness="1">
-                            <Border.RenderTransform>
-                                <TranslateTransform x:Name="HomeAudPillTx" X="0"/>
-                            </Border.RenderTransform>
-                        </Border>
-                        <Button x:Name="BtnHomeAudSmart" Grid.Column="0" Style="{StaticResource SegBtn}">
-                            <TextBlock x:Name="LblHomeAudSmart" Text="智能" FontSize="12"/>
-                        </Button>
-                        <Button x:Name="BtnHomeAudComm" Grid.Column="1" Style="{StaticResource SegBtn}">
-                            <TextBlock x:Name="LblHomeAudComm" Text="人声" FontSize="12"/>
-                        </Button>
-                        <Button x:Name="BtnHomeAudMusic" Grid.Column="2" Style="{StaticResource SegBtn}">
-                            <TextBlock x:Name="LblHomeAudMusic" Text="音乐" FontSize="12"/>
-                        </Button>
-                        <Button x:Name="BtnHomeAudPure" Grid.Column="3" Style="{StaticResource SegBtn}">
-                            <TextBlock x:Name="LblHomeAudPure" Text="原声" FontSize="12"/>
-                        </Button>
-                    </Grid>
-                </Border>
-            </StackPanel>
-        </StackPanel>
-    </Border>
-
-    <!-- 3. 3 列高频快捷磁贴（高 54px，3 等分，间距 8px） -->
-    <Grid Grid.Row="2" Margin="0,12,0,0">
+    <!-- 3. 3 列高频快捷磁贴 -->
+    <Grid Grid.Row="2" Margin="0,9,0,0">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/>
             <ColumnDefinition Width="8"/>
@@ -214,8 +381,7 @@
             <ColumnDefinition x:Name="ColHzTile" Width="*"/>
         </Grid.ColumnDefinitions>
 
-        <!-- 麦克风 -->
-        <Button x:Name="BtnQuickMic" Grid.Column="0" Style="{StaticResource QuickTileBtn}">
+        <Button x:Name="BtnQuickMic" Grid.Column="0" Style="{StaticResource QuickTileBtn}" Height="52">
             <StackPanel VerticalAlignment="Center">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="IcoQuickMic" FontFamily="Segoe Fluent Icons" FontSize="13"
@@ -224,12 +390,11 @@
                                Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="5,0,0,0"/>
                 </StackPanel>
                 <TextBlock x:Name="TxtQuickMic" Text="正常" FontSize="12" FontWeight="SemiBold"
-                           Foreground="{DynamicResource TextPrimary}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                           Foreground="{DynamicResource TextPrimary}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
             </StackPanel>
         </Button>
 
-        <!-- 保持亮屏 -->
-        <Button x:Name="BtnQuickAwake" Grid.Column="2" Style="{StaticResource QuickTileBtn}">
+        <Button x:Name="BtnQuickAwake" Grid.Column="2" Style="{StaticResource QuickTileBtn}" Height="52">
             <StackPanel VerticalAlignment="Center">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="IcoQuickAwake" FontFamily="Segoe Fluent Icons" FontSize="13"
@@ -238,12 +403,11 @@
                                Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="5,0,0,0"/>
                 </StackPanel>
                 <TextBlock x:Name="TxtQuickAwake" Text="关闭" FontSize="12" FontWeight="SemiBold"
-                           Foreground="{DynamicResource TextPrimary}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                           Foreground="{DynamicResource TextPrimary}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
             </StackPanel>
         </Button>
 
-        <!-- 刷新率（永远中性面） -->
-        <Button x:Name="BtnQuickHz" Grid.Column="4" Style="{StaticResource QuickTileBtn}">
+        <Button x:Name="BtnQuickHz" Grid.Column="4" Style="{StaticResource QuickTileBtn}" Height="52">
             <StackPanel VerticalAlignment="Center">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="IcoQuickHz" FontFamily="Segoe Fluent Icons" FontSize="13"
@@ -253,15 +417,14 @@
                 </StackPanel>
                 <TextBlock x:Name="TxtQuickHz" Text="--" FontSize="12" FontWeight="SemiBold"
                            Typography.NumeralAlignment="Tabular"
-                           Foreground="{DynamicResource TextPrimary}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                           Foreground="{DynamicResource TextPrimary}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
             </StackPanel>
         </Button>
     </Grid>
 
-    <!-- 4. 性能模式主角卡（最靠底部 Dock，符合菲茨定律，绝不画红框） -->
+    <!-- 4. 底部唯一主情景模式卡 -->
     <Border x:Name="PerfCard" Grid.Row="4" Style="{StaticResource CardBorder}" ClipToBounds="True">
         <Grid>
-            <!-- 高能模式顶边 1.5px 克制扫光 -->
             <Canvas x:Name="TurboSweepCanvas" Height="1.5" VerticalAlignment="Top" IsHitTestVisible="False" Visibility="Collapsed" ClipToBounds="True">
                 <Border x:Name="TurboSweepBar" Width="88" Height="1.5" CornerRadius="0.75">
                     <Border.RenderTransform>
@@ -270,7 +433,7 @@
                 </Border>
             </Canvas>
 
-            <StackPanel Margin="12,11,12,11">
+            <StackPanel Margin="12,10,12,11">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
@@ -288,13 +451,12 @@
                         <TextBlock Text="性能模式" FontSize="13" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
                     </StackPanel>
-                    <TextBlock x:Name="TxtPerfMeta" Grid.Column="1" Text="--" FontSize="12"
+                    <TextBlock x:Name="TxtPerfMeta" Grid.Column="1" Text="" FontSize="11.5"
                                Typography.NumeralAlignment="Tabular"
                                Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                 </Grid>
 
-                <!-- 42px 无框凹槽三段（语义图标 + 文案，三档鲜明氛围） -->
-                <Border Style="{StaticResource SegTrack}" Height="42" Margin="0,8,0,0">
+                <Border Style="{StaticResource SegTrack}" Height="38" Margin="0,8,0,0">
                     <Grid x:Name="PerfTrackGrid">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>

@@ -352,10 +352,13 @@ namespace HwCharge
             Color accent = Color.FromRgb(ar, ag, ab);
             bool lightAccent = (0.299 * ar + 0.587 * ag + 0.114 * ab) > 150.0;
 
-            Color ecoCol   = dark ? Color.FromRgb(0x22, 0xB5, 0x9B) : Color.FromRgb(0x0D, 0x94, 0x88);
-            Color turboCol = dark ? Color.FromRgb(0xE5, 0x3E, 0x5B) : Color.FromRgb(0xDC, 0x26, 0x26);
-            Color chgCol   = dark ? Color.FromRgb(0x34, 0xC7, 0x7B) : Color.FromRgb(0x16, 0xA3, 0x4A);
-            Color warnCol  = dark ? Color.FromRgb(0xE6, 0x9B, 0x24) : Color.FromRgb(0xD9, 0x77, 0x06);
+            Color ecoCol     = dark ? Color.FromRgb(0x22, 0xB5, 0x9B) : Color.FromRgb(0x0D, 0x94, 0x88);
+            Color turboCol   = dark ? Color.FromRgb(0xE5, 0x3E, 0x5B) : Color.FromRgb(0xDC, 0x26, 0x26);
+            Color chgCol     = dark ? Color.FromRgb(0x34, 0xC7, 0x7B) : Color.FromRgb(0x16, 0xA3, 0x4A);
+            Color warnCol    = dark ? Color.FromRgb(0xE6, 0x9B, 0x24) : Color.FromRgb(0xD9, 0x77, 0x06);
+            Color gpuCol     = dark ? Color.FromRgb(0x5E, 0xD1, 0x85) : Color.FromRgb(0x16, 0xA3, 0x4A);
+            Color gpuTempCol = dark ? Color.FromRgb(0xFF, 0x70, 0x43) : Color.FromRgb(0xEA, 0x58, 0x0C);
+            Color hotspotCol = dark ? Color.FromRgb(0xFF, 0x5A, 0x36) : Color.FromRgb(0xDC, 0x26, 0x26);
 
             Resources["AccentColor"]    = accent;
             Resources["AccentBrush"]    = new SolidColorBrush(accent);
@@ -367,6 +370,13 @@ namespace HwCharge
             Resources["ChargeBrush"]    = new SolidColorBrush(chgCol);
             Resources["WarnColor"]      = warnCol;
             Resources["WarnBrush"]      = new SolidColorBrush(warnCol);
+            Resources["GpuColor"]       = gpuCol;
+            Resources["GpuBrush"]       = new SolidColorBrush(gpuCol);
+            Resources["GpuTempColor"]   = gpuTempCol;
+            Resources["GpuTempBrush"]   = new SolidColorBrush(gpuTempCol);
+            Resources["HotspotColor"]   = hotspotCol;
+            Resources["HotspotBrush"]   = new SolidColorBrush(hotspotCol);
+            Resources["PumpBarBrush"]   = new SolidColorBrush(dark ? Color.FromRgb(0x5A, 0x62, 0x6D) : Color.FromRgb(0x94, 0xA3, 0xB8));
             Resources["DangerBrush"]    = new SolidColorBrush(turboCol);
             Resources["TextOnAccent"]   = new SolidColorBrush(lightAccent ? Color.FromRgb(0x10, 0x13, 0x18) : Colors.White);
             Resources["TextOnSemantic"] = new SolidColorBrush(Colors.White);
@@ -688,8 +698,8 @@ namespace HwCharge
         private void ApplyAdaptiveHeight(HubState s)
         {
             double targetH = 520.0;
-            if (_currentPage == PanelPage.Control && _homePage != null && !_homePage.HasMiddleCard)
-                targetH = 416.0;
+            if (_currentPage == PanelPage.Control && _homePage != null)
+                targetH = _homePage.PreferredPanelHeight;
 
             _lastTargetHeight = targetH;
             if (Math.Abs(Height - targetH) > 0.5 || Math.Abs(MinHeight - targetH) > 0.5 || Math.Abs(MaxHeight - targetH) > 0.5)

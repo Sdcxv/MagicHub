@@ -42,9 +42,15 @@ namespace HwCharge
         public List<GpuSample> Gpus;
 
         public FanPreset FanPreset;
+        public FanTempSourceMode FanTempSource;
         public bool FanLinkedToPerf;
         public bool FanControlActive;
         public GpuSample PrimaryGpu;
+
+        public bool AfterburnerAvailable;
+        public bool[] AfterburnerSlots;
+        public int ActiveAfterburnerProfile;
+        public int[] AfterburnerBindings;
 
         public double[] CpuLoadHist;
         public double[] PowerHist;
@@ -55,6 +61,9 @@ namespace HwCharge
         public double[] DiskWriteHist;
         public double[] NetDownHist;
         public double[] NetUpHist;
+        public double[] GpuLoadHist;
+        public double[] GpuPowerHist;
+        public double[] GpuTempHist;
     }
 
     /// <summary>60 秒时间对齐环形缓冲（30 点 × 2 秒）。</summary>
@@ -71,34 +80,48 @@ namespace HwCharge
         private readonly List<double> _diskW;
         private readonly List<double> _netDn;
         private readonly List<double> _netUp;
+        private readonly List<double> _gpuLoad;
+        private readonly List<double> _gpuPowerW;
+        private readonly List<double> _gpuTempC;
 
         public TelemetryRingBuffer(int capacity)
         {
             _cap = Math.Max(10, capacity);
-            _cpuLoad = new List<double>(_cap);
-            _powerW  = new List<double>(_cap);
-            _cpuPkgW = new List<double>(_cap);
-            _netBatW = new List<double>(_cap);
-            _tempC   = new List<double>(_cap);
-            _diskR   = new List<double>(_cap);
-            _diskW   = new List<double>(_cap);
-            _netDn   = new List<double>(_cap);
-            _netUp   = new List<double>(_cap);
+            _cpuLoad   = new List<double>(_cap);
+            _powerW    = new List<double>(_cap);
+            _cpuPkgW   = new List<double>(_cap);
+            _netBatW   = new List<double>(_cap);
+            _tempC     = new List<double>(_cap);
+            _diskR     = new List<double>(_cap);
+            _diskW     = new List<double>(_cap);
+            _netDn     = new List<double>(_cap);
+            _netUp     = new List<double>(_cap);
+            _gpuLoad   = new List<double>(_cap);
+            _gpuPowerW = new List<double>(_cap);
+            _gpuTempC  = new List<double>(_cap);
         }
 
         public void Push(double cpuLoad, double powerW, double cpuPkgW, double netBatW, double tempC, double diskR, double diskW, double netDn, double netUp)
         {
+            Push(cpuLoad, powerW, cpuPkgW, netBatW, tempC, diskR, diskW, netDn, netUp, double.NaN, double.NaN, double.NaN);
+        }
+
+        public void Push(double cpuLoad, double powerW, double cpuPkgW, double netBatW, double tempC, double diskR, double diskW, double netDn, double netUp, double gpuLoad, double gpuPowerW, double gpuTempC)
+        {
             lock (_lock)
             {
-                AddTrim(_cpuLoad, cpuLoad);
-                AddTrim(_powerW,  powerW);
-                AddTrim(_cpuPkgW, cpuPkgW);
-                AddTrim(_netBatW, netBatW);
-                AddTrim(_tempC,   tempC);
-                AddTrim(_diskR,   diskR);
-                AddTrim(_diskW,   diskW);
-                AddTrim(_netDn,   netDn);
-                AddTrim(_netUp,   netUp);
+                AddTrim(_cpuLoad,   cpuLoad);
+                AddTrim(_powerW,    powerW);
+                AddTrim(_cpuPkgW,   cpuPkgW);
+                AddTrim(_netBatW,   netBatW);
+                AddTrim(_tempC,     tempC);
+                AddTrim(_diskR,     diskR);
+                AddTrim(_diskW,     diskW);
+                AddTrim(_netDn,     netDn);
+                AddTrim(_netUp,     netUp);
+                AddTrim(_gpuLoad,   gpuLoad);
+                AddTrim(_gpuPowerW, gpuPowerW);
+                AddTrim(_gpuTempC,  gpuTempC);
             }
         }
 
@@ -121,6 +144,9 @@ namespace HwCharge
                 s.DiskWriteHist   = _diskW.ToArray();
                 s.NetDownHist     = _netDn.ToArray();
                 s.NetUpHist       = _netUp.ToArray();
+                s.GpuLoadHist     = _gpuLoad.ToArray();
+                s.GpuPowerHist    = _gpuPowerW.ToArray();
+                s.GpuTempHist     = _gpuTempC.ToArray();
             }
         }
     }

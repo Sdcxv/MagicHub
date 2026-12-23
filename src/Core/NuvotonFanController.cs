@@ -264,6 +264,12 @@ namespace HwCharge
             return idx;
         }
 
+        internal static bool IsPumpLabel(string label)
+        {
+            if (string.IsNullOrEmpty(label)) return false;
+            return label.IndexOf("PUMP", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         public List<FanChannelSample> ReadFans()
         {
             List<FanChannelSample> list = new List<FanChannelSample>(CHANNEL_COUNT);
@@ -281,7 +287,10 @@ namespace HwCharge
                         dutyPct = (int)Math.Round(rawPwm * 100.0 / 255.0);
                     }
                     string id = "lpc/nct/fan/" + i.ToString();
-                    list.Add(new FanChannelSample(id, _labels[i], rpm, dutyPct, true));
+                    bool isPump = IsPumpLabel(_labels[i]);
+                    FanChannelSample s = new FanChannelSample(id, _labels[i], rpm, dutyPct, !isPump);
+                    s.IsPump = isPump;
+                    list.Add(s);
                 }
             }
             return list;
@@ -291,6 +300,7 @@ namespace HwCharge
         {
             int idx = ParseChannelIndex(id);
             if (idx < 0 || _bus == null || !_bus.IsAvailable) return false;
+            if (IsPumpLabel(_labels[idx])) return false;
 
             if (pct < 0) pct = 0;
             else if (pct > 100) pct = 100;

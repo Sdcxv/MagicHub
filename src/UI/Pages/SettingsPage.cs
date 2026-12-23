@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -17,7 +18,6 @@ namespace HwCharge
         private readonly PanelWindow _win;
         public readonly Grid Root;
 
-        // 顶部动态子切页：充电(0) | 功耗(1) | 风扇(3) | 系统(2)
         private readonly Grid _setTabTrack;
         private readonly ColumnDefinition _colTabSetCharge, _colTabSetFan;
         private readonly Border _setTabPill;
@@ -34,10 +34,15 @@ namespace HwCharge
         // --- 子切页 3：风扇 ---
         private readonly Button _btnFanSilent, _btnFanNormal, _btnFanPerf, _btnFanRestoreAuto;
         private readonly Ellipse _dotFanSilent, _dotFanNormal, _dotFanPerf;
+        private readonly Border _fanSrcSegBorder;
+        private readonly Grid _fanSrcTrack;
+        private readonly TranslateTransform _fanSrcPillTx;
+        private readonly TextBlock _lblFanSrcCpu, _lblFanSrcGpu, _lblFanSrcMax;
+        private readonly Canvas _fanCurveCanvas;
         private readonly CheckBox _chkFanLinked;
         private readonly StackPanel _fanChannelsHost;
         private readonly TextBlock _txtFanChannelsEmpty;
-        private readonly TextBlock _lblSmartAlerts;
+        private int _lastFanSrcIdx = -1;
 
         public int ActiveTab { get { return _activeTab; } }
 
@@ -52,8 +57,7 @@ namespace HwCharge
         private readonly Button _btnWdStartMinus, _btnWdStartPlus, _btnWdEndMinus, _btnWdEndPlus;
         private readonly Button _btnWeStartMinus, _btnWeStartPlus, _btnWeEndMinus, _btnWeEndPlus;
         private readonly TextBlock _txtCustomLow, _txtCustomUp;
-        private readonly Button _btnApplyRange;
-        private readonly Button _btnChargeLimitStatus;
+        private readonly Button _btnApplyRange, _btnChargeLimitStatus;
         private readonly TextBlock _txtChargeLimitStatus;
         private int _customLow = 60;
         private int _customUp = 80;
@@ -61,26 +65,28 @@ namespace HwCharge
         private int _lastModeIdx = -1;
 
         // --- 子切页 1：功耗 ---
+        private readonly Border _cardPowerMiniTelemetry, _cardAfterburnerProfile, _footerPowerDocked, _smuWarnBanner;
+        private readonly StackPanel _rowTempSlider, _rowFreqSlider, _footerPowerInline, _smuSlidersBlock;
         private readonly TextBlock _txtPkg, _txtTemp, _txtFreq, _txtFreqCap;
-        private readonly Button _cardQuiet, _cardBal, _cardPerf, _btnApplyCustom;
+        private readonly TextBlock _txtQuietSpec, _txtQuietSub, _txtBalSpec, _txtBalSub, _txtPerfSpec, _txtPerfSub;
+        private readonly TextBlock _lblSldStapm, _lblSldFast;
+        private readonly Button _cardQuiet, _cardBal, _cardPerf, _btnApplyCustom, _btnApplyCustomDesk;
         private readonly Ellipse _dotQuiet, _dotBal, _dotPerf;
-        private readonly Border _smuWarnBanner;
-        private readonly StackPanel _smuSlidersBlock;
         private readonly Slider _sldStapm, _sldFast, _sldTemp, _sldFreq;
         private readonly TextBlock _txtValStapm, _txtValFast, _txtValTemp, _txtValFreq;
-        private readonly CheckBox _chkBootApply;
+        private readonly CheckBox _chkBootApply, _chkBootApplyDesk;
+        private readonly Button[] _abBtns;
+        private readonly Border[] _abPills;
+        private readonly TextBlock[] _abLbls;
 
         // --- 子切页 2：系统 ---
         private readonly Border _cardOemKeyboard;
         private readonly StackPanel _rowMeetingAuto, _rowMeetBright, _rowLowBatLock;
-        private readonly Button _btnKbd0, _btnKbd1, _btnKbd2;
-        private readonly Button _btnKbdTimeout;
-        private readonly CheckBox _chkFnLock;
-        private readonly CheckBox _chkMeetingAuto, _chkLowBatLock, _chkSmartAlerts, _chkAutoStart;
+        private readonly Button _btnKbd0, _btnKbd1, _btnKbd2, _btnKbdTimeout, _btnElevate;
+        private readonly CheckBox _chkFnLock, _chkMeetingAuto, _chkLowBatLock, _chkSmartAlerts, _chkAutoStart;
         private readonly Grid _meetBrightRow;
-        private readonly TextBlock _txtMeetBright, _txtPrivStatus, _txtVersion;
+        private readonly TextBlock _txtMeetBright, _txtPrivStatus, _txtVersion, _lblSmartAlerts;
         private readonly Slider _sldMeetBright;
-        private readonly Button _btnElevate;
         private readonly DispatcherTimer _sliderSaveTimer;
 
         private bool _suppress;
@@ -97,7 +103,6 @@ namespace HwCharge
             _win = win;
             Root = XamlLoader.LoadResource<Grid>("SettingsPage.xaml");
 
-            // 顶部动态子切页
             _setTabTrack     = (Grid)Root.FindName("SetTabTrack");
             _colTabSetCharge = (ColumnDefinition)Root.FindName("ColTabSetCharge");
             _colTabSetFan    = (ColumnDefinition)Root.FindName("ColTabSetFan");
@@ -107,9 +112,7 @@ namespace HwCharge
             _setTabPillTx    = (TranslateTransform)Root.FindName("SetTabPillTx");
             _setTabTrack.SizeChanged += delegate
             {
-                int tabCount;
-                int visualIdx;
-                int firstCol;
+                int tabCount, visualIdx, firstCol;
                 ComputeVisibleTabLayout(_hasChargeLimitTab, _hasFanTab, _activeTab, out tabCount, out visualIdx, out firstCol);
                 PanelWindow.MoveSegmentedPill(_setTabTrack, _setTabPillTx, tabCount, visualIdx, false, 324.0);
             };
@@ -149,8 +152,7 @@ namespace HwCharge
 
             _batModeTrack.SizeChanged += delegate
             {
-                if (_lastModeIdx >= 0)
-                    PanelWindow.MoveSegmentedPill(_batModeTrack, _batModePillTx, 4, _lastModeIdx, false, 300.0);
+                if (_lastModeIdx >= 0) PanelWindow.MoveSegmentedPill(_batModeTrack, _batModePillTx, 4, _lastModeIdx, false, 300.0);
             };
 
             ((Button)Root.FindName("BtnModeAdaptive")).Click += delegate { _host.SwitchChargeModeAsync(ChargeControlMode.Adaptive); };
@@ -220,17 +222,32 @@ namespace HwCharge
             _btnChargeLimitStatus.Click += delegate { _host.RefreshAllAsync(true); };
 
             // ================= 子切页 1：功耗 =================
+            _cardPowerMiniTelemetry = (Border)Root.FindName("CardPowerMiniTelemetry");
+            _cardAfterburnerProfile = (Border)Root.FindName("CardAfterburnerProfile");
+            _footerPowerDocked      = (Border)Root.FindName("FooterPowerDocked");
+            _footerPowerInline      = (StackPanel)Root.FindName("FooterPowerInline");
+            _rowTempSlider          = (StackPanel)Root.FindName("RowTempSlider");
+            _rowFreqSlider          = (StackPanel)Root.FindName("RowFreqSlider");
+            _lblSldStapm            = (TextBlock)Root.FindName("LblSldStapm");
+            _lblSldFast             = (TextBlock)Root.FindName("LblSldFast");
+
             _txtPkg     = (TextBlock)Root.FindName("TxtTunePkg");
             _txtTemp    = (TextBlock)Root.FindName("TxtTuneTemp");
             _txtFreq    = (TextBlock)Root.FindName("TxtTuneFreq");
             _txtFreqCap = (TextBlock)Root.FindName("TxtTuneFreqCap");
 
-            _cardQuiet = (Button)Root.FindName("CardQuiet");
-            _cardBal   = (Button)Root.FindName("CardBal");
-            _cardPerf  = (Button)Root.FindName("CardPerf");
-            _dotQuiet  = (Ellipse)Root.FindName("DotQuiet");
-            _dotBal    = (Ellipse)Root.FindName("DotBal");
-            _dotPerf   = (Ellipse)Root.FindName("DotPerf");
+            _cardQuiet    = (Button)Root.FindName("CardQuiet");
+            _cardBal      = (Button)Root.FindName("CardBal");
+            _cardPerf     = (Button)Root.FindName("CardPerf");
+            _dotQuiet     = (Ellipse)Root.FindName("DotQuiet");
+            _dotBal       = (Ellipse)Root.FindName("DotBal");
+            _dotPerf      = (Ellipse)Root.FindName("DotPerf");
+            _txtQuietSpec = (TextBlock)Root.FindName("TxtQuietSpec");
+            _txtQuietSub  = (TextBlock)Root.FindName("TxtQuietSub");
+            _txtBalSpec   = (TextBlock)Root.FindName("TxtBalSpec");
+            _txtBalSub    = (TextBlock)Root.FindName("TxtBalSub");
+            _txtPerfSpec  = (TextBlock)Root.FindName("TxtPerfSpec");
+            _txtPerfSub   = (TextBlock)Root.FindName("TxtPerfSub");
 
             _cardQuiet.Click += delegate { SyncSlidersToPreset(TuningPreset.Quiet); _host.ApplyTuningPresetAsync(TuningPreset.Quiet); };
             _cardBal.Click   += delegate { SyncSlidersToPreset(TuningPreset.Balanced); _host.ApplyTuningPresetAsync(TuningPreset.Balanced); };
@@ -238,33 +255,32 @@ namespace HwCharge
 
             _smuWarnBanner   = (Border)Root.FindName("SmuWarnBanner");
             _smuSlidersBlock = (StackPanel)Root.FindName("SmuSlidersBlock");
-
             ((Button)Root.FindName("BtnRunAsAdmin")).Click += delegate { RestartAsAdministrator(); };
 
-            _sldStapm       = (Slider)Root.FindName("SldStapm");
-            _sldFast        = (Slider)Root.FindName("SldFast");
-            _sldTemp        = (Slider)Root.FindName("SldTemp");
-            _sldFreq        = (Slider)Root.FindName("SldFreq");
-            _txtValStapm    = (TextBlock)Root.FindName("TxtValStapm");
-            _txtValFast     = (TextBlock)Root.FindName("TxtValFast");
-            _txtValTemp     = (TextBlock)Root.FindName("TxtValTemp");
-            _txtValFreq     = (TextBlock)Root.FindName("TxtValFreq");
-            _btnApplyCustom = (Button)Root.FindName("BtnApplyCustom");
-            _chkBootApply   = (CheckBox)Root.FindName("ChkBootApply");
+            _sldStapm           = (Slider)Root.FindName("SldStapm");
+            _sldFast            = (Slider)Root.FindName("SldFast");
+            _sldTemp            = (Slider)Root.FindName("SldTemp");
+            _sldFreq            = (Slider)Root.FindName("SldFreq");
+            _txtValStapm        = (TextBlock)Root.FindName("TxtValStapm");
+            _txtValFast         = (TextBlock)Root.FindName("TxtValFast");
+            _txtValTemp         = (TextBlock)Root.FindName("TxtValTemp");
+            _txtValFreq         = (TextBlock)Root.FindName("TxtValFreq");
+            _btnApplyCustom     = (Button)Root.FindName("BtnApplyCustom");
+            _btnApplyCustomDesk = (Button)Root.FindName("BtnApplyCustomDesk");
+            _chkBootApply       = (CheckBox)Root.FindName("ChkBootApply");
+            _chkBootApplyDesk   = (CheckBox)Root.FindName("ChkBootApplyDesk");
 
             _sldStapm.ValueChanged += delegate
             {
                 int st = (int)_sldStapm.Value;
                 _txtValStapm.Text = st + " W";
-                if (!_suppress && _sldFast.Value < st)
-                    _sldFast.Value = st;
+                if (!_suppress && _sldFast.Value < st) _sldFast.Value = st;
             };
             _sldFast.ValueChanged += delegate
             {
                 int fa = (int)_sldFast.Value;
                 _txtValFast.Text = fa + " W";
-                if (!_suppress && _sldStapm.Value > fa)
-                    _sldStapm.Value = fa;
+                if (!_suppress && _sldStapm.Value > fa) _sldStapm.Value = fa;
             };
             _sldTemp.ValueChanged += delegate { _txtValTemp.Text = ((int)_sldTemp.Value) + " ℃"; };
             _sldFreq.ValueChanged += delegate
@@ -273,18 +289,61 @@ namespace HwCharge
                 _txtValFreq.Text = (v >= 4500) ? "无限制" : string.Format("{0:F1} GHz", v / 1000.0);
             };
 
-            _btnApplyCustom.Click += delegate
+            RoutedEventHandler applyHandler = delegate
             {
                 int st = (int)_sldStapm.Value;
                 int fa = Math.Max(st, (int)_sldFast.Value);
                 int sl = Math.Max(st, Math.Min(fa, (st + fa) / 2));
                 int tc = (int)_sldTemp.Value;
-                int fr = ((int)_sldFreq.Value >= 4500) ? 0 : (int)_sldFreq.Value;
+                int fr = (_rowFreqSlider.Visibility == Visibility.Visible && (int)_sldFreq.Value < 4500) ? (int)_sldFreq.Value : 0;
                 _host.ApplyCustomTuningAsync(st, fa, sl, tc, fr);
             };
+            _btnApplyCustom.Click     += applyHandler;
+            _btnApplyCustomDesk.Click += applyHandler;
 
-            _chkBootApply.Checked   += delegate { if (!_suppress) SettingsStore.SetTuneAutoApplyBoot(true); };
-            _chkBootApply.Unchecked += delegate { if (!_suppress) SettingsStore.SetTuneAutoApplyBoot(false); };
+            _chkBootApply.Checked       += delegate { if (!_suppress) { SettingsStore.SetTuneAutoApplyBoot(true);  SyncBootChecks(true); } };
+            _chkBootApply.Unchecked     += delegate { if (!_suppress) { SettingsStore.SetTuneAutoApplyBoot(false); SyncBootChecks(false); } };
+            _chkBootApplyDesk.Checked   += delegate { if (!_suppress) { SettingsStore.SetTuneAutoApplyBoot(true);  SyncBootChecks(true); } };
+            _chkBootApplyDesk.Unchecked += delegate { if (!_suppress) { SettingsStore.SetTuneAutoApplyBoot(false); SyncBootChecks(false); } };
+
+            ((Button)Root.FindName("BtnOpenAfterburner")).Click += delegate { _host.OpenAfterburnerPanel(); };
+            _abBtns = new Button[]
+            {
+                (Button)Root.FindName("BtnAbOff"),
+                (Button)Root.FindName("BtnAb1"),
+                (Button)Root.FindName("BtnAb2"),
+                (Button)Root.FindName("BtnAb3"),
+                (Button)Root.FindName("BtnAb4"),
+                (Button)Root.FindName("BtnAb5")
+            };
+            _abPills = new Border[]
+            {
+                (Border)Root.FindName("PillAb0"),
+                (Border)Root.FindName("PillAb1"),
+                (Border)Root.FindName("PillAb2"),
+                (Border)Root.FindName("PillAb3"),
+                (Border)Root.FindName("PillAb4"),
+                (Border)Root.FindName("PillAb5")
+            };
+            _abLbls = new TextBlock[]
+            {
+                (TextBlock)Root.FindName("LblAb0"),
+                (TextBlock)Root.FindName("LblAb1"),
+                (TextBlock)Root.FindName("LblAb2"),
+                (TextBlock)Root.FindName("LblAb3"),
+                (TextBlock)Root.FindName("LblAb4"),
+                (TextBlock)Root.FindName("LblAb5")
+            };
+            for (int i = 0; i < 6; i++)
+            {
+                int slot = i;
+                _abBtns[i].Click += delegate
+                {
+                    int tierIdx = (int)_host.CurrentPerfTier;
+                    if (tierIdx >= 0 && tierIdx <= 2)
+                        _host.SetAfterburnerProfileBinding(tierIdx, slot, slot >= 1);
+                };
+            }
 
             SyncSlidersToPreset((TuningPreset)SettingsStore.GetTuningPreset());
 
@@ -295,10 +354,25 @@ namespace HwCharge
             _dotFanSilent        = (Ellipse)Root.FindName("DotFanSilent");
             _dotFanNormal        = (Ellipse)Root.FindName("DotFanNormal");
             _dotFanPerf          = (Ellipse)Root.FindName("DotFanPerf");
+            _fanSrcSegBorder     = (Border)Root.FindName("FanSrcSegBorder");
+            _fanSrcTrack         = (Grid)Root.FindName("FanSrcTrack");
+            _fanSrcPillTx        = (TranslateTransform)Root.FindName("FanSrcPillTx");
+            _lblFanSrcCpu        = (TextBlock)Root.FindName("LblFanSrcCpu");
+            _lblFanSrcGpu        = (TextBlock)Root.FindName("LblFanSrcGpu");
+            _lblFanSrcMax        = (TextBlock)Root.FindName("LblFanSrcMax");
+            _fanCurveCanvas      = (Canvas)Root.FindName("FanCurveCanvas");
             _chkFanLinked        = (CheckBox)Root.FindName("ChkFanLinked");
             _btnFanRestoreAuto   = (Button)Root.FindName("BtnFanRestoreAuto");
             _fanChannelsHost     = (StackPanel)Root.FindName("FanChannelsHost");
             _txtFanChannelsEmpty = (TextBlock)Root.FindName("TxtFanChannelsEmpty");
+
+            _fanSrcTrack.SizeChanged += delegate
+            {
+                if (_lastFanSrcIdx >= 0) PanelWindow.MoveSegmentedPill(_fanSrcTrack, _fanSrcPillTx, 3, _lastFanSrcIdx, false, 104.0);
+            };
+            ((Button)Root.FindName("BtnFanSrcCpu")).Click += delegate { _host.SetFanTempSource(FanTempSourceMode.Cpu); };
+            ((Button)Root.FindName("BtnFanSrcGpu")).Click += delegate { _host.SetFanTempSource(FanTempSourceMode.Gpu); };
+            ((Button)Root.FindName("BtnFanSrcMax")).Click += delegate { _host.SetFanTempSource(FanTempSourceMode.MaxCpuGpu); };
 
             _btnFanSilent.Click      += delegate { _host.SetFanPresetAsync(FanPreset.Silent); };
             _btnFanNormal.Click      += delegate { _host.SetFanPresetAsync(FanPreset.Normal); };
@@ -314,7 +388,6 @@ namespace HwCharge
             _rowLowBatLock   = (StackPanel)Root.FindName("RowLowBatLock");
 
             ((Button)Root.FindName("BtnExit")).Click += delegate { _host.ExitApplication(); };
-
             _btnKbd0 = (Button)Root.FindName("BtnKbd0");
             _btnKbd1 = (Button)Root.FindName("BtnKbd1");
             _btnKbd2 = (Button)Root.FindName("BtnKbd2");
@@ -340,7 +413,6 @@ namespace HwCharge
             _txtPrivStatus  = (TextBlock)Root.FindName("TxtPrivStatus");
             _btnElevate     = (Button)Root.FindName("BtnElevate");
             _txtVersion     = (TextBlock)Root.FindName("TxtVersion");
-
             _txtVersion.Text = SettingsStore.GetAppVersionText();
 
             _chkMeetingAuto.Checked += delegate
@@ -376,39 +448,32 @@ namespace HwCharge
                 if (!_suppress) { _sliderSaveTimer.Stop(); _sliderSaveTimer.Start(); }
             };
 
-            _chkLowBatLock.Checked += delegate
-            {
-                if (!_suppress) { SettingsStore.SetLowBatteryLockEnabled(true); _host.ReevaluateRulesNow(); }
-            };
-            _chkLowBatLock.Unchecked += delegate
-            {
-                if (!_suppress) { SettingsStore.SetLowBatteryLockEnabled(false); _host.ReevaluateRulesNow(); }
-            };
-            _chkSmartAlerts.Checked += delegate
-            {
-                if (!_suppress) { SettingsStore.SetSmartAlertsEnabled(true); _host.ReevaluateRulesNow(); }
-            };
-            _chkSmartAlerts.Unchecked += delegate
-            {
-                if (!_suppress) { SettingsStore.SetSmartAlertsEnabled(false); _host.ReevaluateRulesNow(); }
-            };
-
-            _chkAutoStart.Checked   += delegate { if (!_suppress) ApplyAutoStartAsync(true); };
-            _chkAutoStart.Unchecked += delegate { if (!_suppress) ApplyAutoStartAsync(false); };
-
-            _btnElevate.Click += delegate { RestartAsAdministrator(); };
+            _chkLowBatLock.Checked   += delegate { if (!_suppress) { SettingsStore.SetLowBatteryLockEnabled(true);  _host.ReevaluateRulesNow(); } };
+            _chkLowBatLock.Unchecked += delegate { if (!_suppress) { SettingsStore.SetLowBatteryLockEnabled(false); _host.ReevaluateRulesNow(); } };
+            _chkSmartAlerts.Checked   += delegate { if (!_suppress) { SettingsStore.SetSmartAlertsEnabled(true);  _host.ReevaluateRulesNow(); } };
+            _chkSmartAlerts.Unchecked += delegate { if (!_suppress) { SettingsStore.SetSmartAlertsEnabled(false); _host.ReevaluateRulesNow(); } };
+            _chkAutoStart.Checked     += delegate { if (!_suppress) ApplyAutoStartAsync(true); };
+            _chkAutoStart.Unchecked   += delegate { if (!_suppress) ApplyAutoStartAsync(false); };
+            _btnElevate.Click         += delegate { RestartAsAdministrator(); };
 
             bool elevated = WmiBatteryClient.IsElevated();
             _txtPrivStatus.Text    = elevated ? "已开启" : "未开启";
             _btnElevate.Visibility = elevated ? Visibility.Collapsed : Visibility.Visible;
 
-            // 为设置页全部拨动开关挂载仅点击触发的非线性弹性动画（初始化与读回保持瞬准零错位）
             CheckBox[] switches = new[]
             {
-                _chkWorkday, _chkWeekend, _chkBootApply, _chkFnLock,
-                _chkMeetingAuto, _chkLowBatLock, _chkSmartAlerts, _chkAutoStart, _chkFanLinked
+                _chkWorkday, _chkWeekend, _chkBootApply, _chkBootApplyDesk,
+                _chkFnLock, _chkMeetingAuto, _chkLowBatLock, _chkSmartAlerts, _chkAutoStart, _chkFanLinked
             };
             for (int i = 0; i < switches.Length; i++) FluentAnim.AttachSwitchSpring(switches[i]);
+        }
+
+        private void SyncBootChecks(bool val)
+        {
+            _suppress = true;
+            _chkBootApply.IsChecked = val;
+            _chkBootApplyDesk.IsChecked = val;
+            _suppress = false;
         }
 
         public void SelectTab(int idx)
@@ -517,18 +582,12 @@ namespace HwCharge
         {
             bool wd = SettingsStore.GetWorkdayEnabled();
             bool we = SettingsStore.GetWeekendEnabled();
-            _wdTimeRow.IsEnabled = wd;
-            _wdTimeRow.Opacity   = wd ? 1.0 : 0.42;
-            _weTimeRow.IsEnabled = we;
-            _weTimeRow.Opacity   = we ? 1.0 : 0.42;
-            _btnWdStartMinus.IsEnabled = wd;
-            _btnWdStartPlus.IsEnabled  = wd;
-            _btnWdEndMinus.IsEnabled   = wd;
-            _btnWdEndPlus.IsEnabled    = wd;
-            _btnWeStartMinus.IsEnabled = we;
-            _btnWeStartPlus.IsEnabled  = we;
-            _btnWeEndMinus.IsEnabled   = we;
-            _btnWeEndPlus.IsEnabled    = we;
+            _wdTimeRow.IsEnabled = wd; _wdTimeRow.Opacity = wd ? 1.0 : 0.42;
+            _weTimeRow.IsEnabled = we; _weTimeRow.Opacity = we ? 1.0 : 0.42;
+            _btnWdStartMinus.IsEnabled = wd; _btnWdStartPlus.IsEnabled = wd;
+            _btnWdEndMinus.IsEnabled   = wd; _btnWdEndPlus.IsEnabled   = wd;
+            _btnWeStartMinus.IsEnabled = we; _btnWeStartPlus.IsEnabled = we;
+            _btnWeEndMinus.IsEnabled   = we; _btnWeEndPlus.IsEnabled   = we;
         }
 
         private void ApplyProfileSliderBounds()
@@ -539,15 +598,12 @@ namespace HwCharge
             _suppress = true;
             if (p.MinPowerW > 0 && p.MaxPowerW >= p.MinPowerW)
             {
-                _sldStapm.Minimum = p.MinPowerW;
-                _sldStapm.Maximum = p.MaxPowerW;
-                _sldFast.Minimum  = p.MinPowerW;
-                _sldFast.Maximum  = p.MaxPowerW;
+                _sldStapm.Minimum = p.MinPowerW; _sldStapm.Maximum = p.MaxPowerW;
+                _sldFast.Minimum  = p.MinPowerW; _sldFast.Maximum  = p.MaxPowerW;
             }
             if (p.MinTempC > 0 && p.MaxTempC >= p.MinTempC)
             {
-                _sldTemp.Minimum = p.MinTempC;
-                _sldTemp.Maximum = p.MaxTempC;
+                _sldTemp.Minimum = p.MinTempC; _sldTemp.Maximum = p.MaxTempC;
             }
             _suppress = prevSuppress;
         }
@@ -567,8 +623,9 @@ namespace HwCharge
             _sldFast.Value  = Math.Max(minW, Math.Min(maxW, fa));
             _sldTemp.Value  = Math.Max(minT, Math.Min(maxT, tc));
             _sldFreq.Value  = (fm <= 0 || fm >= 4500) ? 4500 : Math.Max(2400, fm);
-            _chkBootApply.IsChecked = SettingsStore.GetTuneAutoApplyBoot();
-
+            bool bootOn = SettingsStore.GetTuneAutoApplyBoot();
+            _chkBootApply.IsChecked = bootOn;
+            _chkBootApplyDesk.IsChecked = bootOn;
             _txtValStapm.Text = ((int)_sldStapm.Value) + " W";
             _txtValFast.Text  = ((int)_sldFast.Value) + " W";
             _txtValTemp.Text  = ((int)_sldTemp.Value) + " ℃";
@@ -581,18 +638,10 @@ namespace HwCharge
             try
             {
                 string exe = Assembly.GetExecutingAssembly().Location;
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = exe,
-                    UseShellExecute = true,
-                    Verb = "runas"
-                });
+                Process.Start(new ProcessStartInfo { FileName = exe, UseShellExecute = true, Verb = "runas" });
                 _host.ExitApplication();
             }
-            catch
-            {
-                // 取消 UAC 静默不弹通知
-            }
+            catch { }
         }
 
         private void ApplyAutoStartAsync(bool enable)
@@ -615,12 +664,11 @@ namespace HwCharge
 
         private static void ComputeVisibleTabLayout(bool hasChgLim, bool hasFanTab, int activeTab, out int tabCount, out int visualIdx, out int firstCol)
         {
-            System.Collections.Generic.List<int> order = new System.Collections.Generic.List<int>(4);
+            List<int> order = new List<int>(4);
             if (hasChgLim) order.Add(0);
             order.Add(1);
             if (hasFanTab) order.Add(3);
             order.Add(2);
-
             tabCount = order.Count;
             firstCol = hasChgLim ? 0 : 1;
             visualIdx = order.IndexOf(activeTab);
@@ -638,29 +686,13 @@ namespace HwCharge
             _hasChargeLimitTab = hasChgLim;
             _hasFanTab = hasFanCtrl;
 
-            if (!hasChgLim)
-            {
-                _tabSetCharge.Visibility = Visibility.Collapsed;
-                _colTabSetCharge.Width = new GridLength(0);
-                if (_activeTab == 0) _activeTab = 1;
-            }
-            else
-            {
-                _tabSetCharge.Visibility = Visibility.Visible;
-                _colTabSetCharge.Width = new GridLength(1, GridUnitType.Star);
-            }
+            _tabSetCharge.Visibility = hasChgLim ? Visibility.Visible : Visibility.Collapsed;
+            _colTabSetCharge.Width   = hasChgLim ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            if (!hasChgLim && _activeTab == 0) _activeTab = 1;
 
-            if (!hasFanCtrl)
-            {
-                _tabSetFan.Visibility = Visibility.Collapsed;
-                _colTabSetFan.Width = new GridLength(0);
-                if (_activeTab == 3) _activeTab = 1;
-            }
-            else
-            {
-                _tabSetFan.Visibility = Visibility.Visible;
-                _colTabSetFan.Width = new GridLength(1, GridUnitType.Star);
-            }
+            _tabSetFan.Visibility = hasFanCtrl ? Visibility.Visible : Visibility.Collapsed;
+            _colTabSetFan.Width   = hasFanCtrl ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            if (!hasFanCtrl && _activeTab == 3) _activeTab = 1;
 
             for (int i = 0; i < 4; i++)
             {
@@ -669,45 +701,26 @@ namespace HwCharge
                 _tabLabels[i].FontWeight = (i == _activeTab) ? FontWeights.SemiBold : FontWeights.Normal;
             }
 
-            int tabCount;
-            int visualIdx;
-            int firstCol;
+            int tabCount, visualIdx, firstCol;
             ComputeVisibleTabLayout(hasChgLim, hasFanCtrl, _activeTab, out tabCount, out visualIdx, out firstCol);
             Grid.SetColumn(_setTabPill, firstCol);
 
             bool tabChanged = (_lastTab >= 0 && _lastTab != _activeTab);
             bool animTab = (tabChanged && _win.IsVisible && PanelWindow.AnimationsAllowed);
-            int prevVisIdx;
-            int dummyCount;
-            int dummyFirst;
+            int prevVisIdx, dummyCount, dummyFirst;
             ComputeVisibleTabLayout(hasChgLim, hasFanCtrl, _lastTab, out dummyCount, out prevVisIdx, out dummyFirst);
             double slideDx = (_lastTab >= 0 && visualIdx > prevVisIdx) ? 12 : -12;
             PanelWindow.MoveSegmentedPill(_setTabTrack, _setTabPillTx, tabCount, visualIdx, animTab, 324.0);
             _lastTab = _activeTab;
 
             if (_pendingTabIntro && _win.IsVisible && PanelWindow.AnimationsAllowed)
-            {
                 FluentAnim.SlideFadeIn(_tabPanels[_activeTab], tabChanged ? slideDx : 0, tabChanged ? 0 : 8, 210, true);
-            }
             _pendingTabIntro = false;
 
-            if (_activeTab == 0)
-            {
-                RenderChargeTab(s, pri, sec, muted);
-            }
-            else if (_activeTab == 1)
-            {
-                ApplyProfileSliderBounds();
-                RenderPowerTab(s);
-            }
-            else if (_activeTab == 3)
-            {
-                RenderFanTab(s, pri, sec, muted);
-            }
-            else
-            {
-                RenderSystemTab(s);
-            }
+            if (_activeTab == 0) RenderChargeTab(s, pri, sec, muted);
+            else if (_activeTab == 1) { ApplyProfileSliderBounds(); RenderPowerTab(s, pri, sec, muted); }
+            else if (_activeTab == 3) RenderFanTab(s, pri, sec, muted);
+            else RenderSystemTab(s);
         }
 
         private void RenderFanTab(HubState s, Brush pri, Brush sec, Brush muted)
@@ -715,6 +728,42 @@ namespace HwCharge
             StylePresetCard(_btnFanSilent, _dotFanSilent, s.FanPreset == FanPreset.Silent);
             StylePresetCard(_btnFanNormal, _dotFanNormal, s.FanPreset == FanPreset.Normal);
             StylePresetCard(_btnFanPerf,   _dotFanPerf,   s.FanPreset == FanPreset.Performance);
+
+            bool hasDgpu = (s.PrimaryGpu != null && s.PrimaryGpu.IsDiscrete);
+            _fanSrcSegBorder.Visibility = hasDgpu ? Visibility.Visible : Visibility.Collapsed;
+            int srcIdx = (s.FanTempSource == FanTempSourceMode.Cpu) ? 0
+                       : (s.FanTempSource == FanTempSourceMode.Gpu) ? 1 : 2;
+            if (hasDgpu)
+            {
+                bool animSrc = (_lastFanSrcIdx >= 0 && _lastFanSrcIdx != srcIdx && _win.IsVisible && PanelWindow.AnimationsAllowed);
+                PanelWindow.MoveSegmentedPill(_fanSrcTrack, _fanSrcPillTx, 3, srcIdx, animSrc, 104.0);
+                _lastFanSrcIdx = srcIdx;
+                SetSegText(_lblFanSrcCpu, srcIdx == 0, pri, sec);
+                SetSegText(_lblFanSrcGpu, srcIdx == 1, pri, sec);
+                SetSegText(_lblFanSrcMax, srcIdx == 2, pri, sec);
+            }
+
+            // 实时工作温度按所选参考源决定
+            double cpuT = (s.Telemetry.CpuTempC > 0) ? (double)s.Telemetry.CpuTempC : -1.0;
+            double gpuT = (hasDgpu && s.PrimaryGpu.TempC > 0) ? (double)s.PrimaryGpu.TempC : -1.0;
+            double liveT = (s.FanTempSource == FanTempSourceMode.Cpu) ? cpuT
+                         : (s.FanTempSource == FanTempSourceMode.Gpu) ? (gpuT > 0 ? gpuT : cpuT)
+                                                                       : Math.Max(cpuT, gpuT);
+
+            List<FanCurvePoint> curvePts = FanCurveEngine.GetDefaultCurve(s.FanPreset, "Cpu");
+            Color liveColor = (gpuT >= cpuT && gpuT > 0 && s.FanTempSource != FanTempSourceMode.Cpu)
+                ? (Color)_win.Resources["GpuTempColor"]
+                : (Color)_win.Resources["WarnColor"];
+            Charts.DrawFanCurveChart(
+                _fanCurveCanvas,
+                curvePts,
+                liveT,
+                (Color)_win.Resources["AccentColor"],
+                liveColor,
+                (Brush)_win.Resources["DividerBrush"],
+                muted,
+                (Brush)_win.Resources["PanelBg"],
+                308.0, 68.0);
 
             _suppress = true;
             _chkFanLinked.IsChecked = s.FanLinkedToPerf;
@@ -726,31 +775,54 @@ namespace HwCharge
             if (!hasFans) return;
 
             Brush accentBrush = (Brush)_win.Resources["AccentBrush"];
-            Brush trackBg = (Brush)_win.Resources["TrackBg"];
-            int maxRows = Math.Min(s.Fans.Count, 6);
+            Brush gpuBrush    = (Brush)_win.Resources["GpuBrush"];
+            Brush pumpBrush   = (Brush)_win.Resources["PumpBarBrush"];
+            Brush trackBg     = (Brush)_win.Resources["TrackBg"];
+
+            // 排序：主动主板风扇 -> 显卡 -> 水泵
+            List<FanChannelSample> ordered = new List<FanChannelSample>(s.Fans.Count);
+            for (int i = 0; i < s.Fans.Count; i++)
+                if (s.Fans[i] != null && !s.Fans[i].IsGpu && !s.Fans[i].IsPump) ordered.Add(s.Fans[i]);
+            for (int i = 0; i < s.Fans.Count; i++)
+                if (s.Fans[i] != null && s.Fans[i].IsGpu) ordered.Add(s.Fans[i]);
+            for (int i = 0; i < s.Fans.Count; i++)
+                if (s.Fans[i] != null && s.Fans[i].IsPump) ordered.Add(s.Fans[i]);
+
+            int maxRows = Math.Min(ordered.Count, 4);
             for (int i = 0; i < maxRows; i++)
             {
-                FanChannelSample f = s.Fans[i];
-                if (f == null) continue;
-
-                StackPanel item = new StackPanel { Margin = new Thickness(0, i == 0 ? 0 : 7, 0, 0) };
-                Grid top = new Grid { Margin = new Thickness(0, 0, 0, 3) };
+                FanChannelSample f = ordered[i];
+                StackPanel item = new StackPanel { Margin = new Thickness(0, i == 0 ? 0 : 4.5, 0, 0) };
+                Grid top = new Grid { Margin = new Thickness(0, 0, 0, 2) };
                 top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-                TextBlock nameTb = new TextBlock
+                StackPanel left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                left.Children.Add(new TextBlock
                 {
                     Text = string.IsNullOrEmpty(f.Name) ? ("风扇 " + (i + 1)) : f.Name,
-                    FontSize = 12,
-                    Foreground = pri,
+                    FontSize = 11,
+                    Foreground = f.IsPump ? sec : pri,
                     VerticalAlignment = VerticalAlignment.Center,
                     TextTrimming = TextTrimming.CharacterEllipsis
-                };
-                Grid.SetColumn(nameTb, 0);
-                top.Children.Add(nameTb);
+                });
+                if (f.IsGpu || f.IsPump)
+                {
+                    left.Children.Add(new Border
+                    {
+                        CornerRadius = new CornerRadius(3),
+                        Background = trackBg,
+                        Padding = new Thickness(4, 0, 4, 0),
+                        Margin = new Thickness(5, 0, 0, 0),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Child = new TextBlock { Text = f.IsPump ? "水泵" : "显卡", FontSize = 9.5, Foreground = muted }
+                    });
+                }
+                Grid.SetColumn(left, 0);
+                top.Children.Add(left);
 
                 string valText = "--";
-                if (f.Rpm > 0 && f.DutyPct >= 0) valText = string.Format("{0} RPM · {1}%", f.Rpm, f.DutyPct);
+                if (f.Rpm > 0 && f.DutyPct >= 0) valText = string.Format("{0} · {1}%", f.Rpm, f.DutyPct);
                 else if (f.Rpm > 0) valText = f.Rpm + " RPM";
                 else if (f.Rpm == 0 && f.DutyPct >= 0) valText = string.Format("停转 · {0}%", f.DutyPct);
                 else if (f.Rpm == 0) valText = "停转";
@@ -759,9 +831,9 @@ namespace HwCharge
                 TextBlock valTb = new TextBlock
                 {
                     Text = valText,
-                    FontSize = 11.5,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = sec,
+                    FontSize = 10.5,
+                    FontWeight = f.IsPump ? FontWeights.Normal : FontWeights.SemiBold,
+                    Foreground = f.IsPump ? muted : sec,
                     VerticalAlignment = VerticalAlignment.Center
                 };
                 Typography.SetNumeralAlignment(valTb, FontNumeralAlignment.Tabular);
@@ -769,9 +841,9 @@ namespace HwCharge
                 top.Children.Add(valTb);
                 item.Children.Add(top);
 
-                double ratio = (f.DutyPct >= 0)
-                    ? Math.Max(0.0, Math.Min(1.0, f.DutyPct / 100.0))
-                    : ((f.Rpm > 0) ? Math.Max(0.05, Math.Min(1.0, f.Rpm / 3000.0)) : 0.0);
+                double ratio = (f.DutyPct >= 0) ? Math.Max(0.0, Math.Min(1.0, f.DutyPct / 100.0))
+                             : ((f.Rpm > 0) ? Math.Max(0.05, Math.Min(1.0, f.Rpm / 3000.0)) : 0.0);
+                Brush fillBrush = f.IsPump ? pumpBrush : (f.IsGpu ? gpuBrush : accentBrush);
                 Grid barHost = new Grid { Height = 4 };
                 barHost.Children.Add(new Border { CornerRadius = new CornerRadius(2), Background = trackBg });
                 if (ratio > 0.005)
@@ -779,7 +851,7 @@ namespace HwCharge
                     Grid fg = new Grid();
                     fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio, GridUnitType.Star) });
                     fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.001, 1.0 - ratio), GridUnitType.Star) });
-                    Border fill = new Border { CornerRadius = new CornerRadius(2), Background = accentBrush };
+                    Border fill = new Border { CornerRadius = new CornerRadius(2), Background = fillBrush };
                     Grid.SetColumn(fill, 0);
                     fg.Children.Add(fill);
                     barHost.Children.Add(fg);
@@ -804,16 +876,11 @@ namespace HwCharge
             SetSegText(_lblFull,     idx == 2, pri, sec);
             SetSegText(_lblCustom,   idx == 3, pri, sec);
 
-            if (s.ChargeMode == ChargeControlMode.Adaptive)
-                _txtModeDesc.Text = "工作时段上限 80%，其余时间 100%";
-            else if (s.ChargeMode == ChargeControlMode.Protect70)
-                _txtModeDesc.Text = "保持电量在 60–80%";
-            else if (s.ChargeMode == ChargeControlMode.FullOnce)
-                _txtModeDesc.Text = "单次充满至 100%，之后自动恢复";
-            else
-                _txtModeDesc.Text = "按设定电量区间自动开始和停止充电";
+            if (s.ChargeMode == ChargeControlMode.Adaptive)      _txtModeDesc.Text = "工作时段上限 80%，其余时间 100%";
+            else if (s.ChargeMode == ChargeControlMode.Protect70) _txtModeDesc.Text = "保持电量在 60–80%";
+            else if (s.ChargeMode == ChargeControlMode.FullOnce)  _txtModeDesc.Text = "单次充满至 100%，之后自动恢复";
+            else                                                  _txtModeDesc.Text = "按设定电量区间自动开始和停止充电";
 
-            // 渐进披露：仅在对应模式下展开配置，带平滑渐入
             Visibility adpVis = (idx == 0) ? Visibility.Visible : Visibility.Collapsed;
             Visibility cusVis = (idx == 3) ? Visibility.Visible : Visibility.Collapsed;
             bool adpRevealed = (_panelAdaptiveConfig.Visibility != Visibility.Visible && adpVis == Visibility.Visible && animate);
@@ -837,17 +904,16 @@ namespace HwCharge
                 UpdateApplyRangeStyle();
             }
 
-            // 当前限充状态小卡
             if (s.ChargePending)
             {
-                _txtChargeLimitStatus.Text       = "同步中…";
+                _txtChargeLimitStatus.Text = "同步中…";
                 _txtChargeLimitStatus.Foreground = (Brush)_win.Resources["AccentBrush"];
                 _btnChargeLimitStatus.IsHitTestVisible = false;
                 _btnChargeLimitStatus.ToolTip = null;
             }
             else if (s.ChargeSyncMismatch)
             {
-                _txtChargeLimitStatus.Text       = "未同步，点击重试";
+                _txtChargeLimitStatus.Text = "未同步，点击重试";
                 _txtChargeLimitStatus.Foreground = (Brush)_win.Resources["WarnBrush"];
                 _btnChargeLimitStatus.IsHitTestVisible = true;
                 _btnChargeLimitStatus.ToolTip = "点击重新同步充电上限";
@@ -863,16 +929,74 @@ namespace HwCharge
             }
             else
             {
-                _txtChargeLimitStatus.Text       = "--";
+                _txtChargeLimitStatus.Text = "--";
                 _txtChargeLimitStatus.Foreground = muted;
                 _btnChargeLimitStatus.IsHitTestVisible = false;
                 _btnChargeLimitStatus.ToolTip = null;
             }
         }
 
-        private void RenderPowerTab(HubState s)
+        private void RenderPowerTab(HubState s, Brush pri, Brush sec, Brush muted)
         {
             HardwareTelemetry t = s.Telemetry;
+            bool hasBat = s.Capabilities.HasFlag(DeviceCapabilities.HasBattery);
+            bool deskAbMode = !hasBat && s.AfterburnerAvailable;
+
+            _cardPowerMiniTelemetry.Visibility = deskAbMode ? Visibility.Collapsed : Visibility.Visible;
+            _rowTempSlider.Visibility          = deskAbMode ? Visibility.Collapsed : Visibility.Visible;
+            _rowFreqSlider.Visibility          = deskAbMode ? Visibility.Collapsed : Visibility.Visible;
+            _cardAfterburnerProfile.Visibility = deskAbMode ? Visibility.Visible : Visibility.Collapsed;
+            _footerPowerInline.Visibility      = deskAbMode ? Visibility.Collapsed : Visibility.Visible;
+            _footerPowerDocked.Visibility      = deskAbMode ? Visibility.Visible : Visibility.Collapsed;
+
+            _lblSldStapm.Text = deskAbMode ? "PL1 持续功率" : "持续功率";
+            _lblSldFast.Text  = deskAbMode ? "PL2 瞬时功率" : "瞬时功率";
+
+            // 动态刷新 3 张预设卡文案（对齐当前机型与 AB 绑定）
+            DeviceProfile p = (_host.Hw != null) ? _host.Hw.Profile : null;
+            int qSt, qFa, qSl, qTc, qFm, bSt, bFa, bSl, bTc, bFm, pSt, pFa, pSl, pTc, pFm;
+            SmuTuner.GetPresetParams(TuningPreset.Quiet,       p, out qSt, out qFa, out qSl, out qTc, out qFm);
+            SmuTuner.GetPresetParams(TuningPreset.Balanced,    p, out bSt, out bFa, out bSl, out bTc, out bFm);
+            SmuTuner.GetPresetParams(TuningPreset.Performance, p, out pSt, out pFa, out pSl, out pTc, out pFm);
+
+            if (deskAbMode)
+            {
+                int[] binds = s.AfterburnerBindings ?? new int[3];
+                _txtQuietSpec.Text = binds[0] >= 1 ? string.Format("{0} W · 档 {1}", qSt, binds[0]) : (qSt + " W");
+                _txtBalSpec.Text   = binds[1] >= 1 ? string.Format("{0} W · 档 {1}", bSt, binds[1]) : (bSt + " W");
+                _txtPerfSpec.Text  = binds[2] >= 1 ? string.Format("{0} W · 档 {1}", pSt, binds[2]) : (pSt + " W");
+                _txtQuietSub.Visibility = Visibility.Collapsed;
+                _txtBalSub.Visibility   = Visibility.Collapsed;
+                _txtPerfSub.Visibility  = Visibility.Collapsed;
+
+                bool[] slots = s.AfterburnerSlots ?? new bool[5];
+                int curTier = (int)s.PerfTier;
+                int curBound = (curTier >= 0 && curTier <= 2) ? binds[curTier] : 0;
+                Brush pillBg = (Brush)_win.Resources["SegPillBg"];
+                for (int i = 0; i < 6; i++)
+                {
+                    bool avail = (i == 0) || (slots[i - 1]);
+                    bool active = (i == curBound);
+                    _abBtns[i].IsEnabled = avail;
+                    _abPills[i].Background = active ? pillBg : Brushes.Transparent;
+                    _abLbls[i].Foreground = !avail ? muted : (active ? pri : sec);
+                    _abLbls[i].FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+                    _abLbls[i].Opacity = avail ? 1.0 : 0.42;
+                }
+            }
+            else
+            {
+                _txtQuietSpec.Text = string.Format("{0} W · {1} ℃", qSt, qTc);
+                _txtBalSpec.Text   = string.Format("{0} W · {1} ℃", bSt, bTc);
+                _txtPerfSpec.Text  = string.Format("{0} W · {1} ℃", pSt, pTc);
+                _txtQuietSub.Text  = (qFm > 0) ? string.Format("{0:F1} GHz", qFm / 1000.0) : "默认";
+                _txtBalSub.Text    = "默认";
+                _txtPerfSub.Text   = "无限制";
+                _txtQuietSub.Visibility = Visibility.Visible;
+                _txtBalSub.Visibility   = Visibility.Visible;
+                _txtPerfSub.Visibility  = Visibility.Visible;
+            }
+
             _txtPkg.Text     = (t.CpuPackageWatts > 0.05) ? string.Format("{0:F1} W", t.CpuPackageWatts) : "--";
             _txtTemp.Text    = (t.CpuTempC > 0) ? (t.CpuTempC + " ℃") : "--";
             _txtFreq.Text    = (t.CpuFreqGhz > 0.1) ? string.Format("{0:F2} GHz", t.CpuFreqGhz) : "--";
@@ -881,10 +1005,11 @@ namespace HwCharge
             bool smuOk = s.Smu != null && s.Smu.Ok;
             bool locked = s.LowBatteryLocked;
 
-            _cardQuiet.IsEnabled      = !locked;
-            _cardBal.IsEnabled        = !locked;
-            _cardPerf.IsEnabled       = !locked;
-            _btnApplyCustom.IsEnabled = !locked;
+            _cardQuiet.IsEnabled          = !locked;
+            _cardBal.IsEnabled            = !locked;
+            _cardPerf.IsEnabled           = !locked;
+            _btnApplyCustom.IsEnabled     = !locked;
+            _btnApplyCustomDesk.IsEnabled = !locked;
 
             _sldStapm.IsEnabled = smuOk && !locked;
             _sldFast.IsEnabled  = smuOk && !locked;
@@ -894,18 +1019,32 @@ namespace HwCharge
 
             _smuWarnBanner.Visibility = smuOk ? Visibility.Collapsed : Visibility.Visible;
 
-            StylePresetCard(_cardQuiet, _dotQuiet, IsPresetActive(s, TuningPreset.Quiet, smuOk));
-            StylePresetCard(_cardBal,   _dotBal,   IsPresetActive(s, TuningPreset.Balanced, smuOk));
-            StylePresetCard(_cardPerf,  _dotPerf,  IsPresetActive(s, TuningPreset.Performance, smuOk));
+            if (deskAbMode && smuOk && _sldStapm.Minimum <= s.Smu.StapmLimit && s.Smu.StapmLimit <= _sldStapm.Maximum)
+            {
+                _suppress = true;
+                _sldStapm.Value = Math.Round(s.Smu.StapmLimit);
+                _txtValStapm.Text = ((int)_sldStapm.Value) + " W";
+                if (s.Smu.FastLimit >= _sldFast.Minimum && s.Smu.FastLimit <= _sldFast.Maximum)
+                {
+                    _sldFast.Value = Math.Round(s.Smu.FastLimit);
+                    _txtValFast.Text = ((int)_sldFast.Value) + " W";
+                }
+                _suppress = false;
+            }
+
+            StylePresetCard(_cardQuiet, _dotQuiet, IsPresetActive(s, TuningPreset.Quiet, smuOk, deskAbMode));
+            StylePresetCard(_cardBal,   _dotBal,   IsPresetActive(s, TuningPreset.Balanced, smuOk, deskAbMode));
+            StylePresetCard(_cardPerf,  _dotPerf,  IsPresetActive(s, TuningPreset.Performance, smuOk, deskAbMode));
         }
 
-        private bool IsPresetActive(HubState s, TuningPreset preset, bool smuOk)
+        private bool IsPresetActive(HubState s, TuningPreset preset, bool smuOk, bool deskAbMode)
         {
             if (s.TuningPreset != preset) return false;
             if (!smuOk) return true;
             int st, fa, sl, tc, fm;
             DeviceProfile p = (_host.Hw != null) ? _host.Hw.Profile : null;
             SmuTuner.GetPresetParams(preset, p, out st, out fa, out sl, out tc, out fm);
+            if (deskAbMode) return Math.Abs(s.Smu.StapmLimit - st) <= 1.5;
             return Math.Abs(s.Smu.StapmLimit - st) <= 1.5 && Math.Abs(s.Smu.TctlTemp - tc) <= 1.5;
         }
 
@@ -940,7 +1079,6 @@ namespace HwCharge
             _suppress = true;
             _chkFnLock.IsEnabled = s.FnLockOn.HasValue;
             _chkFnLock.IsChecked = s.FnLockOn.HasValue && s.FnLockOn.Value;
-
             _chkMeetingAuto.IsChecked = meetOn;
             if (!IsMeetBrightBusy)
             {

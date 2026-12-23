@@ -489,6 +489,7 @@ namespace HwCharge
         public IOemExtrasController OemExtras;
         public bool ExternalDdcSupported;
         public NvidiaGpuProvider NvidiaGpu { get; private set; }
+        public MsiAfterburnerClient Afterburner { get; private set; }
         public IntelRaplReader IntelRapl { get; private set; }
         public NuvotonFanController NuvotonFans { get; private set; }
         public FanCurveService FanService { get; private set; }
@@ -504,8 +505,12 @@ namespace HwCharge
 
             SmuTuner.SetActiveBounds(profile.MinPowerW, profile.MaxPowerW, profile.MinTempC, profile.MaxTempC);
 
-            // Nvidia NVML probe
+            // Nvidia NVML probe (fan writes disabled by default to respect MSI Afterburner)
             ctx.NvidiaGpu = new NvidiaGpuProvider();
+            if (ctx.NvidiaGpu != null) ctx.NvidiaGpu.AllowGpuFanWrite = false;
+
+            // MSI Afterburner probe (MAHMSharedMemory + Profiles\*.cfg + -Profile1..5)
+            ctx.Afterburner = new MsiAfterburnerClient();
 
             // PowerTuner selection (highest priority wins)
             List<IPowerTuner> powerCandidates = new List<IPowerTuner>();
@@ -601,6 +606,7 @@ namespace HwCharge
             if (ctx.FanController.CanControl) caps |= DeviceCapabilities.HasFanControl;
             if ((ctx.NvidiaGpu != null && ctx.NvidiaGpu.IsAvailable) || fp.HasDiscreteGpu) caps |= DeviceCapabilities.HasDiscreteGpu;
             if (ctx.NvidiaGpu != null && ctx.NvidiaGpu.CanControlFans) caps |= DeviceCapabilities.HasGpuFanControl;
+            if (ctx.Afterburner != null && ctx.Afterburner.IsAvailable) caps |= DeviceCapabilities.HasAfterburner;
             if (ctx.AudioController.IsSupported) caps |= DeviceCapabilities.HasAudioProfiles;
             if (ctx.OemExtras.IsSupported) caps |= DeviceCapabilities.HasOemKeyboardExtras;
             ctx.Capabilities = caps;
@@ -609,6 +615,32 @@ namespace HwCharge
             ctx.RefreshDisplayCapabilities(disp, probeDdc);
 
             return ctx;
+        }
+
+        public GpuSample ReadMergedPrimaryGpu()
+        {
+            MsiAfterburnerTelemetry ab = (Afterburner != null) ? Afterburner.ReadTelemetry() : null;
+            GpuSample nv = (NvidiaGpu != null && NvidiaGpu.IsAvailable) ? NvidiaGpu.ReadPrimaryGpu() : null;
+            if ((ab == null || !ab.Available) && nv == null) return null;
+
+            GpuSample merged = (nv != null) ? nv : new GpuSample();
+            merged.IsDiscrete = true;
+
+            if (ab != null && ab.Available)
+            {
+                merged.FromAfterburner = true;
+                if (!string.IsNullOrEmpty(ab.GpuName)) merged.Name = ab.GpuName;
+                if (ab.TempC > 0) merged.TempC = ab.TempC;
+                if (ab.HotspotTempC > 0) merged.HotspotTempC = ab.HotspotTempC;
+                if (ab.LoadPct >= 0) merged.Load3dPct = ab.LoadPct;
+                if (ab.PowerWatts >= 0.0) merged.PowerWatts = ab.PowerWatts;
+                if (ab.VramUsedMb >= 0) merged.VramUsedMb = ab.VramUsedMb;
+                if (ab.CoreClockMHz > 0) merged.CoreClockMHz = ab.CoreClockMHz;
+                if (ab.CoreVoltageMv > 0) merged.CoreVoltageMv = ab.CoreVoltageMv;
+                if (ab.FanDutyPct >= 0) merged.FanDutyPct = ab.FanDutyPct;
+                if (ab.FanRpm >= 0) merged.FanRpm = ab.FanRpm;
+            }
+            return merged;
         }
 
         public void RefreshDisplayCapabilities(DisplayTopologyInfo disp, bool probeDdc)

@@ -30,6 +30,7 @@ $shared = @(
     (Join-Path $srcDir 'Core\NuvotonFanController.cs'),
     (Join-Path $srcDir 'Core\IntelRaplPowerTuner.cs'),
     (Join-Path $srcDir 'Core\NvidiaGpuProvider.cs'),
+    (Join-Path $srcDir 'Core\MsiAfterburnerClient.cs'),
     (Join-Path $srcDir 'Core\SystemProbe.cs')
 )
 

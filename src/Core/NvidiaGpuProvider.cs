@@ -109,7 +109,8 @@ namespace HwCharge
         }
 
         public bool IsAvailable { get { return _inited && _primaryDevice != IntPtr.Zero; } }
-        public bool CanControlFans { get { return IsAvailable && _canControlFans; } }
+        public bool AllowGpuFanWrite { get; set; }
+        public bool CanControlFans { get { return IsAvailable && AllowGpuFanWrite && _canControlFans; } }
         public string PrimaryGpuName { get { return _primaryName; } }
         public int FanCount { get { return _fanCount; } }
 
@@ -257,7 +258,10 @@ namespace HwCharge
                     if (_fnClock != null)
                     {
                         uint clk;
-                        _fnClock(_primaryDevice, NVML_CLOCK_GRAPHICS, out clk);
+                        if (_fnClock(_primaryDevice, NVML_CLOCK_GRAPHICS, out clk) == NVML_SUCCESS)
+                        {
+                            sample.CoreClockMHz = (int)clk;
+                        }
                     }
 
                     if (_fanCount > 0 && _fnGetFanV2 != null)
@@ -304,7 +308,9 @@ namespace HwCharge
                             }
                             string id = "nvml/0/fan/" + i.ToString();
                             string name = _fanCount == 1 ? "GPU 风扇" : ("GPU 风扇 " + (i + 1).ToString());
-                            list.Add(new FanChannelSample(id, name, -1, pct, _canControlFans));
+                            FanChannelSample s = new FanChannelSample(id, name, -1, pct, AllowGpuFanWrite && _canControlFans);
+                            s.IsGpu = true;
+                            list.Add(s);
                         }
                     }
                     else if (_fnGetFanLegacy != null)
@@ -312,7 +318,9 @@ namespace HwCharge
                         uint duty = 0;
                         if (_fnGetFanLegacy(_primaryDevice, out duty) == NVML_SUCCESS)
                         {
-                            list.Add(new FanChannelSample("nvml/0/fan/all", "GPU 风扇", -1, (int)duty, false));
+                            FanChannelSample s = new FanChannelSample("nvml/0/fan/all", "GPU 风扇", -1, (int)duty, false);
+                            s.IsGpu = true;
+                            list.Add(s);
                         }
                     }
                 }
@@ -449,7 +457,7 @@ namespace HwCharge
 
         public bool RestoreAllAuto()
         {
-            if (_provider == null) return true;
+            if (_provider == null || !_provider.CanControlFans) return true;
             return _provider.RestoreAllFansAuto();
         }
     }

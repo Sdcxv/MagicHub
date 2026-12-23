@@ -256,14 +256,14 @@ namespace HwCharge
         public static int GetTuningPreset() { return Math.Max(0, Math.Min(3, ReadInt("TuningPreset", 0))); }
         public static void SetTuningPreset(int p) { WriteInt("TuningPreset", Math.Max(0, Math.Min(3, p))); }
 
-        public static int GetTuneStapmW() { return Math.Max(15, Math.Min(65, ReadInt("TuneStapmW", 35))); }
-        public static void SetTuneStapmW(int v) { WriteInt("TuneStapmW", Math.Max(15, Math.Min(65, v))); }
+        public static int GetTuneStapmW() { return Math.Max(15, Math.Min(400, ReadInt("TuneStapmW", 35))); }
+        public static void SetTuneStapmW(int v) { WriteInt("TuneStapmW", Math.Max(15, Math.Min(400, v))); }
 
-        public static int GetTuneFastW() { return Math.Max(15, Math.Min(65, ReadInt("TuneFastW", 54))); }
-        public static void SetTuneFastW(int v) { WriteInt("TuneFastW", Math.Max(15, Math.Min(65, v))); }
+        public static int GetTuneFastW() { return Math.Max(15, Math.Min(400, ReadInt("TuneFastW", 54))); }
+        public static void SetTuneFastW(int v) { WriteInt("TuneFastW", Math.Max(15, Math.Min(400, v))); }
 
-        public static int GetTuneSlowW() { return Math.Max(15, Math.Min(65, ReadInt("TuneSlowW", 45))); }
-        public static void SetTuneSlowW(int v) { WriteInt("TuneSlowW", Math.Max(15, Math.Min(65, v))); }
+        public static int GetTuneSlowW() { return Math.Max(15, Math.Min(400, ReadInt("TuneSlowW", 45))); }
+        public static void SetTuneSlowW(int v) { WriteInt("TuneSlowW", Math.Max(15, Math.Min(400, v))); }
 
         public static int GetTuneTctlC() { return Math.Max(70, Math.Min(100, ReadInt("TuneTctlC", 92))); }
         public static void SetTuneTctlC(int v) { WriteInt("TuneTctlC", Math.Max(70, Math.Min(100, v))); }
@@ -280,6 +280,25 @@ namespace HwCharge
 
         public static bool GetFanLinkedToPerf() { return ReadInt("FanLinkedToPerf", 1) != 0; }
         public static void SetFanLinkedToPerf(bool linked) { WriteInt("FanLinkedToPerf", linked ? 1 : 0); }
+
+        public static int GetFanTempSource() { return Math.Max(0, Math.Min(2, ReadInt("FanTempSource", (int)FanTempSourceMode.MaxCpuGpu))); }
+        public static void SetFanTempSource(int mode) { WriteInt("FanTempSource", Math.Max(0, Math.Min(2, mode))); }
+
+        // MSI Afterburner 档案联动（tier: 0=省电 1=平衡 2=高能；slot: 0=不切, 1..5=档案 1..5）
+        public static int GetAfterburnerProfileForTier(int tier)
+        {
+            if (tier < 0 || tier > 2) return 0;
+            return Math.Max(0, Math.Min(5, ReadInt("AbProfileTier" + tier.ToString(), 0)));
+        }
+
+        public static void SetAfterburnerProfileForTier(int tier, int slot)
+        {
+            if (tier < 0 || tier > 2) return;
+            WriteInt("AbProfileTier" + tier.ToString(), Math.Max(0, Math.Min(5, slot)));
+        }
+
+        public static int GetActiveAfterburnerProfile() { return Math.Max(0, Math.Min(5, ReadInt("AbActiveProfile", 0))); }
+        public static void SetActiveAfterburnerProfile(int slot) { WriteInt("AbActiveProfile", Math.Max(0, Math.Min(5, slot))); }
     }
 
     /// <summary>
