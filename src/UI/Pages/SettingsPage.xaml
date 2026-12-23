@@ -371,7 +371,7 @@
                             </Grid>
                         </Border>
                     </Grid>
-                    <Canvas x:Name="FanCurveCanvas" Height="68" ClipToBounds="True"/>
+                    <Canvas x:Name="FanCurveCanvas" Height="64" ClipToBounds="True"/>
                 </StackPanel>
             </Border>
 
@@ -381,7 +381,7 @@
                     <CheckBox x:Name="ChkFanLinked" Style="{StaticResource FluentSwitch}" Content="随性能模式联动"/>
                     <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,5,0,5"/>
                     <Grid>
-                        <TextBlock Text="主板接管" FontSize="12" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                        <TextBlock Text="风扇接管" FontSize="12" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
                         <Button x:Name="BtnFanRestoreAuto" Style="{StaticResource ActionBtn}" Content="恢复自动" Height="22" Padding="10,0" FontSize="10.5" HorizontalAlignment="Right"/>
                     </Grid>
                 </StackPanel>

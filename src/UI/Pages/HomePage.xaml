@@ -323,51 +323,36 @@
             </Grid>
         </Border>
 
-        <!-- 2D. 小主机轻量 EC 风扇卡（M600 无头 / 飞利浦 4K60） -->
+        <!-- 2D. 小主机单行风扇档位卡（M600 无头 / 外接屏，零重复温度、零压扁装饰图） -->
         <Border x:Name="CardMiniEcFan" Visibility="Collapsed" Style="{StaticResource CardBorder}"
-                Margin="0,8,0,0" Padding="12,8">
-            <StackPanel>
-                <Grid Margin="0,0,0,7">
-                    <TextBlock Text="EC 风扇" FontSize="12" FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
-                    <Border Style="{StaticResource SegTrack}" Height="24" Padding="2" HorizontalAlignment="Right" Width="148">
-                        <Grid x:Name="MiniFanTrack">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <Border x:Name="MiniFanPill" Grid.Column="0" CornerRadius="4" Background="{DynamicResource SegPillBg}">
-                                <Border.RenderTransform>
-                                    <TranslateTransform x:Name="MiniFanPillTx" X="0"/>
-                                </Border.RenderTransform>
-                            </Border>
-                            <Button x:Name="BtnMiniFanSilent" Grid.Column="0" Style="{StaticResource SegBtn}">
-                                <TextBlock x:Name="LblMiniFanSilent" Text="静谧" FontSize="10.5"/>
-                            </Button>
-                            <Button x:Name="BtnMiniFanNormal" Grid.Column="1" Style="{StaticResource SegBtn}">
-                                <TextBlock x:Name="LblMiniFanNormal" Text="常规" FontSize="10.5"/>
-                            </Button>
-                            <Button x:Name="BtnMiniFanPerf" Grid.Column="2" Style="{StaticResource SegBtn}">
-                                <TextBlock x:Name="LblMiniFanPerf" Text="性能" FontSize="10.5"/>
-                            </Button>
-                        </Grid>
-                    </Border>
-                </Grid>
-
-                <Border Height="28" CornerRadius="5" Background="{DynamicResource TrackBg}" Padding="6,2" ClipToBounds="True">
-                    <Grid>
+                Margin="0,8,0,0" Padding="12,0" Height="40">
+            <Grid VerticalAlignment="Center">
+                <TextBlock Text="风扇" FontSize="12" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                <Border Style="{StaticResource SegTrack}" Height="26" Padding="2" HorizontalAlignment="Right" Width="154">
+                    <Grid x:Name="MiniFanTrack">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <Canvas x:Name="HomeFanMiniCanvas" Grid.Column="0" Height="22" ClipToBounds="True"/>
-                        <TextBlock x:Name="TxtMiniFanTemp" Grid.Column="1" Text="--" FontSize="10" FontWeight="SemiBold"
-                                   Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource WarnBrush}"
-                                   VerticalAlignment="Center" Margin="8,0,2,0"/>
+                        <Border x:Name="MiniFanPill" Grid.Column="0" CornerRadius="4" Background="{DynamicResource SegPillBg}">
+                            <Border.RenderTransform>
+                                <TranslateTransform x:Name="MiniFanPillTx" X="0"/>
+                            </Border.RenderTransform>
+                        </Border>
+                        <Button x:Name="BtnMiniFanSilent" Grid.Column="0" Style="{StaticResource SegBtn}">
+                            <TextBlock x:Name="LblMiniFanSilent" Text="静谧" FontSize="11"/>
+                        </Button>
+                        <Button x:Name="BtnMiniFanNormal" Grid.Column="1" Style="{StaticResource SegBtn}">
+                            <TextBlock x:Name="LblMiniFanNormal" Text="常规" FontSize="11"/>
+                        </Button>
+                        <Button x:Name="BtnMiniFanPerf" Grid.Column="2" Style="{StaticResource SegBtn}">
+                            <TextBlock x:Name="LblMiniFanPerf" Text="性能" FontSize="11"/>
+                        </Button>
                     </Grid>
                 </Border>
-            </StackPanel>
+            </Grid>
         </Border>
     </StackPanel>
 

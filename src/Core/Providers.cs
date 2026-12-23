@@ -54,21 +54,12 @@ namespace HwCharge
         public int Priority { get { return 80; } }
         public bool SupportsHardwareLimits { get { return true; } }
         public bool SupportsTempLimit { get { return true; } }
-        // M600 的 BIOS 会把 STAPM 回读钳在 35 W，仅在确认命中 35W 钳位特征时补偿界面显示
+        // 保留属性兼容旧调用，但始终如实回报硬件真实 STAPM 读数，避免与满载实测功耗自相矛盾
         public bool PreferRequestedStapm { get; set; }
-        private volatile int _requestedStapmW;
 
         public SmuLimits ReadLimits()
         {
-            SmuLimits r = SmuTuner.Read();
-            int reqW = _requestedStapmW;
-            if (PreferRequestedStapm && r != null && r.Ok && reqW > 35
-                && r.StapmLimit >= 34.0 && r.StapmLimit <= 36.0
-                && r.SlowLimit >= reqW - 1.5)
-            {
-                r.StapmLimit = reqW;
-            }
-            return r;
+            return SmuTuner.Read();
         }
 
         public string ApplyPreset(TuningPreset preset, DeviceProfile profile, out bool ok)
@@ -79,16 +70,12 @@ namespace HwCharge
             }
             int stapmW, fastW, slowW, tctlC, maxFreqMhz;
             SmuTuner.GetPresetParams(preset, profile, out stapmW, out fastW, out slowW, out tctlC, out maxFreqMhz);
-            string res = SmuTuner.ApplyWithStatus(stapmW, fastW, slowW, tctlC, out ok);
-            if (PreferRequestedStapm && ok && stapmW > 0) _requestedStapmW = stapmW;
-            return res;
+            return SmuTuner.ApplyWithStatus(stapmW, fastW, slowW, tctlC, out ok);
         }
 
         public string ApplyCustom(int stapmW, int fastW, int slowW, int tctlC, out bool ok)
         {
-            string res = SmuTuner.ApplyWithStatus(stapmW, fastW, slowW, tctlC, out ok);
-            if (PreferRequestedStapm && ok && stapmW > 0) _requestedStapmW = stapmW;
-            return res;
+            return SmuTuner.ApplyWithStatus(stapmW, fastW, slowW, tctlC, out ok);
         }
 
         public PerfTier ReadPerfTier(bool onAc)

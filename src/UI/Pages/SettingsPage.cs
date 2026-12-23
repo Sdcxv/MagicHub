@@ -745,7 +745,7 @@ namespace HwCharge
             for (int i = 0; i < maxRows; i++)
             {
                 FanChannelSample f = ordered[i];
-                StackPanel item = new StackPanel { Margin = new Thickness(0, i == 0 ? 0 : 4.5, 0, 0) };
+                StackPanel item = new StackPanel { Margin = new Thickness(0, i == 0 ? 0 : 3.5, 0, 0) };
                 Grid top = new Grid { Margin = new Thickness(0, 0, 0, 2) };
                 top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

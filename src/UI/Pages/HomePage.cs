@@ -60,8 +60,7 @@ namespace HwCharge
         private readonly Border _miniFanPill;
         private readonly TranslateTransform _miniFanPillTx;
         private readonly Button _btnMiniFanSilent, _btnMiniFanNormal, _btnMiniFanPerf;
-        private readonly TextBlock _lblMiniFanSilent, _lblMiniFanNormal, _lblMiniFanPerf, _txtMiniFanTemp;
-        private readonly Canvas _homeFanMiniCanvas;
+        private readonly TextBlock _lblMiniFanSilent, _lblMiniFanNormal, _lblMiniFanPerf;
 
         // Quick Tiles
         private readonly ColumnDefinition _colMicTile, _colMicSpacer, _colHzSpacer, _colHzTile;
@@ -239,12 +238,10 @@ namespace HwCharge
             _lblMiniFanSilent  = (TextBlock)Root.FindName("LblMiniFanSilent");
             _lblMiniFanNormal  = (TextBlock)Root.FindName("LblMiniFanNormal");
             _lblMiniFanPerf    = (TextBlock)Root.FindName("LblMiniFanPerf");
-            _txtMiniFanTemp    = (TextBlock)Root.FindName("TxtMiniFanTemp");
-            _homeFanMiniCanvas = (Canvas)Root.FindName("HomeFanMiniCanvas");
 
             _miniFanTrack.SizeChanged += delegate
             {
-                if (_lastFanIdx >= 0) PanelWindow.MoveSegmentedPill(_miniFanTrack, _miniFanPillTx, 3, _lastFanIdx, false, 144.0);
+                if (_lastFanIdx >= 0) PanelWindow.MoveSegmentedPill(_miniFanTrack, _miniFanPillTx, 3, _lastFanIdx, false, 150.0);
             };
             _btnMiniFanSilent.Click += delegate { _host.SetFanPresetAsync(FanPreset.Silent); };
             _btnMiniFanNormal.Click += delegate { _host.SetFanPresetAsync(FanPreset.Normal); };
@@ -440,10 +437,12 @@ namespace HwCharge
                 _rowDesktopOverrideCards.Visibility = Visibility.Collapsed;
                 _cardDdcBright.Visibility           = hasDdc ? Visibility.Visible : Visibility.Collapsed;
                 _cardMiniEcFan.Visibility           = Visibility.Visible;
-                _preferredHeight = hasDdc ? 512.0 : 468.0;
+                bool soloAwakeRow = !s.MicAvailable && !hasHz;
+                double baseFanH = hasDdc ? 470.0 : 426.0;
+                _preferredHeight = soloAwakeRow ? (baseFanH - 14.0) : baseFanH;
 
                 if (hasDdc) RenderDesktopDdcSlider(s);
-                RenderMiniEcFan(s, t, pri, sec, accent);
+                RenderMiniEcFan(s, pri, sec);
             }
             else
             {
@@ -451,7 +450,9 @@ namespace HwCharge
                 _rowDesktopOverrideCards.Visibility = Visibility.Collapsed;
                 _cardDdcBright.Visibility           = hasDdc ? Visibility.Visible : Visibility.Collapsed;
                 _cardMiniEcFan.Visibility           = Visibility.Collapsed;
-                _preferredHeight = hasDdc ? 428.0 : 384.0;
+                bool soloAwakeRow = !s.MicAvailable && !hasHz;
+                double baseDeskH = hasDdc ? 428.0 : 384.0;
+                _preferredHeight = soloAwakeRow ? (baseDeskH - 14.0) : baseDeskH;
 
                 if (hasDdc) RenderDesktopDdcSlider(s);
             }
@@ -680,7 +681,7 @@ namespace HwCharge
             SetSegText(_lblAudPure,  audOk && audIdx == 3, pri, sec);
         }
 
-        private void RenderMiniEcFan(HubState s, HardwareTelemetry t, Brush pri, Brush sec, Color strokeColor)
+        private void RenderMiniEcFan(HubState s, Brush pri, Brush sec)
         {
             bool fanActive = s.FanControlActive;
             int fanIdx = (s.FanPreset == FanPreset.Silent) ? 0
@@ -690,16 +691,12 @@ namespace HwCharge
             if (fanActive)
             {
                 bool animFan = (_lastFanIdx >= 0 && _lastFanIdx != fanIdx && _win.IsVisible && PanelWindow.AnimationsAllowed);
-                PanelWindow.MoveSegmentedPill(_miniFanTrack, _miniFanPillTx, 3, fanIdx, animFan, 144.0);
+                PanelWindow.MoveSegmentedPill(_miniFanTrack, _miniFanPillTx, 3, fanIdx, animFan, 150.0);
                 _lastFanIdx = fanIdx;
             }
             SetSegText(_lblMiniFanSilent, fanActive && fanIdx == 0, pri, sec);
             SetSegText(_lblMiniFanNormal, fanActive && fanIdx == 1, pri, sec);
             SetSegText(_lblMiniFanPerf,   fanActive && fanIdx == 2, pri, sec);
-
-            _txtMiniFanTemp.Text = (t.CpuTempC > 0) ? (t.CpuTempC + " °C") : "--";
-            _homeFanMiniCanvas.Opacity = fanActive ? 1.0 : 0.45;
-            DrawMiniFanCurve(s.FanPreset, t.CpuTempC, strokeColor, (Color)_win.Resources["WarnColor"]);
         }
 
         private void RenderQuickTiles(HubState s, bool hasBat, bool hasHz, Brush pri, Brush sec)
@@ -755,6 +752,7 @@ namespace HwCharge
 
             bool showHzTile = hasBat || hasHz;
             bool soloAwake = !showMicTile && !showHzTile;
+            _btnQuickAwake.Height = soloAwake ? 38.0 : 52.0;
             if (_awakeTileMulti != null) _awakeTileMulti.Visibility = soloAwake ? Visibility.Collapsed : Visibility.Visible;
             if (_awakeTileSolo  != null) _awakeTileSolo.Visibility  = soloAwake ? Visibility.Visible : Visibility.Collapsed;
 
@@ -906,91 +904,6 @@ namespace HwCharge
                 }
             }
             return dutyMax;
-        }
-
-        private void DrawMiniFanCurve(FanPreset preset, int liveTempC, Color strokeColor, Color dotColor)
-        {
-            if (_homeFanMiniCanvas == null) return;
-            _homeFanMiniCanvas.Children.Clear();
-            double w = _homeFanMiniCanvas.ActualWidth > 20 ? _homeFanMiniCanvas.ActualWidth : 248.0;
-            double h = _homeFanMiniCanvas.ActualHeight > 10 ? _homeFanMiniCanvas.ActualHeight : 22.0;
-            List<FanCurvePoint> pts = FanCurveEngine.GetDefaultCurve(preset, "Cpu");
-            if (pts == null || pts.Count < 2) return;
-
-            double minT = 30.0;
-            double maxT = 90.0;
-            PointCollection linePts = new PointCollection();
-            PointCollection areaPts = new PointCollection();
-            double firstX = 0;
-            double lastX = 0;
-            for (int i = 0; i < pts.Count; i++)
-            {
-                FanCurvePoint pt = pts[i];
-                double x = 4.0 + Math.Max(0.0, Math.Min(1.0, (pt.TempC - minT) / (maxT - minT))) * (w - 8.0);
-                double y = (h - 2.0) - Math.Max(0.0, Math.Min(1.0, pt.DutyPct / 100.0)) * (h - 5.0);
-                if (i == 0)
-                {
-                    firstX = x;
-                    areaPts.Add(new Point(firstX, h));
-                }
-                Point p = new Point(x, y);
-                linePts.Add(p);
-                areaPts.Add(p);
-                lastX = x;
-            }
-            areaPts.Add(new Point(lastX, h));
-
-            LinearGradientBrush fill = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-            fill.GradientStops.Add(new GradientStop(Color.FromArgb(44, strokeColor.R, strokeColor.G, strokeColor.B), 0.0));
-            fill.GradientStops.Add(new GradientStop(Color.FromArgb(0, strokeColor.R, strokeColor.G, strokeColor.B), 1.0));
-            _homeFanMiniCanvas.Children.Add(new Polygon { Points = areaPts, Fill = fill });
-            _homeFanMiniCanvas.Children.Add(new Polyline
-            {
-                Points = linePts,
-                Stroke = new SolidColorBrush(strokeColor),
-                StrokeThickness = 1.5,
-                StrokeLineJoin = PenLineJoin.Round,
-                StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round
-            });
-
-            if (liveTempC > 0)
-            {
-                double ct = Math.Max(minT, Math.Min(maxT, (double)liveTempC));
-                double duty = pts[pts.Count - 1].DutyPct;
-                if (ct <= pts[0].TempC) duty = pts[0].DutyPct;
-                else
-                {
-                    for (int i = 0; i < pts.Count - 1; i++)
-                    {
-                        if (ct >= pts[i].TempC && ct <= pts[i + 1].TempC)
-                        {
-                            double span = Math.Max(1.0, pts[i + 1].TempC - pts[i].TempC);
-                            duty = pts[i].DutyPct + (pts[i + 1].DutyPct - pts[i].DutyPct) * ((ct - pts[i].TempC) / span);
-                            break;
-                        }
-                    }
-                }
-                double lx = 4.0 + ((ct - minT) / (maxT - minT)) * (w - 8.0);
-                double ly = (h - 2.0) - Math.Max(0.0, Math.Min(1.0, duty / 100.0)) * (h - 5.0);
-                _homeFanMiniCanvas.Children.Add(new Line
-                {
-                    X1 = lx, Y1 = ly, X2 = lx, Y2 = h,
-                    Stroke = new SolidColorBrush(Color.FromArgb(120, dotColor.R, dotColor.G, dotColor.B)),
-                    StrokeThickness = 1,
-                    StrokeDashArray = new DoubleCollection { 2, 2 }
-                });
-                Ellipse live = new Ellipse
-                {
-                    Width = 6.5, Height = 6.5,
-                    Fill = (Brush)_win.Resources["TrackBg"],
-                    Stroke = new SolidColorBrush(dotColor),
-                    StrokeThickness = 1.8
-                };
-                Canvas.SetLeft(live, lx - 3.25);
-                Canvas.SetTop(live, ly - 3.25);
-                _homeFanMiniCanvas.Children.Add(live);
-            }
         }
 
         private void UpdateModeAtmosphere(int pIdx)
