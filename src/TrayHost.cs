@@ -197,6 +197,7 @@ namespace HwCharge
         private int _lastAttemptUpper = -1;
         private int _ecMismatchCount = 0;
         private DateTime _lastWakeSyncUtc = DateTime.MinValue;
+        private volatile bool _bootTuneApplied;
         private bool _disposed;
 
         public TrayHost(bool startHidden, EventWaitHandle showEvent)
@@ -262,13 +263,16 @@ namespace HwCharge
                     ProcessEfficiencyHelper.SetEcoMode(true);
             };
 
-            // 开机延迟 30 秒自动应用调优预设（仅插电且未触发低电量锁定时执行，避免离电冲掉省电模式）
-            _bootTuneTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+            // 开机延迟自动应用调优预设（仅插电或无电池桌面端，且未触发低电量锁定时执行，避免离电冲掉省电模式）
+            _bootTuneTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(startHidden ? 10 : 3) };
             _bootTuneTimer.Tick += delegate
             {
                 _bootTuneTimer.Stop();
-                if (SettingsStore.GetTuneAutoApplyBoot() && LastPower.OnAc && !_rules.LowBatteryLocked)
+                if (!_bootTuneApplied && SettingsStore.GetTuneAutoApplyBoot()
+                    && (!EffectiveCapabilities.HasFlag(DeviceCapabilities.HasBattery) || LastPower.OnAc)
+                    && !_rules.LowBatteryLocked)
                 {
+                    _bootTuneApplied = true;
                     TuningPreset saved = (TuningPreset)SettingsStore.GetTuningPreset();
                     if (saved != TuningPreset.Balanced) ApplyTuningPresetAsync(saved);
                 }
@@ -691,8 +695,25 @@ namespace HwCharge
 
             CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(LastPower.OnAc);
             _savedAcPerfTier = HardwareControls.ReadCurrentPerfTier(true);
+            SyncTuningPresetWithPerfTier();
             CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(LastPower.OnAc);
-            LastSmu = SmuTuner.Read();
+            LastSmu = (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits)
+                ? Hw.PowerTuner.ReadLimits()
+                : SmuTuner.Read();
+
+            bool canAutoTune = !startHidden && SettingsStore.GetTuneAutoApplyBoot() && !_bootTuneApplied
+                && (!EffectiveCapabilities.HasFlag(DeviceCapabilities.HasBattery) || LastPower.OnAc)
+                && !_rules.LowBatteryLocked;
+            if (canAutoTune)
+            {
+                TuningPreset saved = (TuningPreset)SettingsStore.GetTuningPreset();
+                if (saved != TuningPreset.Balanced)
+                {
+                    _bootTuneApplied = true;
+                    _dispatcher.BeginInvoke((Action)delegate { _bootTuneTimer.Stop(); });
+                    ApplyTuningPresetSyncForBoot(saved, LastPower.OnAc);
+                }
+            }
 
             SyncEcAndHardwareSnapshot(true);
 
@@ -915,8 +936,11 @@ namespace HwCharge
         {
             Task.Run(delegate
             {
+                if (!SmuTuner.IsInitialized) SmuTuner.ResetInitError();
                 _lastSmuRefreshUtc = DateTime.UtcNow;
-                LastSmu = SmuTuner.Read();
+                LastSmu = (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits)
+                    ? Hw.PowerTuner.ReadLimits()
+                    : SmuTuner.Read();
                 NotifyUiUpdated();
             });
         }
@@ -949,6 +973,48 @@ namespace HwCharge
             if (tier == PerfTier.QuietMeeting) return TuningPreset.Quiet;
             if (tier == PerfTier.FullBoost) return TuningPreset.Performance;
             return TuningPreset.Balanced;
+        }
+
+        private void SyncTuningPresetWithPerfTier()
+        {
+            if (CurrentTuningPreset != TuningPreset.Custom)
+                CurrentTuningPreset = MapPerfTierToTuningPreset(CurrentPerfTier);
+        }
+
+        private void ApplyTuningPresetSyncForBoot(TuningPreset preset, bool onAc)
+        {
+            int st, fa, sl, tc, fm;
+            SmuTuner.GetPresetParams(preset, Hw != null ? Hw.Profile : null, out st, out fa, out sl, out tc, out fm);
+            bool powerOk;
+            if (preset == TuningPreset.Quiet)
+                powerOk = HardwareControls.ApplyPerfTier(PerfTier.QuietMeeting, onAc);
+            else if (preset == TuningPreset.Performance)
+                powerOk = HardwareControls.ApplyPerfTier(PerfTier.FullBoost, onAc);
+            else
+                powerOk = HardwareControls.SetMaxProcessorFreqMhz(onAc, fm);
+
+            if (onAc) BiosTurboActive = HardwareControls.GetBiosTurboMode();
+            CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(onAc);
+            CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(onAc);
+            if (onAc && powerOk) _savedAcPerfTier = CurrentPerfTier;
+            CurrentTuningPreset = preset;
+
+            bool smuOk;
+            if (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits)
+            {
+                if (preset == TuningPreset.Custom)
+                    Hw.PowerTuner.ApplyCustom(st, fa, sl, tc, out smuOk);
+                else
+                    Hw.PowerTuner.ApplyPreset(preset, Hw.Profile, out smuOk);
+                _lastSmuRefreshUtc = DateTime.UtcNow;
+                LastSmu = Hw.PowerTuner.ReadLimits();
+            }
+            else
+            {
+                SmuTuner.ApplyWithStatus(st, fa, sl, tc, out smuOk);
+                _lastSmuRefreshUtc = DateTime.UtcNow;
+                LastSmu = SmuTuner.Read();
+            }
         }
 
         private static FanPreset MapPerfTierToFanPreset(PerfTier tier)
@@ -1892,6 +1958,7 @@ namespace HwCharge
             LastDisplay = HardwareControls.QueryDisplayTopology();
             BiosTurboActive = HardwareControls.GetBiosTurboMode();
             CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(LastPower.OnAc);
+            SyncTuningPresetWithPerfTier();
             CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(LastPower.OnAc);
 
             CurrentBrightness = ReadActiveBrightness(LastDisplay);
@@ -1919,6 +1986,13 @@ namespace HwCharge
             {
                 _lastSmuRefreshUtc = DateTime.UtcNow;
                 LastSmu = SmuTuner.Read();
+            }
+            else if (EffectiveCapabilities.HasFlag(DeviceCapabilities.HasCpuPowerLimit)
+                && (LastSmu == null || !LastSmu.Ok)
+                && Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits)
+            {
+                _lastSmuRefreshUtc = DateTime.UtcNow;
+                LastSmu = Hw.PowerTuner.ReadLimits();
             }
 
             LastTelemetry = HardwareControls.ReadTelemetry(HasLimit ? LastLimit.Upper : 0, BiosTurboActive);

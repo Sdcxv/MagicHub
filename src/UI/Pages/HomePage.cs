@@ -540,7 +540,8 @@ namespace HwCharge
             _txtLiveFreq.Text = (t.CpuFreqGhz > 0.1) ? string.Format("{0:F2} GHz", t.CpuFreqGhz) : "--";
 
             int fanMax = GetMaxFanRpmAny(s, t);
-            if (!hasBat && !hasFan && fanMax < 0)
+            int maxDuty = GetMaxFanDutyAny(s);
+            if (!hasBat && !hasFan && fanMax < 0 && maxDuty < 0)
             {
                 _lblCol3Title.Text = "负载";
                 _txtLiveFan.Text   = t.CpuLoadPct + "%";
@@ -548,7 +549,11 @@ namespace HwCharge
             else
             {
                 _lblCol3Title.Text = "风扇";
-                _txtLiveFan.Text   = (fanMax < 0) ? "--" : (fanMax == 0 ? "停转" : fanMax.ToString());
+                if (fanMax > 0) _txtLiveFan.Text = fanMax.ToString();
+                else if (fanMax == 0 && maxDuty > 0) _txtLiveFan.Text = maxDuty + "%";
+                else if (fanMax == 0) _txtLiveFan.Text = "停转";
+                else if (maxDuty >= 0) _txtLiveFan.Text = maxDuty + "%";
+                else _txtLiveFan.Text = "--";
             }
 
             if (hasBat)
@@ -819,6 +824,20 @@ namespace HwCharge
                 if (listMax >= 0) fanMax = listMax;
             }
             return fanMax;
+        }
+
+        private static int GetMaxFanDutyAny(HubState s)
+        {
+            int dutyMax = -1;
+            if (s.Fans != null && s.Fans.Count > 0)
+            {
+                for (int i = 0; i < s.Fans.Count; i++)
+                {
+                    FanChannelSample f = s.Fans[i];
+                    if (f != null && !f.IsPump && !f.IsGpu && f.DutyPct > dutyMax) dutyMax = f.DutyPct;
+                }
+            }
+            return dutyMax;
         }
 
         private void DrawMiniFanCurve(FanPreset preset, int liveTempC, Color strokeColor, Color dotColor)

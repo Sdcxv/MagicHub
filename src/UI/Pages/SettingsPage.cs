@@ -78,6 +78,8 @@ namespace HwCharge
         private readonly Button[] _abBtns;
         private readonly Border[] _abPills;
         private readonly TextBlock[] _abLbls;
+        private TuningPreset _lastSyncedPreset = (TuningPreset)(-1);
+        private bool _slidersDirty = false;
 
         // --- 子切页 2：系统 ---
         private readonly Border _cardOemKeyboard;
@@ -274,23 +276,37 @@ namespace HwCharge
             {
                 int st = (int)_sldStapm.Value;
                 _txtValStapm.Text = st + " W";
-                if (!_suppress && _sldFast.Value < st) _sldFast.Value = st;
+                if (!_suppress)
+                {
+                    _slidersDirty = true;
+                    if (_sldFast.Value < st) _sldFast.Value = st;
+                }
             };
             _sldFast.ValueChanged += delegate
             {
                 int fa = (int)_sldFast.Value;
                 _txtValFast.Text = fa + " W";
-                if (!_suppress && _sldStapm.Value > fa) _sldStapm.Value = fa;
+                if (!_suppress)
+                {
+                    _slidersDirty = true;
+                    if (_sldStapm.Value > fa) _sldStapm.Value = fa;
+                }
             };
-            _sldTemp.ValueChanged += delegate { _txtValTemp.Text = ((int)_sldTemp.Value) + " ℃"; };
+            _sldTemp.ValueChanged += delegate
+            {
+                _txtValTemp.Text = ((int)_sldTemp.Value) + " ℃";
+                if (!_suppress) _slidersDirty = true;
+            };
             _sldFreq.ValueChanged += delegate
             {
                 int v = (int)_sldFreq.Value;
                 _txtValFreq.Text = (v >= 4500) ? "无限制" : string.Format("{0:F1} GHz", v / 1000.0);
+                if (!_suppress) _slidersDirty = true;
             };
 
             RoutedEventHandler applyHandler = delegate
             {
+                _slidersDirty = false;
                 int st = (int)_sldStapm.Value;
                 int fa = Math.Max(st, (int)_sldFast.Value);
                 int sl = Math.Max(st, Math.Min(fa, (st + fa) / 2));
@@ -630,6 +646,8 @@ namespace HwCharge
             _txtValFast.Text  = ((int)_sldFast.Value) + " W";
             _txtValTemp.Text  = ((int)_sldTemp.Value) + " ℃";
             _txtValFreq.Text  = ((int)_sldFreq.Value >= 4500) ? "无限制" : string.Format("{0:F1} GHz", ((int)_sldFreq.Value) / 1000.0);
+            _lastSyncedPreset = preset;
+            _slidersDirty = false;
             _suppress = false;
         }
 
@@ -824,7 +842,7 @@ namespace HwCharge
                 string valText = "--";
                 if (f.Rpm > 0 && f.DutyPct >= 0) valText = string.Format("{0} · {1}%", f.Rpm, f.DutyPct);
                 else if (f.Rpm > 0) valText = f.Rpm + " RPM";
-                else if (f.Rpm == 0 && f.DutyPct >= 0) valText = string.Format("停转 · {0}%", f.DutyPct);
+                else if (f.Rpm == 0 && f.DutyPct > 0) valText = f.DutyPct + "%";
                 else if (f.Rpm == 0) valText = "停转";
                 else if (f.DutyPct >= 0) valText = f.DutyPct + "%";
 
@@ -939,6 +957,8 @@ namespace HwCharge
         private void RenderPowerTab(HubState s, Brush pri, Brush sec, Brush muted)
         {
             HardwareTelemetry t = s.Telemetry;
+            if (!_slidersDirty && _lastSyncedPreset != s.TuningPreset)
+                SyncSlidersToPreset(s.TuningPreset);
             bool hasBat = s.Capabilities.HasFlag(DeviceCapabilities.HasBattery);
             bool deskAbMode = !hasBat && s.AfterburnerAvailable;
 
@@ -1019,7 +1039,7 @@ namespace HwCharge
 
             _smuWarnBanner.Visibility = smuOk ? Visibility.Collapsed : Visibility.Visible;
 
-            if (deskAbMode && smuOk && _sldStapm.Minimum <= s.Smu.StapmLimit && s.Smu.StapmLimit <= _sldStapm.Maximum)
+            if (!_slidersDirty && deskAbMode && smuOk && _sldStapm.Minimum <= s.Smu.StapmLimit && s.Smu.StapmLimit <= _sldStapm.Maximum)
             {
                 _suppress = true;
                 _sldStapm.Value = Math.Round(s.Smu.StapmLimit);

@@ -28,6 +28,7 @@ namespace HwCharge
         private static IntPtr _ra = IntPtr.Zero;
         private static readonly object _lock = new object();
         private static string _initError;
+        private static DateTime _lastInitFailUtc = DateTime.MinValue;
         private static int _minW = 10;
         private static int _maxW = 65;
         private static int _minTempC = 60;
@@ -75,27 +76,50 @@ namespace HwCharge
 
         public static void ResetInitError()
         {
-            lock (_lock) { _initError = null; }
+            lock (_lock)
+            {
+                _initError = null;
+                _lastInitFailUtc = DateTime.MinValue;
+            }
         }
 
         private static bool EnsureInit()
         {
             if (_ra != IntPtr.Zero) return true;
-            if (_initError != null) return false;
+            if (_initError != null && (DateTime.UtcNow - _lastInitFailUtc).TotalSeconds < 5.0) return false;
+            _initError = null;
             string dir = AppDomain.CurrentDomain.BaseDirectory;
             if (!File.Exists(Path.Combine(dir, "libryzenadj.dll")) || !File.Exists(Path.Combine(dir, "WinRing0x64.sys")))
             {
                 _initError = "缺少 libryzenadj.dll 或 WinRing0x64.sys";
+                _lastInitFailUtc = DateTime.UtcNow;
                 return false;
             }
             try
             {
                 _ra = init_ryzenadj();
-                if (_ra == IntPtr.Zero) { _initError = "需要管理员权限或驱动未就绪"; return false; }
-                if (init_table(_ra) != 0) { _initError = "读取 SMU 表失败"; _ra = IntPtr.Zero; return false; }
+                if (_ra == IntPtr.Zero)
+                {
+                    _initError = "需要管理员权限或驱动未就绪";
+                    _lastInitFailUtc = DateTime.UtcNow;
+                    return false;
+                }
+                if (init_table(_ra) != 0)
+                {
+                    _initError = "读取 SMU 表失败";
+                    _lastInitFailUtc = DateTime.UtcNow;
+                    _ra = IntPtr.Zero;
+                    return false;
+                }
                 return true;
             }
-            catch (Exception ex) { _initError = ex.Message; _ra = IntPtr.Zero; return false; }
+            catch (Exception ex)
+            {
+                _initError = ex.Message;
+                _lastInitFailUtc = DateTime.UtcNow;
+                _ra = IntPtr.Zero;
+                return false;
+            }
         }
 
         public static SmuLimits Read()

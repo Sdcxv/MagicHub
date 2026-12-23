@@ -342,7 +342,11 @@ namespace HwCharge
                     _lblMCpuRight.Text = "功率上限";
                     _mCpuFreq.Text     = (t.CpuFreqGhz > 0.1) ? string.Format("{0:F2} GHz", t.CpuFreqGhz) : "--";
                     _mCpuPkg.Text      = (t.CpuPackageWatts > 0.05) ? string.Format("{0:F1} W", t.CpuPackageWatts) : "--";
-                    int limW = (s.Smu != null && s.Smu.Ok) ? (int)Math.Round(s.Smu.StapmLimit) : t.StapmLimitW;
+                    int limW = 0;
+                    if (s.Smu != null && s.Smu.Ok && s.Smu.StapmLimit > 0.5)
+                        limW = (int)Math.Round(s.Smu.StapmLimit);
+                    else if (s.Capabilities.HasFlag(DeviceCapabilities.HasChargeLimit) && s.PerfTier != PerfTier.QuietMeeting)
+                        limW = t.StapmLimitW;
                     _mCpuStapm.Text    = (limW > 0) ? (limW + " W") : "--";
 
                     _lblMonGpuTitle.Text = "核显";
@@ -892,7 +896,7 @@ namespace HwCharge
             if (f.Rpm > 0 && f.DutyPct >= 0)
                 return compact ? string.Format("{0} · {1}%", f.Rpm, f.DutyPct) : string.Format("{0} RPM · {1}%", f.Rpm, f.DutyPct);
             if (f.Rpm > 0) return f.Rpm + " RPM";
-            if (f.Rpm == 0 && f.DutyPct >= 0) return string.Format("停转 · {0}%", f.DutyPct);
+            if (f.Rpm == 0 && f.DutyPct > 0) return f.DutyPct + "%";
             if (f.Rpm == 0) return "停转";
             if (f.DutyPct >= 0) return f.DutyPct + "%";
             return "--";
