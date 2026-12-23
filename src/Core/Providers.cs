@@ -547,10 +547,18 @@ namespace HwCharge
             }
             else if (!fp.HasBattery)
             {
-                ctx.NuvotonFans = NuvotonFanController.Probe(WinRing0Bus.Instance, profile, true);
-                if (ctx.NuvotonFans != null)
+                if (profile.Id == "morefine-m600-rembrandt")
                 {
-                    fanChildren.Add(ctx.NuvotonFans);
+                    // M600：ITE EC-V14.6，经 WinRing0Bus 访问 0x62/0x66；指纹不通过时 CanControl=false。
+                    fanChildren.Add(new MorefineEcFanController(WinRing0Bus.Instance));
+                }
+                else
+                {
+                    ctx.NuvotonFans = NuvotonFanController.Probe(WinRing0Bus.Instance, profile, true);
+                    if (ctx.NuvotonFans != null)
+                    {
+                        fanChildren.Add(ctx.NuvotonFans);
+                    }
                 }
                 if (ctx.NvidiaGpu != null && ctx.NvidiaGpu.IsAvailable)
                 {

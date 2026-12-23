@@ -27,6 +27,7 @@ $shared = @(
     (Join-Path $srcDir 'Core\FanCurveEngine.cs'),
     (Join-Path $srcDir 'Core\DdcDisplayController.cs'),
     (Join-Path $srcDir 'Core\Ring0Bus.cs'),
+    (Join-Path $srcDir 'Core\MorefineEcFanController.cs'),
     (Join-Path $srcDir 'Core\NuvotonFanController.cs'),
     (Join-Path $srcDir 'Core\IntelRaplPowerTuner.cs'),
     (Join-Path $srcDir 'Core\NvidiaGpuProvider.cs'),

@@ -359,6 +359,8 @@ namespace HwCharge
             if (HardwareFingerprinter.ContainsIgnoreCase(fp.SystemModel, "M600") ||
                 HardwareFingerprinter.ContainsIgnoreCase(fp.SystemVendor, "Morefine") ||
                 HardwareFingerprinter.ContainsIgnoreCase(fp.BoardVendor, "Morefine") ||
+                HardwareFingerprinter.ContainsIgnoreCase(fp.BiosVersion, "SR500P03") ||
+                HardwareFingerprinter.ContainsIgnoreCase(fp.BiosVersion, "RMB18HDF") ||
                 (!fp.HasBattery &&
                  (HardwareFingerprinter.ContainsIgnoreCase(fp.CpuName, "7735HS") ||
                   HardwareFingerprinter.ContainsIgnoreCase(fp.CpuName, "6900HX"))))
@@ -419,8 +421,8 @@ namespace HwCharge
             p.Quiet = new PowerPresetSpec(20, 25, 20, 75, 3600);
             p.Balanced = new PowerPresetSpec(35, 45, 38, 85, 0);
             p.Performance = new PowerPresetSpec(54, 65, 54, 95, 0);
-            p.FanChannels.Add(new FanChannelSpec("ec/0x4a-0x4b", "ITE EC-V14.6 风扇", "Cpu", "EC 0x62", 25, false));
-            p.Notes = "ITE EC-V14.6 RPM 0x76..0x77, CPU temp 0x62; Phase 1 read-only metadata until live 7735HS verified";
+            p.FanChannels.Add(new FanChannelSpec("ec/0x4a-0x4b", "ITE EC-V14.6 风扇", "Cpu", "EC 0x62", 25, true));
+            p.Notes = "ITE EC-V14.6: 0x4A manual switch, 0x4B duty, 0x62 APU temp, 0x72 secondary, 0x76/0x77 tach; control gated by read-only fingerprint";
             return p;
         }
 

@@ -266,6 +266,31 @@ namespace HwCharge
             {
                 sb.AppendLine("Skipped (laptop/HONOR platform)");
             }
+            sb.AppendLine();
+
+            // 10. Morefine M600 ITE EC-V14.6
+            sb.AppendLine("=== 10. Morefine M600 ITE EC-V14.6 ===");
+            if (profile.Id == "morefine-m600-rembrandt")
+            {
+                try
+                {
+                    MorefineEcProbe ecp = MorefineEcFanController.Probe(WinRing0Bus.Instance);
+                    sb.AppendLine(ecp.Describe());
+                    if (ecp.BusOk && ecp.ReadOk)
+                    {
+                        sb.AppendLine(string.Format("Check: switch={0} | tempClose={1} | rpmRange={2} | gate={3}",
+                            ecp.SwitchOk, ecp.TempClose, ecp.RpmOk, ecp.GateOk));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    sb.AppendLine("EC probe error: " + ex.Message);
+                }
+            }
+            else
+            {
+                sb.AppendLine("Skipped (non-M600 profile)");
+            }
 
             return sb.ToString();
         }
