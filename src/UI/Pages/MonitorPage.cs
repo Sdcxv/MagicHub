@@ -343,8 +343,8 @@ namespace HwCharge
                     _mCpuFreq.Text     = (t.CpuFreqGhz > 0.1) ? string.Format("{0:F2} GHz", t.CpuFreqGhz) : "--";
                     _mCpuPkg.Text      = (t.CpuPackageWatts > 0.05) ? string.Format("{0:F1} W", t.CpuPackageWatts) : "--";
                     int limW = 0;
-                    if (s.Smu != null && s.Smu.Ok && s.Smu.StapmLimit > 0.5)
-                        limW = (int)Math.Round(s.Smu.StapmLimit);
+                    if (s.Smu != null && s.Smu.Ok && s.Smu.EffectiveSustainedLimitW > 0.5)
+                        limW = (int)Math.Round(s.Smu.EffectiveSustainedLimitW);
                     else if (s.Capabilities.HasFlag(DeviceCapabilities.HasChargeLimit) && s.PerfTier != PerfTier.QuietMeeting)
                         limW = t.StapmLimitW;
                     _mCpuStapm.Text    = (limW > 0) ? (limW + " W") : "--";

@@ -1064,8 +1064,9 @@ namespace HwCharge
             int st, fa, sl, tc, fm;
             DeviceProfile p = (_host.Hw != null) ? _host.Hw.Profile : null;
             SmuTuner.GetPresetParams(preset, p, out st, out fa, out sl, out tc, out fm);
-            if (deskAbMode) return Math.Abs(s.Smu.StapmLimit - st) <= 1.5;
-            return Math.Abs(s.Smu.StapmLimit - st) <= 1.5 && Math.Abs(s.Smu.TctlTemp - tc) <= 1.5;
+            double effW = s.Smu.EffectiveSustainedLimitW;
+            if (deskAbMode) return Math.Abs(effW - st) <= 1.5;
+            return Math.Abs(effW - st) <= 1.5 && Math.Abs(s.Smu.TctlTemp - tc) <= 1.5;
         }
 
         private void RenderSystemTab(HubState s)

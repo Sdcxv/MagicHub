@@ -771,8 +771,8 @@ namespace HwCharge
             if (hasDgpu)
             {
                 List<string> parts = new List<string>(3);
-                if (s.Smu != null && s.Smu.Ok && s.Smu.StapmLimit > 0.5)
-                    parts.Add(string.Format("{0:F0} W", s.Smu.StapmLimit));
+                if (s.Smu != null && s.Smu.Ok && s.Smu.EffectiveSustainedLimitW > 0.5)
+                    parts.Add(string.Format("{0:F0} W", s.Smu.EffectiveSustainedLimitW));
                 if (hasFan)
                     parts.Add(FanCurveEngine.FormatFanPresetName(s.FanPreset));
                 if (s.AfterburnerAvailable && s.ActiveAfterburnerProfile >= 1 && s.ActiveAfterburnerProfile <= 5)
@@ -782,9 +782,10 @@ namespace HwCharge
 
             if (s.Smu != null && s.Smu.Ok)
             {
+                double effW = s.Smu.EffectiveSustainedLimitW;
                 return (s.TuningPreset == TuningPreset.Custom)
-                    ? string.Format("自定义 {0:F0} W", s.Smu.StapmLimit)
-                    : string.Format("{0:F0} W · {1:F0} °C", s.Smu.StapmLimit, s.Smu.TctlTemp);
+                    ? string.Format("自定义 {0:F0} W", effW)
+                    : string.Format("{0:F0} W · {1:F0} °C", effW, s.Smu.TctlTemp);
             }
 
             if (hasBat && s.MaxFreqMhz > 0)

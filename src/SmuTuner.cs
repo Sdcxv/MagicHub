@@ -20,6 +20,16 @@ namespace HwCharge
         public string Error;
         public double StapmLimit, FastLimit, SlowLimit, ApuSlowLimit, TctlTemp;
         public double StapmValue, FastValue, SlowValue, TctlValue;
+
+        public double EffectiveSustainedLimitW
+        {
+            get
+            {
+                if (StapmLimit > 0.5 && SlowLimit > 0.5)
+                    return Math.Min(StapmLimit, SlowLimit);
+                return (StapmLimit > 0.5) ? StapmLimit : SlowLimit;
+            }
+        }
     }
 
     public static class SmuTuner

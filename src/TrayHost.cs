@@ -928,7 +928,9 @@ namespace HwCharge
                 if (SmuTuner.IsInitialized && (now - _lastSmuRefreshUtc).TotalSeconds >= 4.0)
                 {
                     _lastSmuRefreshUtc = now;
-                    LastSmu = SmuTuner.Read();
+                    LastSmu = (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits)
+                        ? Hw.PowerTuner.ReadLimits()
+                        : SmuTuner.Read();
                     ReassertSmuIfDrifted();
                 }
                 UpdateTelemetryAndRing(LastTelemetry, false);
@@ -1008,11 +1010,13 @@ namespace HwCharge
             if (!smuOk) return;
             _smuLimitsManagedByApp = true;
 
-            // 部分机型 BIOS/EC 会在切换电源计划后 150ms~1.5s 异步回写 STAPM（如荣耀 5800H 回写 30W）
+            // 部分机型 BIOS/EC 会异步改写 STAPM（如荣耀 5800H 周期性回写 30W），按有效持续功耗 min(STAPM, Slow PPT) 与温度墙校验漂移
             Thread.Sleep(180);
             _lastSmuRefreshUtc = DateTime.UtcNow;
             LastSmu = useProvider ? Hw.PowerTuner.ReadLimits() : SmuTuner.Read();
-            if (LastSmu != null && LastSmu.Ok && st > 0 && Math.Abs(LastSmu.StapmLimit - st) > 1.5)
+            if (LastSmu != null && LastSmu.Ok
+                && ((st > 0 && Math.Abs(LastSmu.EffectiveSustainedLimitW - st) > 1.5)
+                    || (tc > 0 && LastSmu.TctlTemp > 1.0 && Math.Abs(LastSmu.TctlTemp - tc) > 1.5)))
             {
                 bool retryOk;
                 if (useProvider)
@@ -1040,7 +1044,9 @@ namespace HwCharge
                     SmuLimits check = useProvLater ? Hw.PowerTuner.ReadLimits() : SmuTuner.Read();
                     _lastSmuRefreshUtc = DateTime.UtcNow;
                     LastSmu = check;
-                    if (check != null && check.Ok && st > 0 && Math.Abs(check.StapmLimit - st) > 1.5)
+                    if (check != null && check.Ok
+                        && ((st > 0 && Math.Abs(check.EffectiveSustainedLimitW - st) > 1.5)
+                            || (tc > 0 && check.TctlTemp > 1.0 && Math.Abs(check.TctlTemp - tc) > 1.5)))
                     {
                         bool lateOk;
                         if (useProvLater)
@@ -1069,7 +1075,8 @@ namespace HwCharge
             {
                 int st, fa, sl, tc, fm;
                 SmuTuner.GetPresetParams(CurrentTuningPreset, Hw != null ? Hw.Profile : null, out st, out fa, out sl, out tc, out fm);
-                if (st > 0 && Math.Abs(LastSmu.StapmLimit - st) > 1.5)
+                if ((st > 0 && Math.Abs(LastSmu.EffectiveSustainedLimitW - st) > 1.5)
+                    || (tc > 0 && LastSmu.TctlTemp > 1.0 && Math.Abs(LastSmu.TctlTemp - tc) > 1.5))
                 {
                     _lastSmuDriftFixUtc = DateTime.UtcNow;
                     bool useProvider = (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits);
@@ -2055,7 +2062,9 @@ namespace HwCharge
             if (SmuTuner.IsInitialized)
             {
                 _lastSmuRefreshUtc = DateTime.UtcNow;
-                LastSmu = SmuTuner.Read();
+                LastSmu = (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits)
+                    ? Hw.PowerTuner.ReadLimits()
+                    : SmuTuner.Read();
                 ReassertSmuIfDrifted();
             }
             else if (EffectiveCapabilities.HasFlag(DeviceCapabilities.HasCpuPowerLimit)
