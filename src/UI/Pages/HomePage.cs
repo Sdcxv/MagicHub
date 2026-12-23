@@ -61,6 +61,7 @@ namespace HwCharge
         private readonly TranslateTransform _miniFanPillTx;
         private readonly Button _btnMiniFanSilent, _btnMiniFanNormal, _btnMiniFanPerf;
         private readonly TextBlock _lblMiniFanSilent, _lblMiniFanNormal, _lblMiniFanPerf;
+        private readonly Canvas _homeFanMiniCanvas;
 
         // Quick Tiles
         private readonly ColumnDefinition _colMicTile, _colMicSpacer, _colHzSpacer, _colHzTile;
@@ -238,6 +239,7 @@ namespace HwCharge
             _lblMiniFanSilent  = (TextBlock)Root.FindName("LblMiniFanSilent");
             _lblMiniFanNormal  = (TextBlock)Root.FindName("LblMiniFanNormal");
             _lblMiniFanPerf    = (TextBlock)Root.FindName("LblMiniFanPerf");
+            _homeFanMiniCanvas = (Canvas)Root.FindName("HomeFanMiniCanvas");
 
             _miniFanTrack.SizeChanged += delegate
             {
@@ -438,11 +440,11 @@ namespace HwCharge
                 _cardDdcBright.Visibility           = hasDdc ? Visibility.Visible : Visibility.Collapsed;
                 _cardMiniEcFan.Visibility           = Visibility.Visible;
                 bool soloAwakeRow = !s.MicAvailable && !hasHz;
-                double baseFanH = hasDdc ? 470.0 : 426.0;
+                double baseFanH = hasDdc ? 520.0 : 484.0;
                 _preferredHeight = soloAwakeRow ? (baseFanH - 14.0) : baseFanH;
 
                 if (hasDdc) RenderDesktopDdcSlider(s);
-                RenderMiniEcFan(s, pri, sec);
+                RenderMiniEcFan(s, t, pri, sec, tierColor);
             }
             else
             {
@@ -681,7 +683,7 @@ namespace HwCharge
             SetSegText(_lblAudPure,  audOk && audIdx == 3, pri, sec);
         }
 
-        private void RenderMiniEcFan(HubState s, Brush pri, Brush sec)
+        private void RenderMiniEcFan(HubState s, HardwareTelemetry t, Brush pri, Brush sec, Color strokeColor)
         {
             bool fanActive = s.FanControlActive;
             int fanIdx = (s.FanPreset == FanPreset.Silent) ? 0
@@ -697,6 +699,12 @@ namespace HwCharge
             SetSegText(_lblMiniFanSilent, fanActive && fanIdx == 0, pri, sec);
             SetSegText(_lblMiniFanNormal, fanActive && fanIdx == 1, pri, sec);
             SetSegText(_lblMiniFanPerf,   fanActive && fanIdx == 2, pri, sec);
+
+            if (_homeFanMiniCanvas != null)
+            {
+                _homeFanMiniCanvas.Opacity = fanActive ? 1.0 : 0.40;
+                DrawMiniFanCurve(s.FanPreset, t.CpuTempC, strokeColor);
+            }
         }
 
         private void RenderQuickTiles(HubState s, bool hasBat, bool hasHz, Brush pri, Brush sec)
@@ -904,6 +912,132 @@ namespace HwCharge
                 }
             }
             return dutyMax;
+        }
+
+        private void DrawMiniFanCurve(FanPreset preset, int liveTempC, Color strokeColor)
+        {
+            if (_homeFanMiniCanvas == null) return;
+            _homeFanMiniCanvas.Children.Clear();
+            double w = _homeFanMiniCanvas.ActualWidth > 20 ? _homeFanMiniCanvas.ActualWidth : 298.0;
+            double h = _homeFanMiniCanvas.ActualHeight > 10 ? _homeFanMiniCanvas.ActualHeight : 46.0;
+            List<FanCurvePoint> pts = FanCurveEngine.GetDefaultCurve(preset, "Cpu");
+            if (pts == null || pts.Count < 2) return;
+
+            const double minT = 30.0;
+            const double maxT = 90.0;
+            const double padX = 6.0;
+            const double padTop = 6.0;
+            const double padBot = 4.0;
+            double plotW = w - padX * 2.0;
+            double plotH = h - padTop - padBot;
+
+            // 50% 参考虚线，让三档曲线坡度高差一眼可辨
+            double midY = padTop + plotH * 0.5;
+            _homeFanMiniCanvas.Children.Add(new Line
+            {
+                X1 = padX, Y1 = midY, X2 = w - padX, Y2 = midY,
+                Stroke = (Brush)_win.Resources["DividerBrush"],
+                StrokeThickness = 1,
+                StrokeDashArray = new DoubleCollection { 3, 3 }
+            });
+
+            PointCollection linePts = new PointCollection();
+            PointCollection areaPts = new PointCollection();
+            double firstX = padX;
+            double lastX = w - padX;
+            for (int i = 0; i < pts.Count; i++)
+            {
+                FanCurvePoint pt = pts[i];
+                double x = padX + Math.Max(0.0, Math.Min(1.0, (pt.TempC - minT) / (maxT - minT))) * plotW;
+                double y = (h - padBot) - Math.Max(0.0, Math.Min(1.0, pt.DutyPct / 100.0)) * plotH;
+                if (i == 0)
+                {
+                    firstX = x;
+                    areaPts.Add(new Point(firstX, h - padBot));
+                }
+                Point p = new Point(x, y);
+                linePts.Add(p);
+                areaPts.Add(p);
+                lastX = x;
+            }
+            areaPts.Add(new Point(lastX, h - padBot));
+
+            LinearGradientBrush fill = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+            fill.GradientStops.Add(new GradientStop(Color.FromArgb(52, strokeColor.R, strokeColor.G, strokeColor.B), 0.0));
+            fill.GradientStops.Add(new GradientStop(Color.FromArgb(0, strokeColor.R, strokeColor.G, strokeColor.B), 1.0));
+            _homeFanMiniCanvas.Children.Add(new Polygon { Points = areaPts, Fill = fill });
+            _homeFanMiniCanvas.Children.Add(new Polyline
+            {
+                Points = linePts,
+                Stroke = new SolidColorBrush(strokeColor),
+                StrokeThickness = 1.8,
+                StrokeLineJoin = PenLineJoin.Round,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round
+            });
+
+            // 曲线关键节点小圆点
+            for (int i = 0; i < linePts.Count; i++)
+            {
+                Ellipse node = new Ellipse
+                {
+                    Width = 4.2, Height = 4.2,
+                    Fill = (Brush)_win.Resources["TrackBg"],
+                    Stroke = new SolidColorBrush(Color.FromArgb(190, strokeColor.R, strokeColor.G, strokeColor.B)),
+                    StrokeThickness = 1.3
+                };
+                Canvas.SetLeft(node, linePts[i].X - 2.1);
+                Canvas.SetTop(node, linePts[i].Y - 2.1);
+                _homeFanMiniCanvas.Children.Add(node);
+            }
+
+            // 当前温度工作点（跟随主色，零杂色）
+            if (liveTempC > 0)
+            {
+                double ct = Math.Max(minT, Math.Min(maxT, (double)liveTempC));
+                double duty = pts[pts.Count - 1].DutyPct;
+                if (ct <= pts[0].TempC) duty = pts[0].DutyPct;
+                else
+                {
+                    for (int i = 0; i < pts.Count - 1; i++)
+                    {
+                        if (ct >= pts[i].TempC && ct <= pts[i + 1].TempC)
+                        {
+                            double span = Math.Max(1.0, pts[i + 1].TempC - pts[i].TempC);
+                            duty = pts[i].DutyPct + (pts[i + 1].DutyPct - pts[i].DutyPct) * ((ct - pts[i].TempC) / span);
+                            break;
+                        }
+                    }
+                }
+                double lx = padX + ((ct - minT) / (maxT - minT)) * plotW;
+                double ly = (h - padBot) - Math.Max(0.0, Math.Min(1.0, duty / 100.0)) * plotH;
+                _homeFanMiniCanvas.Children.Add(new Line
+                {
+                    X1 = lx, Y1 = ly, X2 = lx, Y2 = h - padBot,
+                    Stroke = new SolidColorBrush(Color.FromArgb(120, strokeColor.R, strokeColor.G, strokeColor.B)),
+                    StrokeThickness = 1,
+                    StrokeDashArray = new DoubleCollection { 2, 2 }
+                });
+                Ellipse halo = new Ellipse
+                {
+                    Width = 11.0, Height = 11.0,
+                    Fill = new SolidColorBrush(Color.FromArgb(56, strokeColor.R, strokeColor.G, strokeColor.B))
+                };
+                Canvas.SetLeft(halo, lx - 5.5);
+                Canvas.SetTop(halo, ly - 5.5);
+                _homeFanMiniCanvas.Children.Add(halo);
+
+                Ellipse live = new Ellipse
+                {
+                    Width = 6.5, Height = 6.5,
+                    Fill = new SolidColorBrush(strokeColor),
+                    Stroke = (Brush)_win.Resources["TrackBg"],
+                    StrokeThickness = 1.4
+                };
+                Canvas.SetLeft(live, lx - 3.25);
+                Canvas.SetTop(live, ly - 3.25);
+                _homeFanMiniCanvas.Children.Add(live);
+            }
         }
 
         private void UpdateModeAtmosphere(int pIdx)
