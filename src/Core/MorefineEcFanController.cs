@@ -70,6 +70,7 @@ namespace HwCharge
         private bool _wasActiveBeforeSuspend;
         private string _gateReason = "";
         private Timer _resumeTimer;
+        private int _lastTempC = -1;
 
         public MorefineEcFanController(IRing0Bus bus)
         {
@@ -92,6 +93,7 @@ namespace HwCharge
         public bool CanRead { get { lock (_lock) { return _canRead; } } }
         public bool CanControl { get { lock (_lock) { return _canControl; } } }
         public string GateReason { get { lock (_lock) { return _gateReason; } } }
+        public int LastTempC { get { lock (_lock) { return _lastTempC; } } }
 
         public static MorefineEcProbe Probe(IRing0Bus bus)
         {
@@ -151,6 +153,7 @@ namespace HwCharge
                 _canRead = p.BusOk && p.ReadOk;
                 _canControl = p.GateOk;
                 _gateReason = p.GateReason ?? "";
+                if (p.BusOk && p.ReadOk && p.TempC > 0 && p.TempC < 130) _lastTempC = p.TempC;
             }
         }
 
@@ -185,7 +188,7 @@ namespace HwCharge
                 byte mode, duty, tempC;
                 int rpm;
                 bool ok = ReadRaw(out mode, out duty, out tempC, out rpm);
-                if (ok) _canRead = true;
+                if (ok) { _canRead = true; if (tempC > 0 && tempC < 130) _lastTempC = tempC; }
                 else if (_bus == null || !_bus.IsAvailable) _canRead = false;
 
                 list.Add(new FanChannelSample(
@@ -219,6 +222,7 @@ namespace HwCharge
                 _canRead = true;
                 _canControl = p.GateOk;
                 _gateReason = p.GateReason ?? "";
+                if (p.TempC > 0 && p.TempC < 130) _lastTempC = p.TempC;
 
                 if (!p.GateOk)
                 {

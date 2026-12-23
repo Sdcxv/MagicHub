@@ -52,10 +52,16 @@ namespace HwCharge
         public string Name { get { return "AmdSmuPowerTuner"; } }
         public int Priority { get { return 80; } }
         public bool SupportsHardwareLimits { get { return true; } }
+        // M600 的 BIOS 会把 STAPM 回读钳在 35 W，界面按本次请求值显示持续功率
+        public bool PreferRequestedStapm { get; set; }
+        private int _requestedStapmW;
 
         public SmuLimits ReadLimits()
         {
-            return SmuTuner.Read();
+            SmuLimits r = SmuTuner.Read();
+            if (PreferRequestedStapm && r != null && r.Ok && _requestedStapmW > 0 && r.StapmLimit < _requestedStapmW)
+                r.StapmLimit = _requestedStapmW;
+            return r;
         }
 
         public string ApplyPreset(TuningPreset preset, DeviceProfile profile, out bool ok)
@@ -66,11 +72,13 @@ namespace HwCharge
             }
             int stapmW, fastW, slowW, tctlC, maxFreqMhz;
             SmuTuner.GetPresetParams(preset, profile, out stapmW, out fastW, out slowW, out tctlC, out maxFreqMhz);
+            if (PreferRequestedStapm) _requestedStapmW = stapmW;
             return SmuTuner.ApplyWithStatus(stapmW, fastW, slowW, tctlC, out ok);
         }
 
         public string ApplyCustom(int stapmW, int fastW, int slowW, int tctlC, out bool ok)
         {
+            if (PreferRequestedStapm) _requestedStapmW = stapmW;
             return SmuTuner.ApplyWithStatus(stapmW, fastW, slowW, tctlC, out ok);
         }
 
@@ -492,6 +500,7 @@ namespace HwCharge
         public MsiAfterburnerClient Afterburner { get; private set; }
         public IntelRaplReader IntelRapl { get; private set; }
         public NuvotonFanController NuvotonFans { get; private set; }
+        public MorefineEcFanController MorefineFan { get; private set; }
         public FanCurveService FanService { get; private set; }
 
         public static HardwareContext Create(HardwareFingerprint overrideFp = null, bool probeDdc = true)
@@ -529,6 +538,8 @@ namespace HwCharge
                 }
             }
             ctx.PowerTuner = PickBestPower(powerCandidates);
+            if (ctx.PowerTuner is AmdSmuPowerTuner && profile.Id == "morefine-m600-rembrandt")
+                ((AmdSmuPowerTuner)ctx.PowerTuner).PreferRequestedStapm = true;
 
             // BatteryCharge selection
             List<IBatteryChargeController> batCandidates = new List<IBatteryChargeController>();
@@ -550,7 +561,8 @@ namespace HwCharge
                 if (profile.Id == "morefine-m600-rembrandt")
                 {
                     // M600：ITE EC-V14.6，经 WinRing0Bus 访问 0x62/0x66；指纹不通过时 CanControl=false。
-                    fanChildren.Add(new MorefineEcFanController(WinRing0Bus.Instance));
+                    ctx.MorefineFan = new MorefineEcFanController(WinRing0Bus.Instance);
+                    fanChildren.Add(ctx.MorefineFan);
                 }
                 else
                 {

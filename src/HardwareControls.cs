@@ -236,11 +236,17 @@ namespace HwCharge
         public static bool ApplyPowerPolicyRaw(bool onAc, uint boost, uint fmaxMhz, uint cool, bool? biosTurbo)
         {
             bool biosOk = true;
+            bool biosSupported = false;
             if (onAc && biosTurbo.HasValue)
             {
+                // 仅 HONOR 平台存在 BIOS 睿频开关；M600 等非 HONOR 设备跳过该写入且不视为失败
                 bool? curTurbo = GetBiosTurboMode();
-                if (!curTurbo.HasValue || curTurbo.Value != biosTurbo.Value)
-                    biosOk = SetBiosTurboMode(biosTurbo.Value);
+                if (curTurbo.HasValue)
+                {
+                    biosSupported = true;
+                    if (curTurbo.Value != biosTurbo.Value)
+                        biosOk = SetBiosTurboMode(biosTurbo.Value);
+                }
             }
 
             Guid scheme;
@@ -261,7 +267,7 @@ namespace HwCharge
                 r3 = PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidSysCoolPol, cool);
             }
             r4 = PowerSetActiveScheme(IntPtr.Zero, ref scheme);
-            bool needBiosOk = onAc && biosTurbo.HasValue && biosTurbo.Value;
+            bool needBiosOk = biosSupported && biosTurbo.HasValue && biosTurbo.Value;
             return (r1 == 0 && r2 == 0 && r3 == 0 && r4 == 0) && (!needBiosOk || biosOk);
         }
 

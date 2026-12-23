@@ -320,6 +320,12 @@ namespace HwCharge
                     _groups.TryGetValue(kv.Key, out group);
                     kv.Value.Points = FanCurveEngine.GetDefaultCurve(preset, group);
                 }
+                // 切换预设时重置通道状态，避免恒温下滞回阻止降占空比
+                List<string> stateKeys = new List<string>(_states.Keys);
+                for (int i = 0; i < stateKeys.Count; i++)
+                {
+                    _states[stateKeys[i]] = new FanCurveChannelState();
+                }
                 _lastAppliedDuty.Clear();
             }
         }

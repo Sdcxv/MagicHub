@@ -1299,6 +1299,17 @@ namespace HwCharge
             }
             catch { }
 
+            // M600：ACPI 温区读数无效时，用 EC 0x62 温度驱动风扇曲线与界面温度。
+            try
+            {
+                if (Hw.MorefineFan != null)
+                {
+                    int m600T = Hw.MorefineFan.LastTempC;
+                    if (m600T > 0 && m600T < 130) cpuTempC = m600T;
+                }
+            }
+            catch { }
+
             try
             {
                 if (Hw.FanService != null && EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl))
