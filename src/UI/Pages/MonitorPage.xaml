@@ -124,7 +124,11 @@
                 <Border Grid.Row="1" Height="1" Background="{DynamicResource DividerBrush}"/>
 
                 <StackPanel Grid.Row="2" VerticalAlignment="Center">
-                    <TextBlock Text="核显" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,6"/>
+                    <Grid Margin="0,0,0,6">
+                        <TextBlock x:Name="LblMonGpuTitle" Text="核显" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                        <TextBlock x:Name="TxtMonGpuMeta" Text="" FontSize="11" Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed"/>
+                    </Grid>
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -137,12 +141,12 @@
                                        Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
                         </StackPanel>
                         <StackPanel Grid.Column="1">
-                            <TextBlock Text="专用显存" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                            <TextBlock x:Name="LblMonGpuDed" Text="专用显存" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
                             <TextBlock x:Name="MGpuDed" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                                        Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
                         </StackPanel>
                         <StackPanel Grid.Column="2">
-                            <TextBlock Text="共享内存" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                            <TextBlock x:Name="LblMonGpuShr" Text="共享内存" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
                             <TextBlock x:Name="MGpuShr" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                                        Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
                         </StackPanel>
@@ -192,12 +196,12 @@
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="左风扇" FontSize="11" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="LblFanL" Text="左风扇" FontSize="11" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <TextBlock x:Name="MFanL" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                                    Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
-                        <TextBlock Text="右风扇" FontSize="11" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="LblFanR" Text="右风扇" FontSize="11" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <TextBlock x:Name="MFanR" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                                    Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
                     </StackPanel>
@@ -219,80 +223,132 @@
 
             <!-- Tab 2: 供电 -->
             <Grid x:Name="PanelPwr" Visibility="Collapsed">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="1.35*"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
+                <Grid x:Name="PanelLaptopPowerDetail">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="1.35*"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
 
-                <StackPanel Grid.Row="0" VerticalAlignment="Center">
-                    <TextBlock Text="USB-C 供电" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8"/>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="10"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-                        <StackPanel Grid.Row="0" Grid.Column="0">
-                            <TextBlock Text="供电接口" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                            <TextBlock x:Name="MPdPort" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                                       Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
-                        </StackPanel>
-                        <StackPanel Grid.Row="0" Grid.Column="1">
-                            <TextBlock Text="供电规格" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                            <TextBlock x:Name="MPdSpec" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                                       Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
-                        </StackPanel>
-                        <StackPanel Grid.Row="2" Grid.Column="0">
-                            <TextBlock Text="协议上限" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                            <TextBlock x:Name="MPdCap" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                                       Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
-                        </StackPanel>
-                        <StackPanel Grid.Row="2" Grid.Column="1">
-                            <TextBlock Text="电池电压 / 电流" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                            <TextBlock x:Name="MBatElec" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                                       Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
-                        </StackPanel>
-                    </Grid>
-                </StackPanel>
+                    <StackPanel Grid.Row="0" VerticalAlignment="Center">
+                        <TextBlock Text="USB-C 供电" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="10"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <StackPanel Grid.Row="0" Grid.Column="0">
+                                <TextBlock Text="供电接口" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="MPdPort" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                           Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <StackPanel Grid.Row="0" Grid.Column="1">
+                                <TextBlock Text="供电规格" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="MPdSpec" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                           Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <StackPanel Grid.Row="2" Grid.Column="0">
+                                <TextBlock Text="协议上限" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="MPdCap" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                           Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <StackPanel Grid.Row="2" Grid.Column="1">
+                                <TextBlock Text="电池电压 / 电流" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="MBatElec" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                           Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
 
-                <Border Grid.Row="1" Height="1" Background="{DynamicResource DividerBrush}"/>
+                    <Border Grid.Row="1" Height="1" Background="{DynamicResource DividerBrush}"/>
 
-                <StackPanel Grid.Row="2" VerticalAlignment="Center">
-                    <TextBlock Text="电池信息" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8"/>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="0.85*"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="1.1*"/>
-                            <ColumnDefinition Width="0.95*"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0">
-                            <TextBlock Text="电量" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                            <TextBlock x:Name="TxtBatPctInfo" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                                       Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
-                        </StackPanel>
-                        <StackPanel Grid.Column="1">
-                            <TextBlock Text="健康度" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                            <TextBlock x:Name="TxtBatHealth" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                                       Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
-                        </StackPanel>
-                        <StackPanel Grid.Column="2">
-                            <TextBlock Text="满充容量" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                            <TextBlock x:Name="TxtBatCap" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                                       Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
-                        </StackPanel>
-                        <StackPanel Grid.Column="3">
-                            <TextBlock Text="循环次数" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                            <TextBlock x:Name="TxtBatCycles" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                                       Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
-                        </StackPanel>
-                    </Grid>
-                </StackPanel>
+                    <StackPanel Grid.Row="2" VerticalAlignment="Center">
+                        <TextBlock Text="电池信息" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="0.85*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="1.1*"/>
+                                <ColumnDefinition Width="0.95*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="电量" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="TxtBatPctInfo" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                           Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="健康度" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="TxtBatHealth" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                           Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="满充容量" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="TxtBatCap" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                           Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="3">
+                                <TextBlock Text="循环次数" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="TxtBatCycles" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                           Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+
+                <Grid x:Name="PanelDesktopPowerDetail" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" VerticalAlignment="Center">
+                        <TextBlock Text="处理器功耗" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="CPU 封装功耗" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="MDeskCpuPkg" Text="--" FontSize="13" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                           Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="功耗上限" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="MDeskCpuLimit" Text="--" FontSize="13" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                           Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+
+                    <Border Grid.Row="1" Height="1" Background="{DynamicResource DividerBrush}"/>
+
+                    <StackPanel Grid.Row="2" VerticalAlignment="Center">
+                        <TextBlock Text="整机功耗参考" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel x:Name="ColDeskGpuPwr" Grid.Column="0">
+                                <TextBlock Text="独立显卡功耗" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="MDeskGpuPwr" Text="--" FontSize="13" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                           Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="CPU 显卡合计" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="MDeskTotalPwr" Text="--" FontSize="13" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                           Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
             </Grid>
 
             <!-- Tab 3: 磁盘 -->

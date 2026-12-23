@@ -20,10 +20,18 @@ namespace HwCharge
         private readonly StackPanel _batMetricCol;
         private readonly Canvas _powerSparkCanvas;
 
-        private readonly Border _cardScreenAudio, _divBrightAudio;
-        private readonly Grid _rowHomeBright;
-        private readonly StackPanel _blockHomeAudio;
+        private readonly Border _cardScreenAudio, _divBrightAudio, _divMiddleSlot2, _rowHomeFanMini;
+        private readonly Grid _rowHomeBright, _blockHomeGpu, _homeFanTrack;
+        private readonly StackPanel _blockHomeAudio, _blockHomeFan;
         private readonly ColumnDefinition _colHzSpacer, _colHzTile;
+
+        private readonly TextBlock _txtHomeGpuName, _txtHomeGpuTemp, _txtHomeGpuPower, _txtHomeGpuLoad, _txtHomeGpuVram;
+        private readonly TextBlock _txtHomeFanMeta;
+        private readonly Canvas _homeFanMiniCanvas;
+        private readonly Border _homeFanPill;
+        private readonly TranslateTransform _homeFanPillTx;
+        private readonly Button _btnFanSilent, _btnFanNormal, _btnFanPerf;
+        private readonly TextBlock _lblFanSilent, _lblFanNormal, _lblFanPerf;
 
         private readonly TextBlock _icoHomeBright, _txtHomeBright;
         private readonly Slider _sldHomeBright;
@@ -58,8 +66,30 @@ namespace HwCharge
 
         private int _lastPerfIdx = -1;
         private int _lastAudIdx = -1;
+        private int _lastFanIdx = -1;
         private int _activeAnimMode = -1;
         private bool _turboAnimRunning;
+
+        public bool HasMiddleCard
+        {
+            get { return _cardScreenAudio != null && _cardScreenAudio.Visibility == Visibility.Visible; }
+        }
+
+        internal static string FormatShortGpuName(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return "GPU";
+            string s = raw.Trim();
+            string[] prefixes = new string[] { "NVIDIA GeForce ", "AMD Radeon ", "GeForce ", "NVIDIA " };
+            for (int i = 0; i < prefixes.Length; i++)
+            {
+                if (s.StartsWith(prefixes[i], StringComparison.OrdinalIgnoreCase))
+                {
+                    s = s.Substring(prefixes[i].Length).Trim();
+                    break;
+                }
+            }
+            return string.IsNullOrEmpty(s) ? "GPU" : s;
+        }
 
         public bool IsBrightnessBusy
         {
@@ -92,9 +122,44 @@ namespace HwCharge
             _cardScreenAudio = (Border)Root.FindName("CardScreenAudio");
             _rowHomeBright   = (Grid)Root.FindName("RowHomeBright");
             _divBrightAudio  = (Border)Root.FindName("DivBrightAudio");
+            _divMiddleSlot2  = (Border)Root.FindName("DivMiddleSlot2");
+            _blockHomeGpu    = (Grid)Root.FindName("BlockHomeGpu");
+            _blockHomeFan    = (StackPanel)Root.FindName("BlockHomeFan");
             _blockHomeAudio  = (StackPanel)Root.FindName("BlockHomeAudio");
             _colHzSpacer     = (ColumnDefinition)Root.FindName("ColHzSpacer");
             _colHzTile       = (ColumnDefinition)Root.FindName("ColHzTile");
+
+            _txtHomeGpuName  = (TextBlock)Root.FindName("TxtHomeGpuName");
+            _txtHomeGpuTemp  = (TextBlock)Root.FindName("TxtHomeGpuTemp");
+            _txtHomeGpuPower = (TextBlock)Root.FindName("TxtHomeGpuPower");
+            _txtHomeGpuLoad  = (TextBlock)Root.FindName("TxtHomeGpuLoad");
+            _txtHomeGpuVram  = (TextBlock)Root.FindName("TxtHomeGpuVram");
+            _blockHomeGpu.MouseLeftButtonUp += delegate
+            {
+                _win.NavigateTo(PanelPage.Monitor);
+                _win.SelectMonitorTab(0);
+            };
+
+            _txtHomeFanMeta    = (TextBlock)Root.FindName("TxtHomeFanMeta");
+            _rowHomeFanMini    = (Border)Root.FindName("RowHomeFanMini");
+            _homeFanMiniCanvas = (Canvas)Root.FindName("HomeFanMiniCanvas");
+            _homeFanTrack      = (Grid)Root.FindName("HomeFanTrack");
+            _homeFanPill       = (Border)Root.FindName("HomeFanPill");
+            _homeFanPillTx     = (TranslateTransform)Root.FindName("HomeFanPillTx");
+            _btnFanSilent      = (Button)Root.FindName("BtnHomeFanSilent");
+            _btnFanNormal      = (Button)Root.FindName("BtnHomeFanNormal");
+            _btnFanPerf        = (Button)Root.FindName("BtnHomeFanPerf");
+            _lblFanSilent      = (TextBlock)Root.FindName("LblHomeFanSilent");
+            _lblFanNormal      = (TextBlock)Root.FindName("LblHomeFanNormal");
+            _lblFanPerf        = (TextBlock)Root.FindName("LblHomeFanPerf");
+
+            _homeFanTrack.SizeChanged += delegate
+            {
+                if (_lastFanIdx >= 0) PanelWindow.MoveSegmentedPill(_homeFanTrack, _homeFanPillTx, 3, _lastFanIdx, false, 300.0);
+            };
+            _btnFanSilent.Click += delegate { _host.SetFanPresetAsync(FanPreset.Silent); };
+            _btnFanNormal.Click += delegate { _host.SetFanPresetAsync(FanPreset.Normal); };
+            _btnFanPerf.Click   += delegate { _host.SetFanPresetAsync(FanPreset.Performance); };
 
             _icoHomeBright = (TextBlock)Root.FindName("IcoHomeBright");
             _sldHomeBright = (Slider)Root.FindName("SldHomeBright");
@@ -236,10 +301,12 @@ namespace HwCharge
             Brush sec = (Brush)_win.Resources["TextSecondary"];
             Brush muted = (Brush)_win.Resources["TextMuted"];
 
-            bool hasBat = s.Capabilities.HasFlag(DeviceCapabilities.HasBattery);
-            bool hasAud = s.Capabilities.HasFlag(DeviceCapabilities.HasAudioProfiles);
-            bool hasDdc = s.Capabilities.HasFlag(DeviceCapabilities.HasDdcBrightness);
-            bool hasHz  = s.Capabilities.HasFlag(DeviceCapabilities.HasSwitchableRefreshRate);
+            bool hasBat  = s.Capabilities.HasFlag(DeviceCapabilities.HasBattery);
+            bool hasAud  = s.Capabilities.HasFlag(DeviceCapabilities.HasAudioProfiles);
+            bool hasDdc  = s.Capabilities.HasFlag(DeviceCapabilities.HasDdcBrightness);
+            bool hasHz   = s.Capabilities.HasFlag(DeviceCapabilities.HasSwitchableRefreshRate);
+            bool hasDgpu = s.Capabilities.HasFlag(DeviceCapabilities.HasDiscreteGpu) && s.PrimaryGpu != null && s.PrimaryGpu.IsDiscrete;
+            bool hasFan  = s.Capabilities.HasFlag(DeviceCapabilities.HasFanControl);
 
             // 1. 顶部紧凑实时状态卡
             bool showSys = hasBat && !t.OnAc && t.SystemWatts > 0.2;
@@ -260,6 +327,15 @@ namespace HwCharge
             _txtLiveFreq.Text = (t.CpuFreqGhz > 0.1) ? string.Format("{0:F2} GHz", t.CpuFreqGhz) : "--";
 
             int fanMax = Math.Max(t.Fan0Rpm, t.Fan1Rpm);
+            if (s.Fans != null && s.Fans.Count > 0)
+            {
+                int listMax = -1;
+                for (int i = 0; i < s.Fans.Count; i++)
+                {
+                    if (s.Fans[i] != null && s.Fans[i].Rpm > listMax) listMax = s.Fans[i].Rpm;
+                }
+                if (listMax >= 0) fanMax = listMax;
+            }
             _txtLiveFan.Text = (fanMax < 0) ? "--" : (fanMax == 0 ? "停转" : fanMax.ToString());
 
             // 电量列（无电池设备动态切换为内存占比）
@@ -303,12 +379,85 @@ namespace HwCharge
                     : "内存信息不可用";
             }
 
-            // 2. 屏幕音效卡 — 亮度滑块 + 音效按设备能力裁剪
-            bool showBright = hasBat ? true : hasDdc;
+            // 2. 中间自适应卡片：按设备能力互斥选择
+            bool showBright = false;
+            bool showAudio  = false;
+            bool showGpu    = false;
+            bool showFan    = false;
+            bool showFanMini = false;
+
+            if (hasBat)
+            {
+                showBright = true;
+                showAudio  = hasAud;
+            }
+            else if (hasDgpu && hasFan)
+            {
+                showGpu = true;
+                showFan = true;
+            }
+            else if (hasDdc && hasFan)
+            {
+                showBright = true;
+                showFan    = true;
+            }
+            else if (hasFan)
+            {
+                showFan     = true;
+                showFanMini = true;
+            }
+            else if (hasDdc)
+            {
+                showBright = true;
+            }
+            else if (hasDgpu)
+            {
+                showGpu = true;
+            }
+
             _rowHomeBright.Visibility   = showBright ? Visibility.Visible : Visibility.Collapsed;
-            _blockHomeAudio.Visibility  = hasAud ? Visibility.Visible : Visibility.Collapsed;
-            _divBrightAudio.Visibility  = (showBright && hasAud) ? Visibility.Visible : Visibility.Collapsed;
-            _cardScreenAudio.Visibility = (showBright || hasAud) ? Visibility.Visible : Visibility.Collapsed;
+            _blockHomeGpu.Visibility    = showGpu ? Visibility.Visible : Visibility.Collapsed;
+            _blockHomeAudio.Visibility  = showAudio ? Visibility.Visible : Visibility.Collapsed;
+            _blockHomeFan.Visibility    = showFan ? Visibility.Visible : Visibility.Collapsed;
+            _rowHomeFanMini.Visibility  = showFanMini ? Visibility.Visible : Visibility.Collapsed;
+            _divBrightAudio.Visibility  = (showBright && showAudio) ? Visibility.Visible : Visibility.Collapsed;
+            _divMiddleSlot2.Visibility  = ((showGpu || showBright) && showFan) ? Visibility.Visible : Visibility.Collapsed;
+            _cardScreenAudio.Visibility = (showBright || showAudio || showGpu || showFan) ? Visibility.Visible : Visibility.Collapsed;
+
+            if (showGpu && s.PrimaryGpu != null)
+            {
+                GpuSample g = s.PrimaryGpu;
+                _txtHomeGpuName.Text = FormatShortGpuName(g.Name);
+                _txtHomeGpuTemp.Text = (g.TempC > 0) ? (g.TempC + " ℃") : "--";
+                _txtHomeGpuTemp.Foreground = (g.TempC >= 82) ? (Brush)_win.Resources["TurboBrush"]
+                                           : (g.TempC >= 72) ? (Brush)_win.Resources["WarnBrush"] : pri;
+                _txtHomeGpuPower.Text = (g.PowerWatts >= 0.5) ? string.Format("{0:F0} W", g.PowerWatts) : "--";
+                _txtHomeGpuLoad.Text = g.Load3dPct + "%";
+                if (g.VramTotalMb > 0)
+                    _txtHomeGpuVram.Text = string.Format("{0:F1}/{1:F0} GB", g.VramUsedMb / 1024.0, g.VramTotalMb / 1024.0);
+                else if (g.VramUsedMb > 0)
+                    _txtHomeGpuVram.Text = string.Format("{0:F1} GB", g.VramUsedMb / 1024.0);
+                else
+                    _txtHomeGpuVram.Text = "--";
+            }
+
+            if (showFan)
+            {
+                int fanIdx = (s.FanPreset == FanPreset.Silent) ? 0
+                           : (s.FanPreset == FanPreset.Performance) ? 2 : 1;
+                bool animFan = (_lastFanIdx >= 0 && _lastFanIdx != fanIdx && _win.IsVisible && PanelWindow.AnimationsAllowed);
+                PanelWindow.MoveSegmentedPill(_homeFanTrack, _homeFanPillTx, 3, fanIdx, animFan, 300.0);
+                _lastFanIdx = fanIdx;
+                SetSegText(_lblFanSilent, fanIdx == 0, pri, sec);
+                SetSegText(_lblFanNormal, fanIdx == 1, pri, sec);
+                SetSegText(_lblFanPerf,   fanIdx == 2, pri, sec);
+
+                _txtHomeFanMeta.Text = FormatFanSummaryText(s);
+                if (showFanMini)
+                {
+                    DrawMiniFanCurve(s.FanPreset, (Color)_win.Resources["AccentColor"]);
+                }
+            }
 
             if (showBright)
             {
@@ -375,7 +524,7 @@ namespace HwCharge
             }
 
             // 屏幕音效卡 — 音效 4 段直选
-            if (hasAud)
+            if (showAudio)
             {
                 bool audOk = s.AudioMode != NahimicAudioMode.Unavailable;
                 _lblHomeAudTitle.Foreground = audOk ? sec : muted;
@@ -618,6 +767,82 @@ namespace HwCharge
                 _modePulseRing.Opacity = 0.25;
             }
             _turboSweepCanvas.Visibility = Visibility.Collapsed;
+        }
+
+        private static string FormatFanSummaryText(HubState s)
+        {
+            if (s.Fans != null && s.Fans.Count > 0)
+            {
+                string first = "";
+                string second = "";
+                int count = 0;
+                for (int i = 0; i < s.Fans.Count; i++)
+                {
+                    FanChannelSample f = s.Fans[i];
+                    if (f == null || f.Rpm < 0) continue;
+                    if (count == 0) first = f.Rpm.ToString();
+                    else if (count == 1) second = f.Rpm.ToString();
+                    count++;
+                    if (count >= 2) break;
+                }
+                if (count >= 2) return first + " · " + second + " RPM";
+                if (count == 1) return first + " RPM";
+            }
+            return FanCurveEngine.FormatFanPresetName(s.FanPreset);
+        }
+
+        private void DrawMiniFanCurve(FanPreset preset, Color strokeColor)
+        {
+            if (_homeFanMiniCanvas == null) return;
+            _homeFanMiniCanvas.Children.Clear();
+            double w = _homeFanMiniCanvas.ActualWidth > 20 ? _homeFanMiniCanvas.ActualWidth : 300.0;
+            double h = _homeFanMiniCanvas.ActualHeight > 10 ? _homeFanMiniCanvas.ActualHeight : 28.0;
+            System.Collections.Generic.List<FanCurvePoint> pts = FanCurveEngine.GetDefaultCurve(preset, "Cpu");
+            if (pts == null || pts.Count < 2) return;
+
+            double minT = 30.0;
+            double maxT = 100.0;
+            PointCollection linePts = new PointCollection();
+            PointCollection areaPts = new PointCollection();
+            double firstX = 0;
+            double lastX = 0;
+            for (int i = 0; i < pts.Count; i++)
+            {
+                FanCurvePoint pt = pts[i];
+                double x = 6.0 + Math.Max(0.0, Math.Min(1.0, (pt.TempC - minT) / (maxT - minT))) * (w - 12.0);
+                double y = (h - 4.0) - Math.Max(0.0, Math.Min(1.0, pt.DutyPct / 100.0)) * (h - 8.0);
+                if (i == 0)
+                {
+                    firstX = x;
+                    areaPts.Add(new Point(firstX, h));
+                }
+                Point p = new Point(x, y);
+                linePts.Add(p);
+                areaPts.Add(p);
+                lastX = x;
+            }
+            areaPts.Add(new Point(lastX, h));
+
+            LinearGradientBrush fill = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+            fill.GradientStops.Add(new GradientStop(Color.FromArgb(44, strokeColor.R, strokeColor.G, strokeColor.B), 0.0));
+            fill.GradientStops.Add(new GradientStop(Color.FromArgb(0, strokeColor.R, strokeColor.G, strokeColor.B), 1.0));
+            _homeFanMiniCanvas.Children.Add(new Polygon { Points = areaPts, Fill = fill });
+            _homeFanMiniCanvas.Children.Add(new Polyline
+            {
+                Points = linePts,
+                Stroke = new SolidColorBrush(strokeColor),
+                StrokeThickness = 1.5,
+                StrokeLineJoin = PenLineJoin.Round,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round
+            });
+            for (int i = 0; i < linePts.Count; i++)
+            {
+                Ellipse dot = new Ellipse { Width = 3.5, Height = 3.5, Fill = new SolidColorBrush(strokeColor) };
+                Canvas.SetLeft(dot, linePts[i].X - 1.75);
+                Canvas.SetTop(dot, linePts[i].Y - 1.75);
+                _homeFanMiniCanvas.Children.Add(dot);
+            }
         }
 
         private static void SetSegText(TextBlock tb, bool active, Brush activeBrush, Brush idleBrush)

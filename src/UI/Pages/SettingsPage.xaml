@@ -6,12 +6,13 @@
         <RowDefinition Height="*"/>
     </Grid.RowDefinitions>
 
-    <!-- 3 段无框子切页：充电 | 功耗 | 系统 -->
+    <!-- 顶部动态子切页：充电 | 功耗 | 风扇 | 系统 -->
     <Border Grid.Row="0" Style="{StaticResource SegTrack}" Height="30" Margin="0,0,0,7">
         <Grid x:Name="SetTabTrack">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="ColTabSetCharge" Width="*"/>
                 <ColumnDefinition Width="*"/>
+                <ColumnDefinition x:Name="ColTabSetFan" Width="0"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
             <Border x:Name="SetTabPill" Grid.Column="0" CornerRadius="4" Background="{DynamicResource SegPillBg}"
@@ -22,7 +23,8 @@
             </Border>
             <Button x:Name="TabSetCharge" Grid.Column="0" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblTabSetCharge" Text="充电" FontSize="12"/></Button>
             <Button x:Name="TabSetPower"  Grid.Column="1" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblTabSetPower"  Text="功耗" FontSize="12"/></Button>
-            <Button x:Name="TabSetSystem" Grid.Column="2" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblTabSetSystem" Text="系统" FontSize="12"/></Button>
+            <Button x:Name="TabSetFan"    Grid.Column="2" Style="{StaticResource SegBtn}" Visibility="Collapsed"><TextBlock x:Name="LblTabSetFan" Text="风扇" FontSize="12"/></Button>
+            <Button x:Name="TabSetSystem" Grid.Column="3" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblTabSetSystem" Text="系统" FontSize="12"/></Button>
         </Grid>
     </Border>
 
@@ -313,6 +315,76 @@
             </Border>
         </StackPanel>
 
+        <!-- 子切页 3：风扇 -->
+        <StackPanel x:Name="PanelSetFan" Visibility="Collapsed">
+            <!-- 3 张风扇预设卡：静谧 | 常规 | 性能 -->
+            <Grid Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="8"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="8"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <Button x:Name="BtnFanSilent" Grid.Column="0" Style="{StaticResource SelectableCardBtn}" Padding="10,8">
+                    <Grid>
+                        <Ellipse x:Name="DotFanSilent" Width="6" Height="6" Fill="{DynamicResource EcoBrush}"
+                                 HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed"/>
+                        <StackPanel>
+                            <TextBlock Text="静谧" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                            <TextBlock Text="低温低噪" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </Grid>
+                </Button>
+
+                <Button x:Name="BtnFanNormal" Grid.Column="2" Style="{StaticResource SelectableCardBtn}" Padding="10,8">
+                    <Grid>
+                        <Ellipse x:Name="DotFanNormal" Width="6" Height="6" Fill="{DynamicResource AccentBrush}"
+                                 HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed"/>
+                        <StackPanel>
+                            <TextBlock Text="常规" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                            <TextBlock Text="均衡温控" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </Grid>
+                </Button>
+
+                <Button x:Name="BtnFanPerf" Grid.Column="4" Style="{StaticResource SelectableCardBtn}" Padding="10,8">
+                    <Grid>
+                        <Ellipse x:Name="DotFanPerf" Width="6" Height="6" Fill="{DynamicResource TurboBrush}"
+                                 HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed"/>
+                        <StackPanel>
+                            <TextBlock Text="性能" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                            <TextBlock Text="强力散热" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </Grid>
+                </Button>
+            </Grid>
+
+            <!-- 联动与恢复控制卡 -->
+            <Border Style="{StaticResource CardBorder}" Padding="12,8" Margin="0,0,0,8">
+                <StackPanel>
+                    <CheckBox x:Name="ChkFanLinked" Style="{StaticResource FluentSwitch}" Content="随性能模式联动"/>
+                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,7,0,7"/>
+                    <Grid>
+                        <TextBlock Text="风扇控制权" FontSize="12" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                        <Button x:Name="BtnFanRestoreAuto" Style="{StaticResource ActionBtn}" Content="恢复主板自动"
+                                Height="24" Padding="10,0" FontSize="11" HorizontalAlignment="Right"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- 动态风扇通道列表卡 -->
+            <Border Style="{StaticResource CardBorder}" Padding="12,9">
+                <StackPanel>
+                    <TextBlock Text="风扇通道" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
+                    <StackPanel x:Name="FanChannelsHost"/>
+                    <TextBlock x:Name="TxtFanChannelsEmpty" Text="暂无可用风扇通道" FontSize="11"
+                               Foreground="{DynamicResource TextMuted}" HorizontalAlignment="Center" Margin="0,8,0,8" Visibility="Collapsed"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+
         <!-- 子切页 2：系统 -->
         <Grid x:Name="PanelSetSystem" Visibility="Collapsed">
             <Grid.RowDefinitions>
@@ -393,7 +465,9 @@
                             <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,4,0,4"/>
                         </StackPanel>
 
-                        <CheckBox x:Name="ChkSmartAlerts" Style="{StaticResource FluentSwitch}" Content="高温或慢充时提醒"/>
+                        <CheckBox x:Name="ChkSmartAlerts" Style="{StaticResource FluentSwitch}">
+                            <TextBlock x:Name="LblSmartAlerts" Text="高温或慢充时提醒"/>
+                        </CheckBox>
                     </StackPanel>
                 </Border>
 

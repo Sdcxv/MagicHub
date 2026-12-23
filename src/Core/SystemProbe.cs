@@ -203,6 +203,69 @@ namespace HwCharge
             {
                 sb.AppendLine("Skipped (HonorWMI not detected)");
             }
+            sb.AppendLine();
+
+            // 8. Intel RAPL MSR
+            sb.AppendLine("=== 8. Intel RAPL MSR ===");
+            if (fp.CpuVendor == CpuVendorKind.Intel)
+            {
+                WinRing0Bus bus = WinRing0Bus.Instance;
+                if (!bus.IsAvailable)
+                {
+                    sb.AppendLine("Ring0 unavailable: " + bus.InitError);
+                }
+                else
+                {
+                    try
+                    {
+                        IntelRaplReader rapl = new IntelRaplReader(bus, profile);
+                        sb.Append(rapl.ReadSummary());
+                    }
+                    catch (Exception ex)
+                    {
+                        sb.AppendLine("Intel RAPL probe error: " + ex.Message);
+                    }
+                }
+            }
+            else
+            {
+                sb.AppendLine("Skipped (non-Intel CPU)");
+            }
+            sb.AppendLine();
+
+            // 9. Nuvoton SuperIO
+            sb.AppendLine("=== 9. Nuvoton SuperIO ===");
+            if (!fp.HasHonorWmi && !fp.HasBattery)
+            {
+                WinRing0Bus bus = WinRing0Bus.Instance;
+                if (!bus.IsAvailable)
+                {
+                    sb.AppendLine("Ring0 unavailable: " + bus.InitError);
+                }
+                else
+                {
+                    try
+                    {
+                        NuvotonFanController nct = NuvotonFanController.Probe(bus, profile, true);
+                        if (nct == null)
+                        {
+                            sb.AppendLine("No supported Nuvoton SuperIO chip detected");
+                        }
+                        else
+                        {
+                            sb.Append(nct.ReadChipSummary());
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        sb.AppendLine("Nuvoton SuperIO probe error: " + ex.Message);
+                    }
+                }
+            }
+            else
+            {
+                sb.AppendLine("Skipped (laptop/HONOR platform)");
+            }
 
             return sb.ToString();
         }

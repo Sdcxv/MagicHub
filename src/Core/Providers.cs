@@ -108,6 +108,96 @@ namespace HwCharge
         }
     }
 
+    internal sealed class IntelRaplPowerTuner : IPowerTuner
+    {
+        private readonly IntelRaplReader _reader;
+
+        public IntelRaplPowerTuner(IntelRaplReader reader)
+        {
+            _reader = reader;
+        }
+
+        public string Name { get { return "IntelRaplPowerTuner"; } }
+        public int Priority { get { return 85; } }
+        public bool SupportsHardwareLimits { get { return _reader != null && _reader.IsAvailable; } }
+
+        public SmuLimits ReadLimits()
+        {
+            if (_reader == null)
+            {
+                SmuLimits r = new SmuLimits();
+                r.Ok = false;
+                r.Error = "Intel RAPL 未初始化";
+                return r;
+            }
+            return _reader.ReadLimits();
+        }
+
+        public string ApplyPreset(TuningPreset preset, DeviceProfile profile, out bool ok)
+        {
+            if (_reader == null)
+            {
+                ok = false;
+                return "Intel RAPL 未初始化";
+            }
+            PowerPresetSpec spec = null;
+            if (profile != null)
+            {
+                if (preset == TuningPreset.Quiet) spec = profile.Quiet;
+                else if (preset == TuningPreset.Performance) spec = profile.Performance;
+                else spec = profile.Balanced;
+            }
+            int pl1 = (spec != null && spec.SustainedW > 0) ? spec.SustainedW : 125;
+            int pl2 = (spec != null && spec.FastW > 0) ? spec.FastW : 181;
+            int slow = (spec != null && spec.SlowW > 0) ? spec.SlowW : pl1;
+            int tctl = (spec != null && spec.TctlC > 0) ? spec.TctlC : 95;
+            return _reader.ApplyCustom(pl1, pl2, slow, tctl, out ok);
+        }
+
+        public string ApplyCustom(int stapmW, int fastW, int slowW, int tctlC, out bool ok)
+        {
+            if (_reader == null)
+            {
+                ok = false;
+                return "Intel RAPL 未初始化";
+            }
+            return _reader.ApplyCustom(stapmW, fastW, slowW, tctlC, out ok);
+        }
+
+        public PerfTier ReadPerfTier(bool onAc)
+        {
+            return HardwareControls.ReadCurrentPerfTier(onAc);
+        }
+
+        public bool ApplyPerfTier(PerfTier tier, bool onAc)
+        {
+            uint boost, fmax, cool;
+            switch (tier)
+            {
+                case PerfTier.QuietMeeting:
+                    boost = 4; fmax = 3800; cool = 0;
+                    break;
+                case PerfTier.BalancedOffice:
+                    boost = 4; fmax = 0; cool = 1;
+                    break;
+                default:
+                    boost = 2; fmax = 0; cool = 1;
+                    break;
+            }
+            return HardwareControls.ApplyPowerPolicyRaw(onAc, boost, fmax, cool, null);
+        }
+
+        public int GetMaxFreqMhz(bool onAc)
+        {
+            return HardwareControls.GetMaxProcessorFreqMhz(onAc);
+        }
+
+        public bool SetMaxFreqMhz(bool onAc, int mhz)
+        {
+            return HardwareControls.SetMaxProcessorFreqMhz(onAc, mhz);
+        }
+    }
+
     internal sealed class WindowsPowerPlanTuner : IPowerTuner
     {
         public string Name { get { return "WindowsPowerPlanTuner"; } }
@@ -398,6 +488,10 @@ namespace HwCharge
         public IAudioProfileController AudioController;
         public IOemExtrasController OemExtras;
         public bool ExternalDdcSupported;
+        public NvidiaGpuProvider NvidiaGpu { get; private set; }
+        public IntelRaplReader IntelRapl { get; private set; }
+        public NuvotonFanController NuvotonFans { get; private set; }
+        public FanCurveService FanService { get; private set; }
 
         public static HardwareContext Create(HardwareFingerprint overrideFp = null, bool probeDdc = true)
         {
@@ -410,9 +504,17 @@ namespace HwCharge
 
             SmuTuner.SetActiveBounds(profile.MinPowerW, profile.MaxPowerW, profile.MinTempC, profile.MaxTempC);
 
+            // Nvidia NVML probe
+            ctx.NvidiaGpu = new NvidiaGpuProvider();
+
             // PowerTuner selection (highest priority wins)
             List<IPowerTuner> powerCandidates = new List<IPowerTuner>();
             powerCandidates.Add(new WindowsPowerPlanTuner());
+            if (fp.CpuVendor == CpuVendorKind.Intel)
+            {
+                ctx.IntelRapl = new IntelRaplReader(WinRing0Bus.Instance, profile);
+                powerCandidates.Add(new IntelRaplPowerTuner(ctx.IntelRapl));
+            }
             if (profile.PowerBackend == PowerBackendKind.AmdSmu)
             {
                 powerCandidates.Add(new AmdSmuPowerTuner());
@@ -433,13 +535,43 @@ namespace HwCharge
             ctx.BatteryCharge = PickBestBattery(batCandidates);
 
             // FanController selection
-            List<IFanController> fanCandidates = new List<IFanController>();
-            fanCandidates.Add(new NullFanController());
+            List<IFanController> fanChildren = new List<IFanController>();
             if (fp.HasHonorWmi)
             {
-                fanCandidates.Add(new HonorFanReadOnlyController());
+                fanChildren.Add(new HonorFanReadOnlyController());
             }
-            ctx.FanController = PickBestFan(fanCandidates);
+            else if (!fp.HasBattery)
+            {
+                ctx.NuvotonFans = NuvotonFanController.Probe(WinRing0Bus.Instance, profile, true);
+                if (ctx.NuvotonFans != null)
+                {
+                    fanChildren.Add(ctx.NuvotonFans);
+                }
+                if (ctx.NvidiaGpu != null && ctx.NvidiaGpu.IsAvailable)
+                {
+                    fanChildren.Add(new NvidiaGpuFanController(ctx.NvidiaGpu));
+                }
+            }
+            if (fanChildren.Count > 0)
+            {
+                ctx.FanController = new CompositeFanController(fanChildren);
+            }
+            else
+            {
+                ctx.FanController = new NullFanController();
+            }
+
+            // FanCurveService initialization
+            ctx.FanService = new FanCurveService(ctx.FanController);
+            if (ctx.FanController.CanRead)
+            {
+                try
+                {
+                    List<FanChannelSample> detected = ctx.FanController.ReadFans();
+                    ctx.FanService.ConfigureFromProfile(profile, detected, FanPreset.Normal);
+                }
+                catch { }
+            }
 
             // AudioController selection
             NahimicAudioProfileController nahimic = new NahimicAudioProfileController();
@@ -467,7 +599,8 @@ namespace HwCharge
             if (ctx.PowerTuner.SupportsHardwareLimits) caps |= DeviceCapabilities.HasCpuPowerLimit;
             if (ctx.FanController.CanRead) caps |= DeviceCapabilities.HasFanRead;
             if (ctx.FanController.CanControl) caps |= DeviceCapabilities.HasFanControl;
-            if (fp.HasDiscreteGpu) caps |= DeviceCapabilities.HasDiscreteGpu;
+            if ((ctx.NvidiaGpu != null && ctx.NvidiaGpu.IsAvailable) || fp.HasDiscreteGpu) caps |= DeviceCapabilities.HasDiscreteGpu;
+            if (ctx.NvidiaGpu != null && ctx.NvidiaGpu.CanControlFans) caps |= DeviceCapabilities.HasGpuFanControl;
             if (ctx.AudioController.IsSupported) caps |= DeviceCapabilities.HasAudioProfiles;
             if (ctx.OemExtras.IsSupported) caps |= DeviceCapabilities.HasOemKeyboardExtras;
             ctx.Capabilities = caps;

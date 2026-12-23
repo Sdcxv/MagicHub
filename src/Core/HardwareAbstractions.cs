@@ -3,6 +3,22 @@ using System.Collections.Generic;
 
 namespace HwCharge
 {
+    internal enum PerfTier
+    {
+        QuietMeeting = 0,
+        BalancedOffice = 1,
+        FullBoost = 2
+    }
+
+    internal enum NahimicAudioMode
+    {
+        Unavailable = -1,
+        Smart = 0,
+        Communication = 1,
+        Music = 2,
+        PureOff = 3
+    }
+
     internal sealed class ThermalZoneSample
     {
         public string Name = "";
@@ -47,6 +63,7 @@ namespace HwCharge
         public int VramUsedMb;
         public int VramTotalMb;
         public int FanRpm = -1;
+        public int FanDutyPct = -1;
     }
 
     internal interface IPowerTuner

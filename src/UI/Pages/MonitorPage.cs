@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Shapes;
 
@@ -28,12 +29,16 @@ namespace HwCharge
 
         // Tab 0: 性能
         private readonly TextBlock _mCpuFreq, _mCpuPkg, _mCpuStapm, _mGpu3d, _mGpuDed, _mGpuShr, _mRamUsed, _mRamTotal, _mRamPct;
+        private readonly TextBlock _lblMonGpuTitle, _txtMonGpuMeta, _lblMonGpuDed, _lblMonGpuShr;
         // Tab 1: 散热
-        private readonly TextBlock _mFanL, _mFanR, _txtThermEmpty;
+        private readonly TextBlock _lblFanL, _lblFanR, _mFanL, _mFanR, _txtThermEmpty;
         private readonly StackPanel _heatBarsHost;
         // Tab 2: 供电
+        private readonly Grid _panelLaptopPowerDetail, _panelDesktopPowerDetail;
         private readonly TextBlock _mPdPort, _mPdSpec, _mPdCap, _mBatElec;
         private readonly TextBlock _txtBatPctInfo, _txtBatHealth, _txtBatCap, _txtBatCycles;
+        private readonly TextBlock _mDeskCpuPkg, _mDeskCpuLimit, _mDeskGpuPwr, _mDeskTotalPwr;
+        private readonly StackPanel _colDeskGpuPwr;
         // Tab 3: 磁盘
         private readonly TextBlock _mDiskPct, _mDiskUsed, _mDiskFree, _mDiskTotal, _mDiskAct, _mDiskR, _mDiskW;
         private readonly ColumnDefinition _colDiskUsed, _colDiskFree;
@@ -98,6 +103,10 @@ namespace HwCharge
             _mCpuFreq  = (TextBlock)Root.FindName("MCpuFreq");
             _mCpuPkg   = (TextBlock)Root.FindName("MCpuPkg");
             _mCpuStapm = (TextBlock)Root.FindName("MCpuStapm");
+            _lblMonGpuTitle = (TextBlock)Root.FindName("LblMonGpuTitle");
+            _txtMonGpuMeta  = (TextBlock)Root.FindName("TxtMonGpuMeta");
+            _lblMonGpuDed   = (TextBlock)Root.FindName("LblMonGpuDed");
+            _lblMonGpuShr   = (TextBlock)Root.FindName("LblMonGpuShr");
             _mGpu3d    = (TextBlock)Root.FindName("MGpu3d");
             _mGpuDed   = (TextBlock)Root.FindName("MGpuDed");
             _mGpuShr   = (TextBlock)Root.FindName("MGpuShr");
@@ -105,11 +114,15 @@ namespace HwCharge
             _mRamTotal = (TextBlock)Root.FindName("MRamTotal");
             _mRamPct   = (TextBlock)Root.FindName("MRamPct");
 
+            _lblFanL       = (TextBlock)Root.FindName("LblFanL");
+            _lblFanR       = (TextBlock)Root.FindName("LblFanR");
             _mFanL         = (TextBlock)Root.FindName("MFanL");
             _mFanR         = (TextBlock)Root.FindName("MFanR");
             _heatBarsHost  = (StackPanel)Root.FindName("HeatBarsHost");
             _txtThermEmpty = (TextBlock)Root.FindName("TxtThermEmpty");
 
+            _panelLaptopPowerDetail  = (Grid)Root.FindName("PanelLaptopPowerDetail");
+            _panelDesktopPowerDetail = (Grid)Root.FindName("PanelDesktopPowerDetail");
             _mPdPort       = (TextBlock)Root.FindName("MPdPort");
             _mPdSpec       = (TextBlock)Root.FindName("MPdSpec");
             _mPdCap        = (TextBlock)Root.FindName("MPdCap");
@@ -118,6 +131,11 @@ namespace HwCharge
             _txtBatHealth  = (TextBlock)Root.FindName("TxtBatHealth");
             _txtBatCap     = (TextBlock)Root.FindName("TxtBatCap");
             _txtBatCycles  = (TextBlock)Root.FindName("TxtBatCycles");
+            _mDeskCpuPkg   = (TextBlock)Root.FindName("MDeskCpuPkg");
+            _mDeskCpuLimit = (TextBlock)Root.FindName("MDeskCpuLimit");
+            _mDeskGpuPwr   = (TextBlock)Root.FindName("MDeskGpuPwr");
+            _mDeskTotalPwr = (TextBlock)Root.FindName("MDeskTotalPwr");
+            _colDeskGpuPwr = (StackPanel)Root.FindName("ColDeskGpuPwr");
 
             _mDiskPct    = (TextBlock)Root.FindName("MDiskPct");
             _mDiskUsed   = (TextBlock)Root.FindName("MDiskUsed");
@@ -222,9 +240,43 @@ namespace HwCharge
                 int limW = (s.Smu != null && s.Smu.Ok) ? (int)Math.Round(s.Smu.StapmLimit) : t.StapmLimitW;
                 _mCpuStapm.Text = (limW > 0) ? (limW + " W") : "--";
 
-                _mGpu3d.Text  = t.GpuLoadPct + "%";
-                _mGpuDed.Text = (t.GpuDedMemMb > 0) ? (t.GpuDedMemMb + " MB") : "--";
-                _mGpuShr.Text = (t.GpuSharedMemMb > 0) ? (t.GpuSharedMemMb + " MB") : "--";
+                GpuSample dg = (s.PrimaryGpu != null && s.PrimaryGpu.IsDiscrete) ? s.PrimaryGpu : null;
+                if (dg != null)
+                {
+                    string shortName = HomePageController.FormatShortGpuName(dg.Name);
+                    _lblMonGpuTitle.Text = shortName;
+                    string meta = "";
+                    if (dg.TempC > 0) meta = dg.TempC + " ℃";
+                    if (dg.PowerWatts >= 0.5)
+                        meta = string.IsNullOrEmpty(meta) ? string.Format("{0:F0} W", dg.PowerWatts) : string.Format("{0} · {1:F0} W", meta, dg.PowerWatts);
+                    _txtMonGpuMeta.Text = meta;
+                    _txtMonGpuMeta.Visibility = string.IsNullOrEmpty(meta) ? Visibility.Collapsed : Visibility.Visible;
+
+                    _mGpu3d.Text = dg.Load3dPct + "%";
+                    _lblMonGpuDed.Text = "显存占用";
+                    if (dg.VramTotalMb > 0)
+                        _mGpuDed.Text = string.Format("{0:F1}/{1:F0} GB", dg.VramUsedMb / 1024.0, dg.VramTotalMb / 1024.0);
+                    else if (dg.VramUsedMb > 0)
+                        _mGpuDed.Text = string.Format("{0:F1} GB", dg.VramUsedMb / 1024.0);
+                    else
+                        _mGpuDed.Text = "--";
+
+                    _lblMonGpuShr.Text = "显卡功耗";
+                    _mGpuShr.Text = (dg.PowerWatts >= 0.5) ? string.Format("{0:F0} W", dg.PowerWatts) : "--";
+
+                    _lblLegendSec.Text = string.Format("{0} {1}% · 内存 {2}%", shortName, dg.Load3dPct, t.RamLoadPct);
+                }
+                else
+                {
+                    _lblMonGpuTitle.Text = "核显";
+                    _txtMonGpuMeta.Text = "";
+                    _txtMonGpuMeta.Visibility = Visibility.Collapsed;
+                    _lblMonGpuDed.Text = "专用显存";
+                    _lblMonGpuShr.Text = "共享内存";
+                    _mGpu3d.Text  = t.GpuLoadPct + "%";
+                    _mGpuDed.Text = (t.GpuDedMemMb > 0) ? (t.GpuDedMemMb + " MB") : "--";
+                    _mGpuShr.Text = (t.GpuSharedMemMb > 0) ? (t.GpuSharedMemMb + " MB") : "--";
+                }
 
                 _mRamUsed.Text  = (t.RamUsedGb > 0.1) ? string.Format("{0:F1} GB", t.RamUsedGb) : "--";
                 _mRamTotal.Text = (t.RamTotalGb > 0.1) ? string.Format("{0:F1} GB", t.RamTotalGb) : "--";
@@ -252,6 +304,13 @@ namespace HwCharge
                 _txtHeroVal.Foreground = isHot ? turboBrush : priBrush;
                 _txtHeroUnit.Text = "℃";
                 int fanMax = Math.Max(t.Fan0Rpm, t.Fan1Rpm);
+                if (s.Fans != null && s.Fans.Count > 0)
+                {
+                    int listMax = -1;
+                    for (int i = 0; i < s.Fans.Count; i++)
+                        if (s.Fans[i] != null && s.Fans[i].Rpm > listMax) listMax = s.Fans[i].Rpm;
+                    if (listMax >= 0) fanMax = listMax;
+                }
                 _txtHeroRightTop.Text = (fanMax < 0) ? "--" : (fanMax == 0 ? "风扇停转" : (fanMax + " RPM"));
                 _txtHeroRightTop.Foreground = priBrush;
                 _txtHeroRightSub.Text = (items.Count > 0) ? string.Format("{0} 个温区在线", items.Count) : "无温区数据";
@@ -263,25 +322,124 @@ namespace HwCharge
 
                 Charts.DrawSparkline(_chartCanvas, s.TempHist, isHot ? turbo : warn, 30, 100, false, 304, 60, "℃", mutedBrush);
 
-                _mFanL.Text = (t.Fan0Rpm < 0) ? "--" : (t.Fan0Rpm == 0 ? "停转" : (t.Fan0Rpm + " RPM"));
-                _mFanR.Text = (t.Fan1Rpm < 0) ? "--" : (t.Fan1Rpm == 0 ? "停转" : (t.Fan1Rpm + " RPM"));
+                bool hasExtraFans = (s.Fans != null && s.Fans.Count > 2);
+                if (s.Fans != null && s.Fans.Count > 0 && !s.Capabilities.HasFlag(DeviceCapabilities.HasBattery))
+                {
+                    FanChannelSample f0 = s.Fans[0];
+                    _lblFanL.Text = (f0 != null && !string.IsNullOrEmpty(f0.Name)) ? f0.Name : "风扇 1";
+                    _mFanL.Text = FormatFanReading(f0, true);
+                    if (s.Fans.Count > 1)
+                    {
+                        FanChannelSample f1 = s.Fans[1];
+                        _lblFanR.Text = (f1 != null && !string.IsNullOrEmpty(f1.Name)) ? f1.Name : "风扇 2";
+                        _mFanR.Text = FormatFanReading(f1, true);
+                    }
+                    else
+                    {
+                        _lblFanR.Text = "";
+                        _mFanR.Text = "";
+                    }
+                }
+                else
+                {
+                    _lblFanL.Text = "左风扇";
+                    _lblFanR.Text = "右风扇";
+                    _mFanL.Text = (t.Fan0Rpm < 0) ? "--" : (t.Fan0Rpm == 0 ? "停转" : (t.Fan0Rpm + " RPM"));
+                    _mFanR.Text = (t.Fan1Rpm < 0) ? "--" : (t.Fan1Rpm == 0 ? "停转" : (t.Fan1Rpm + " RPM"));
+                }
 
-                _txtThermEmpty.Visibility = (items.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
-                _heatBarsHost.Visibility  = (items.Count > 0)  ? Visibility.Visible : Visibility.Collapsed;
+                bool hasAnyTherm = (items.Count > 0 || hasExtraFans);
+                _txtThermEmpty.Visibility = hasAnyTherm ? Visibility.Collapsed : Visibility.Visible;
+                _heatBarsHost.Visibility  = hasAnyTherm ? Visibility.Visible : Visibility.Collapsed;
 
-                Charts.RenderHeatBars(
-                    _heatBarsHost, items,
-                    (Brush)_win.Resources["CoolBarBrush"],
-                    warnBrush,
-                    turboBrush,
-                    (Brush)_win.Resources["TrackBg"],
-                    priBrush,
-                    secBrush,
-                    playIntro);
+                if (hasExtraFans)
+                {
+                    int extraCount = Math.Min(3, s.Fans.Count - 2);
+                    int maxThermRows = Math.Max(3, 8 - extraCount);
+                    List<ThermalSensorItem> capped = items;
+                    if (items.Count > maxThermRows)
+                    {
+                        items.Sort(delegate(ThermalSensorItem a, ThermalSensorItem b) { return b.TempC.CompareTo(a.TempC); });
+                        capped = items.GetRange(0, maxThermRows);
+                    }
+                    Charts.RenderHeatBars(
+                        _heatBarsHost, capped,
+                        (Brush)_win.Resources["CoolBarBrush"],
+                        warnBrush,
+                        turboBrush,
+                        (Brush)_win.Resources["TrackBg"],
+                        priBrush,
+                        secBrush,
+                        playIntro);
+
+                    for (int i = 2; i < s.Fans.Count && (i - 2) < extraCount; i++)
+                    {
+                        FanChannelSample ef = s.Fans[i];
+                        if (ef == null) continue;
+                        Grid frow = new Grid { Height = 16, Margin = new Thickness(0, 1, 0, 0) };
+                        frow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });
+                        frow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                        frow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                        TextBlock flbl = new TextBlock
+                        {
+                            Text = string.IsNullOrEmpty(ef.Name) ? ("风扇 " + (i + 1)) : ef.Name,
+                            FontSize = 11,
+                            Foreground = mutedBrush,
+                            VerticalAlignment = VerticalAlignment.Center,
+                            TextTrimming = TextTrimming.CharacterEllipsis
+                        };
+                        Grid.SetColumn(flbl, 0);
+                        frow.Children.Add(flbl);
+
+                        double dutyRatio = (ef.DutyPct >= 0) ? Math.Max(0.05, Math.Min(1.0, ef.DutyPct / 100.0)) : 0.0;
+                        Grid fbarHost = new Grid { Height = 4, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 8, 0) };
+                        fbarHost.Children.Add(new Border { CornerRadius = new CornerRadius(2), Background = (Brush)_win.Resources["TrackBg"] });
+                        if (dutyRatio > 0)
+                        {
+                            Grid fg = new Grid();
+                            fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(dutyRatio, GridUnitType.Star) });
+                            fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.001, 1.0 - dutyRatio), GridUnitType.Star) });
+                            Border ff = new Border { CornerRadius = new CornerRadius(2), Background = accentBrush };
+                            Grid.SetColumn(ff, 0);
+                            fg.Children.Add(ff);
+                            fbarHost.Children.Add(fg);
+                        }
+                        Grid.SetColumn(fbarHost, 1);
+                        frow.Children.Add(fbarHost);
+
+                        TextBlock fval = new TextBlock
+                        {
+                            Text = FormatFanReading(ef),
+                            FontSize = 11,
+                            Foreground = priBrush,
+                            HorizontalAlignment = HorizontalAlignment.Right,
+                            VerticalAlignment = VerticalAlignment.Center
+                        };
+                        Typography.SetNumeralAlignment(fval, FontNumeralAlignment.Tabular);
+                        Grid.SetColumn(fval, 2);
+                        frow.Children.Add(fval);
+                        _heatBarsHost.Children.Add(frow);
+                    }
+                }
+                else
+                {
+                    Charts.RenderHeatBars(
+                        _heatBarsHost, items,
+                        (Brush)_win.Resources["CoolBarBrush"],
+                        warnBrush,
+                        turboBrush,
+                        (Brush)_win.Resources["TrackBg"],
+                        priBrush,
+                        secBrush,
+                        playIntro);
+                }
             }
             else if (_activeTab == 2) // 供电
             {
                 bool hasBat = s.Capabilities.HasFlag(DeviceCapabilities.HasBattery);
+                _panelLaptopPowerDetail.Visibility  = hasBat ? Visibility.Visible : Visibility.Collapsed;
+                _panelDesktopPowerDetail.Visibility = hasBat ? Visibility.Collapsed : Visibility.Visible;
                 if (!hasBat)
                 {
                     string cpuWStrNoBat = (t.CpuPackageWatts > 0.05) ? string.Format("{0:F1} W", t.CpuPackageWatts) : "--";
@@ -300,14 +458,26 @@ namespace HwCharge
 
                     Charts.DrawSparkline(_chartCanvas, s.CpuPkgHist, accent, 0, 10.0, true, 304, 60, " W", mutedBrush);
 
-                    _mPdPort.Text       = "交流供电";
-                    _mPdSpec.Text       = "--";
-                    _mPdCap.Text        = "--";
-                    _mBatElec.Text      = "--";
-                    _txtBatPctInfo.Text = "--";
-                    _txtBatHealth.Text  = "--";
-                    _txtBatCap.Text     = "--";
-                    _txtBatCycles.Text  = "--";
+                    _mDeskCpuPkg.Text = cpuWStrNoBat;
+                    if (s.Smu != null && s.Smu.Ok)
+                    {
+                        if (s.Smu.FastLimit > 0.5 && Math.Abs(s.Smu.FastLimit - s.Smu.StapmLimit) > 1.0)
+                            _mDeskCpuLimit.Text = string.Format("{0:F0} / {1:F0} W", s.Smu.StapmLimit, s.Smu.FastLimit);
+                        else
+                            _mDeskCpuLimit.Text = string.Format("{0:F0} W", s.Smu.StapmLimit);
+                    }
+                    else
+                    {
+                        _mDeskCpuLimit.Text = (t.StapmLimitW > 0) ? (t.StapmLimitW + " W") : "--";
+                    }
+
+                    bool hasDeskGpu = s.PrimaryGpu != null && s.PrimaryGpu.IsDiscrete;
+                    double gpuW = (hasDeskGpu && s.PrimaryGpu.PowerWatts >= 0.5) ? s.PrimaryGpu.PowerWatts : -1.0;
+                    _colDeskGpuPwr.Visibility = hasDeskGpu ? Visibility.Visible : Visibility.Collapsed;
+                    _mDeskGpuPwr.Text = (gpuW >= 0.5) ? string.Format("{0:F1} W", gpuW) : "--";
+
+                    double totalW = (t.CpuPackageWatts > 0.05 ? t.CpuPackageWatts : 0.0) + (gpuW >= 0.5 ? gpuW : 0.0);
+                    _mDeskTotalPwr.Text = (totalW > 0.05) ? string.Format("{0:F1} W", totalW) : "--";
                     return;
                 }
 
@@ -525,6 +695,18 @@ namespace HwCharge
             for (int i = 0; i < arr.Length; i++)
                 if (!double.IsNaN(arr[i]) && arr[i] > 0) sum += arr[i];
             return sum;
+        }
+
+        private static string FormatFanReading(FanChannelSample f, bool compact = false)
+        {
+            if (f == null) return "--";
+            if (f.Rpm > 0 && f.DutyPct >= 0)
+                return compact ? string.Format("{0} · {1}%", f.Rpm, f.DutyPct) : string.Format("{0} RPM · {1}%", f.Rpm, f.DutyPct);
+            if (f.Rpm > 0) return f.Rpm + " RPM";
+            if (f.Rpm == 0 && f.DutyPct >= 0) return string.Format("停转 · {0}%", f.DutyPct);
+            if (f.Rpm == 0) return "停转";
+            if (f.DutyPct >= 0) return f.DutyPct + "%";
+            return "--";
         }
 
         private static string FormatRate(double kbs)

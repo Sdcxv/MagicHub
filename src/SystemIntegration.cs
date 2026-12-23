@@ -273,6 +273,13 @@ namespace HwCharge
 
         public static bool GetTuneAutoApplyBoot() { return ReadInt("TuneAutoApplyBoot", 0) != 0; }
         public static void SetTuneAutoApplyBoot(bool v) { WriteInt("TuneAutoApplyBoot", v ? 1 : 0); }
+
+        // 风扇预设与联动
+        public static int GetFanPreset() { return Math.Max(0, Math.Min(3, ReadInt("FanPreset", (int)FanPreset.Normal))); }
+        public static void SetFanPreset(int preset) { WriteInt("FanPreset", Math.Max(0, Math.Min(3, preset))); }
+
+        public static bool GetFanLinkedToPerf() { return ReadInt("FanLinkedToPerf", 1) != 0; }
+        public static void SetFanLinkedToPerf(bool linked) { WriteInt("FanLinkedToPerf", linked ? 1 : 0); }
     }
 
     /// <summary>

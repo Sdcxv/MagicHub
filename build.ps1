@@ -23,8 +23,13 @@ $shared = @(
     (Join-Path $srcDir 'SmuTuner.cs'),
     (Join-Path $srcDir 'SystemIntegration.cs'),
     (Join-Path $srcDir 'Core\DeviceCapabilities.cs'),
+    (Join-Path $srcDir 'Core\HardwareAbstractions.cs'),
     (Join-Path $srcDir 'Core\FanCurveEngine.cs'),
     (Join-Path $srcDir 'Core\DdcDisplayController.cs'),
+    (Join-Path $srcDir 'Core\Ring0Bus.cs'),
+    (Join-Path $srcDir 'Core\NuvotonFanController.cs'),
+    (Join-Path $srcDir 'Core\IntelRaplPowerTuner.cs'),
+    (Join-Path $srcDir 'Core\NvidiaGpuProvider.cs'),
     (Join-Path $srcDir 'Core\SystemProbe.cs')
 )
 
@@ -66,7 +71,7 @@ $wpfDir = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\WPF'
 $guiSources = $shared + @(
     (Join-Path $srcDir 'HardwareControls.cs'),
     (Join-Path $srcDir 'NahimicController.cs'),
-    (Join-Path $srcDir 'Core\HardwareAbstractions.cs'),
+    (Join-Path $srcDir 'Core\FanCurveService.cs'),
     (Join-Path $srcDir 'Core\Providers.cs'),
     (Join-Path $srcDir 'TrayIconRenderer.cs'),
     (Join-Path $srcDir 'FluentContextMenuWindow.cs'),

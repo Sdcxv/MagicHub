@@ -3,15 +3,6 @@ using System.Runtime.InteropServices;
 
 namespace HwCharge
 {
-    internal enum NahimicAudioMode
-    {
-        Unavailable = -1,
-        Smart = 0,          // 智能自动（Smart Profile）
-        Communication = 1,  // 会议人声（人声+8dB、关环绕混响、开压限）
-        Music = 2,          // 音乐增强（关环绕、低音+6dB、高音+4dB）
-        PureOff = 3         // 纯净直通（关 Nahimic 味精，保留 2048-tap 扬声器硬件防破音校准）
-    }
-
     /// <summary>
     /// 通过本机 NahimicAPO4API.dll 原生 COM 接口 (INSControl + INSApplication) 热切换音效：
     /// 经真机实测验证：走 OpenDefaultApplication -> INSApplication.SetProfile + kSet_RenderState，

@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -16,11 +17,11 @@ namespace HwCharge
         private readonly PanelWindow _win;
         public readonly Grid Root;
 
-        // 顶部 3 段子切页：充电 | 功耗 | 系统（无充电限制能力时自动裁剪为 2 段：功耗 | 系统）
+        // 顶部动态子切页：充电(0) | 功耗(1) | 风扇(3) | 系统(2)
         private readonly Grid _setTabTrack;
-        private readonly ColumnDefinition _colTabSetCharge;
+        private readonly ColumnDefinition _colTabSetCharge, _colTabSetFan;
         private readonly Border _setTabPill;
-        private readonly Button _tabSetCharge;
+        private readonly Button _tabSetCharge, _tabSetFan;
         private readonly TranslateTransform _setTabPillTx;
         private readonly TextBlock[] _tabLabels;
         private readonly FrameworkElement[] _tabPanels;
@@ -28,6 +29,15 @@ namespace HwCharge
         private int _lastTab = -1;
         private bool _pendingTabIntro = false;
         private bool _hasChargeLimitTab = true;
+        private bool _hasFanTab = false;
+
+        // --- 子切页 3：风扇 ---
+        private readonly Button _btnFanSilent, _btnFanNormal, _btnFanPerf, _btnFanRestoreAuto;
+        private readonly Ellipse _dotFanSilent, _dotFanNormal, _dotFanPerf;
+        private readonly CheckBox _chkFanLinked;
+        private readonly StackPanel _fanChannelsHost;
+        private readonly TextBlock _txtFanChannelsEmpty;
+        private readonly TextBlock _lblSmartAlerts;
 
         public int ActiveTab { get { return _activeTab; } }
 
@@ -87,33 +97,40 @@ namespace HwCharge
             _win = win;
             Root = XamlLoader.LoadResource<Grid>("SettingsPage.xaml");
 
-            // 顶部 3 段子切页
+            // 顶部动态子切页
             _setTabTrack     = (Grid)Root.FindName("SetTabTrack");
             _colTabSetCharge = (ColumnDefinition)Root.FindName("ColTabSetCharge");
+            _colTabSetFan    = (ColumnDefinition)Root.FindName("ColTabSetFan");
             _setTabPill      = (Border)Root.FindName("SetTabPill");
             _tabSetCharge    = (Button)Root.FindName("TabSetCharge");
+            _tabSetFan       = (Button)Root.FindName("TabSetFan");
             _setTabPillTx    = (TranslateTransform)Root.FindName("SetTabPillTx");
             _setTabTrack.SizeChanged += delegate
             {
-                int tabCount = _hasChargeLimitTab ? 3 : 2;
-                int visualIdx = _hasChargeLimitTab ? _activeTab : Math.Max(0, _activeTab - 1);
+                int tabCount;
+                int visualIdx;
+                int firstCol;
+                ComputeVisibleTabLayout(_hasChargeLimitTab, _hasFanTab, _activeTab, out tabCount, out visualIdx, out firstCol);
                 PanelWindow.MoveSegmentedPill(_setTabTrack, _setTabPillTx, tabCount, visualIdx, false, 324.0);
             };
             _tabLabels = new[]
             {
                 (TextBlock)Root.FindName("LblTabSetCharge"),
                 (TextBlock)Root.FindName("LblTabSetPower"),
-                (TextBlock)Root.FindName("LblTabSetSystem")
+                (TextBlock)Root.FindName("LblTabSetSystem"),
+                (TextBlock)Root.FindName("LblTabSetFan")
             };
             _tabPanels = new FrameworkElement[]
             {
                 (FrameworkElement)Root.FindName("PanelSetCharge"),
                 (FrameworkElement)Root.FindName("PanelSetPower"),
-                (FrameworkElement)Root.FindName("PanelSetSystem")
+                (FrameworkElement)Root.FindName("PanelSetSystem"),
+                (FrameworkElement)Root.FindName("PanelSetFan")
             };
 
             _tabSetCharge.Click += delegate { SelectTab(0); };
             ((Button)Root.FindName("TabSetPower")).Click  += delegate { SelectTab(1); };
+            _tabSetFan.Click    += delegate { SelectTab(3); };
             ((Button)Root.FindName("TabSetSystem")).Click += delegate { SelectTab(2); };
 
             // ================= 子切页 0：充电 =================
@@ -271,6 +288,25 @@ namespace HwCharge
 
             SyncSlidersToPreset((TuningPreset)SettingsStore.GetTuningPreset());
 
+            // ================= 子切页 3：风扇 =================
+            _btnFanSilent        = (Button)Root.FindName("BtnFanSilent");
+            _btnFanNormal        = (Button)Root.FindName("BtnFanNormal");
+            _btnFanPerf          = (Button)Root.FindName("BtnFanPerf");
+            _dotFanSilent        = (Ellipse)Root.FindName("DotFanSilent");
+            _dotFanNormal        = (Ellipse)Root.FindName("DotFanNormal");
+            _dotFanPerf          = (Ellipse)Root.FindName("DotFanPerf");
+            _chkFanLinked        = (CheckBox)Root.FindName("ChkFanLinked");
+            _btnFanRestoreAuto   = (Button)Root.FindName("BtnFanRestoreAuto");
+            _fanChannelsHost     = (StackPanel)Root.FindName("FanChannelsHost");
+            _txtFanChannelsEmpty = (TextBlock)Root.FindName("TxtFanChannelsEmpty");
+
+            _btnFanSilent.Click      += delegate { _host.SetFanPresetAsync(FanPreset.Silent); };
+            _btnFanNormal.Click      += delegate { _host.SetFanPresetAsync(FanPreset.Normal); };
+            _btnFanPerf.Click        += delegate { _host.SetFanPresetAsync(FanPreset.Performance); };
+            _btnFanRestoreAuto.Click += delegate { _host.RestoreFansAutoAsync(); };
+            _chkFanLinked.Checked    += delegate { if (!_suppress) _host.SetFanLinkedToPerf(true); };
+            _chkFanLinked.Unchecked  += delegate { if (!_suppress) _host.SetFanLinkedToPerf(false); };
+
             // ================= 子切页 2：系统 =================
             _cardOemKeyboard = (Border)Root.FindName("CardOemKeyboard");
             _rowMeetingAuto  = (StackPanel)Root.FindName("RowMeetingAuto");
@@ -299,6 +335,7 @@ namespace HwCharge
             _txtMeetBright  = (TextBlock)Root.FindName("TxtMeetBright");
             _chkLowBatLock  = (CheckBox)Root.FindName("ChkLowBatLock");
             _chkSmartAlerts = (CheckBox)Root.FindName("ChkSmartAlerts");
+            _lblSmartAlerts = (TextBlock)Root.FindName("LblSmartAlerts");
             _chkAutoStart   = (CheckBox)Root.FindName("ChkAutoStart");
             _txtPrivStatus  = (TextBlock)Root.FindName("TxtPrivStatus");
             _btnElevate     = (Button)Root.FindName("BtnElevate");
@@ -369,14 +406,14 @@ namespace HwCharge
             CheckBox[] switches = new[]
             {
                 _chkWorkday, _chkWeekend, _chkBootApply, _chkFnLock,
-                _chkMeetingAuto, _chkLowBatLock, _chkSmartAlerts, _chkAutoStart
+                _chkMeetingAuto, _chkLowBatLock, _chkSmartAlerts, _chkAutoStart, _chkFanLinked
             };
             for (int i = 0; i < switches.Length; i++) FluentAnim.AttachSwitchSpring(switches[i]);
         }
 
         public void SelectTab(int idx)
         {
-            int next = Math.Max(0, Math.Min(2, idx));
+            int next = Math.Max(0, Math.Min(3, idx));
             if (next != _activeTab)
             {
                 _pendingTabIntro = true;
@@ -576,6 +613,20 @@ namespace HwCharge
             });
         }
 
+        private static void ComputeVisibleTabLayout(bool hasChgLim, bool hasFanTab, int activeTab, out int tabCount, out int visualIdx, out int firstCol)
+        {
+            System.Collections.Generic.List<int> order = new System.Collections.Generic.List<int>(4);
+            if (hasChgLim) order.Add(0);
+            order.Add(1);
+            if (hasFanTab) order.Add(3);
+            order.Add(2);
+
+            tabCount = order.Count;
+            firstCol = hasChgLim ? 0 : 1;
+            visualIdx = order.IndexOf(activeTab);
+            if (visualIdx < 0) visualIdx = 0;
+        }
+
         public void Render(HubState s)
         {
             Brush pri = (Brush)_win.Resources["TextPrimary"];
@@ -583,33 +634,54 @@ namespace HwCharge
             Brush muted = (Brush)_win.Resources["TextMuted"];
 
             bool hasChgLim = s.Capabilities.HasFlag(DeviceCapabilities.HasChargeLimit);
+            bool hasFanCtrl = s.Capabilities.HasFlag(DeviceCapabilities.HasFanControl);
             _hasChargeLimitTab = hasChgLim;
+            _hasFanTab = hasFanCtrl;
+
             if (!hasChgLim)
             {
                 _tabSetCharge.Visibility = Visibility.Collapsed;
                 _colTabSetCharge.Width = new GridLength(0);
-                Grid.SetColumn(_setTabPill, 1);
                 if (_activeTab == 0) _activeTab = 1;
             }
             else
             {
                 _tabSetCharge.Visibility = Visibility.Visible;
                 _colTabSetCharge.Width = new GridLength(1, GridUnitType.Star);
-                Grid.SetColumn(_setTabPill, 0);
             }
 
-            for (int i = 0; i < 3; i++)
+            if (!hasFanCtrl)
+            {
+                _tabSetFan.Visibility = Visibility.Collapsed;
+                _colTabSetFan.Width = new GridLength(0);
+                if (_activeTab == 3) _activeTab = 1;
+            }
+            else
+            {
+                _tabSetFan.Visibility = Visibility.Visible;
+                _colTabSetFan.Width = new GridLength(1, GridUnitType.Star);
+            }
+
+            for (int i = 0; i < 4; i++)
             {
                 _tabPanels[i].Visibility = (i == _activeTab) ? Visibility.Visible : Visibility.Collapsed;
                 _tabLabels[i].Foreground = (i == _activeTab) ? pri : sec;
                 _tabLabels[i].FontWeight = (i == _activeTab) ? FontWeights.SemiBold : FontWeights.Normal;
             }
 
-            int tabCount = hasChgLim ? 3 : 2;
-            int visualIdx = hasChgLim ? _activeTab : Math.Max(0, _activeTab - 1);
+            int tabCount;
+            int visualIdx;
+            int firstCol;
+            ComputeVisibleTabLayout(hasChgLim, hasFanCtrl, _activeTab, out tabCount, out visualIdx, out firstCol);
+            Grid.SetColumn(_setTabPill, firstCol);
+
             bool tabChanged = (_lastTab >= 0 && _lastTab != _activeTab);
             bool animTab = (tabChanged && _win.IsVisible && PanelWindow.AnimationsAllowed);
-            double slideDx = (_lastTab >= 0 && _activeTab > _lastTab) ? 12 : -12;
+            int prevVisIdx;
+            int dummyCount;
+            int dummyFirst;
+            ComputeVisibleTabLayout(hasChgLim, hasFanCtrl, _lastTab, out dummyCount, out prevVisIdx, out dummyFirst);
+            double slideDx = (_lastTab >= 0 && visualIdx > prevVisIdx) ? 12 : -12;
             PanelWindow.MoveSegmentedPill(_setTabTrack, _setTabPillTx, tabCount, visualIdx, animTab, 324.0);
             _lastTab = _activeTab;
 
@@ -628,9 +700,92 @@ namespace HwCharge
                 ApplyProfileSliderBounds();
                 RenderPowerTab(s);
             }
+            else if (_activeTab == 3)
+            {
+                RenderFanTab(s, pri, sec, muted);
+            }
             else
             {
                 RenderSystemTab(s);
+            }
+        }
+
+        private void RenderFanTab(HubState s, Brush pri, Brush sec, Brush muted)
+        {
+            StylePresetCard(_btnFanSilent, _dotFanSilent, s.FanPreset == FanPreset.Silent);
+            StylePresetCard(_btnFanNormal, _dotFanNormal, s.FanPreset == FanPreset.Normal);
+            StylePresetCard(_btnFanPerf,   _dotFanPerf,   s.FanPreset == FanPreset.Performance);
+
+            _suppress = true;
+            _chkFanLinked.IsChecked = s.FanLinkedToPerf;
+            _suppress = false;
+
+            _fanChannelsHost.Children.Clear();
+            bool hasFans = (s.Fans != null && s.Fans.Count > 0);
+            _txtFanChannelsEmpty.Visibility = hasFans ? Visibility.Collapsed : Visibility.Visible;
+            if (!hasFans) return;
+
+            Brush accentBrush = (Brush)_win.Resources["AccentBrush"];
+            Brush trackBg = (Brush)_win.Resources["TrackBg"];
+            int maxRows = Math.Min(s.Fans.Count, 6);
+            for (int i = 0; i < maxRows; i++)
+            {
+                FanChannelSample f = s.Fans[i];
+                if (f == null) continue;
+
+                StackPanel item = new StackPanel { Margin = new Thickness(0, i == 0 ? 0 : 7, 0, 0) };
+                Grid top = new Grid { Margin = new Thickness(0, 0, 0, 3) };
+                top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                TextBlock nameTb = new TextBlock
+                {
+                    Text = string.IsNullOrEmpty(f.Name) ? ("风扇 " + (i + 1)) : f.Name,
+                    FontSize = 12,
+                    Foreground = pri,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                };
+                Grid.SetColumn(nameTb, 0);
+                top.Children.Add(nameTb);
+
+                string valText = "--";
+                if (f.Rpm > 0 && f.DutyPct >= 0) valText = string.Format("{0} RPM · {1}%", f.Rpm, f.DutyPct);
+                else if (f.Rpm > 0) valText = f.Rpm + " RPM";
+                else if (f.Rpm == 0 && f.DutyPct >= 0) valText = string.Format("停转 · {0}%", f.DutyPct);
+                else if (f.Rpm == 0) valText = "停转";
+                else if (f.DutyPct >= 0) valText = f.DutyPct + "%";
+
+                TextBlock valTb = new TextBlock
+                {
+                    Text = valText,
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = sec,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Typography.SetNumeralAlignment(valTb, FontNumeralAlignment.Tabular);
+                Grid.SetColumn(valTb, 1);
+                top.Children.Add(valTb);
+                item.Children.Add(top);
+
+                double ratio = (f.DutyPct >= 0)
+                    ? Math.Max(0.0, Math.Min(1.0, f.DutyPct / 100.0))
+                    : ((f.Rpm > 0) ? Math.Max(0.05, Math.Min(1.0, f.Rpm / 3000.0)) : 0.0);
+                Grid barHost = new Grid { Height = 4 };
+                barHost.Children.Add(new Border { CornerRadius = new CornerRadius(2), Background = trackBg });
+                if (ratio > 0.005)
+                {
+                    Grid fg = new Grid();
+                    fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio, GridUnitType.Star) });
+                    fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.001, 1.0 - ratio), GridUnitType.Star) });
+                    Border fill = new Border { CornerRadius = new CornerRadius(2), Background = accentBrush };
+                    Grid.SetColumn(fill, 0);
+                    fg.Children.Add(fill);
+                    barHost.Children.Add(fg);
+                }
+                item.Children.Add(barHost);
+                _fanChannelsHost.Children.Add(item);
             }
         }
 
@@ -794,6 +949,8 @@ namespace HwCharge
             }
             _chkLowBatLock.IsChecked  = SettingsStore.GetLowBatteryLockEnabled();
             _chkSmartAlerts.IsChecked = SettingsStore.GetSmartAlertsEnabled();
+            if (_lblSmartAlerts != null)
+                _lblSmartAlerts.Text = hasBat ? "高温或慢充时提醒" : "高温时提醒";
             _suppress = false;
 
             _meetBrightRow.Visibility = (hasBat && meetOn) ? Visibility.Visible : Visibility.Collapsed;

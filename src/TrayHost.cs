@@ -94,6 +94,11 @@ namespace HwCharge
         private bool _ecErrorDismissed;
         private string _lastEcErrorRaw;
         private DeviceCapabilities? _capabilitiesOverride;
+        private GpuSample _testGpuOverride;
+        private List<FanChannelSample> _testFansOverride;
+        private GpuSample _lastPrimaryGpu;
+        private List<FanChannelSample> _lastFans;
+        private DateTime _lastFanTickUtc = DateTime.MinValue;
         private bool _hotplugProbePending;
 
         private int _lastFastCpuLoad = 0;
@@ -123,6 +128,16 @@ namespace HwCharge
             _capabilitiesOverride = caps;
             NotifyUiUpdated();
         }
+
+        internal void SetDesktopGpuFanSnapshotForTest(GpuSample gpu, List<FanChannelSample> fans)
+        {
+            _testGpuOverride = gpu;
+            _testFansOverride = fans;
+            NotifyUiUpdated();
+        }
+
+        public FanPreset CurrentFanPreset { get; private set; }
+        public bool FanLinkedToPerf { get; private set; }
 
         public ChargeLimit LastLimit { get; private set; }
         public bool HasLimit { get; private set; }
@@ -182,6 +197,14 @@ namespace HwCharge
             CurrentBrightness = -1;
 
             Hw = HardwareContext.Create(null, true);
+            CurrentFanPreset = (FanPreset)SettingsStore.GetFanPreset();
+            FanLinkedToPerf = SettingsStore.GetFanLinkedToPerf();
+            if (Hw != null && Hw.FanService != null)
+            {
+                Hw.FanService.LinkedToPerfTier = FanLinkedToPerf;
+                Hw.FanService.ApplyPreset(CurrentFanPreset);
+                Hw.FanService.Enabled = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl);
+            }
 
             ProcessEfficiencyHelper.SetEcoMode(true);
 
@@ -278,11 +301,28 @@ namespace HwCharge
                 ProfileId          = (Hw != null && Hw.Profile != null) ? Hw.Profile.Id : "",
                 ProfileDisplayName = (Hw != null && Hw.Profile != null) ? Hw.Profile.DisplayName : "",
                 ThermalZones       = BuildThermalZoneSamples(LastTelemetry),
-                Fans               = BuildFanSamples(LastTelemetry),
-                Gpus               = BuildGpuSamples(LastTelemetry)
+                Fans               = BuildEffectiveFans(LastTelemetry),
+                Gpus               = BuildGpuSamples(LastTelemetry),
+                FanPreset          = CurrentFanPreset,
+                FanLinkedToPerf    = FanLinkedToPerf,
+                FanControlActive   = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl),
+                PrimaryGpu         = GetEffectivePrimaryGpu()
             };
             _ring.CopyTo(s);
             return s;
+        }
+
+        private GpuSample GetEffectivePrimaryGpu()
+        {
+            if (_testGpuOverride != null) return _testGpuOverride;
+            return _lastPrimaryGpu;
+        }
+
+        private List<FanChannelSample> BuildEffectiveFans(HardwareTelemetry t)
+        {
+            if (_testFansOverride != null) return _testFansOverride;
+            if (_lastFans != null && _lastFans.Count > 0) return _lastFans;
+            return BuildFanSamples(t);
         }
 
         private List<ThermalZoneSample> BuildThermalZoneSamples(HardwareTelemetry t)
@@ -313,6 +353,12 @@ namespace HwCharge
         private List<GpuSample> BuildGpuSamples(HardwareTelemetry t)
         {
             List<GpuSample> list = new List<GpuSample>(1);
+            GpuSample eff = GetEffectivePrimaryGpu();
+            if (eff != null)
+            {
+                list.Add(eff);
+                return list;
+            }
             GpuSample g = new GpuSample();
             g.Name = (Hw != null && Hw.Fingerprint != null && Hw.Fingerprint.GpuNames.Count > 0)
                 ? Hw.Fingerprint.GpuNames[0]
@@ -509,6 +555,12 @@ namespace HwCharge
             BatteryPowerStatus pwr = WmiBatteryClient.GetBatteryPowerStatus();
             LastPower = pwr;
 
+            double desktopCpuW = pkgW;
+            int desktopCpuT = tempC;
+            RefreshDesktopSensorsAndTickFans(ref desktopCpuW, ref desktopCpuT, now);
+            pkgW = desktopCpuW;
+            tempC = desktopCpuT;
+
             _lastFastCpuLoad = load;
             _lastFastPowerW  = graphW;
             _lastFastOnAc    = onAc;
@@ -646,6 +698,11 @@ namespace HwCharge
                      : AudioMode == NahimicAudioMode.PureOff ? 3
                      : AudioMode == NahimicAudioMode.Smart ? 0 : -1;
             };
+            Func<int> readFanIdx = delegate
+            {
+                return CurrentFanPreset == FanPreset.Silent ? 0
+                     : CurrentFanPreset == FanPreset.Performance ? 2 : 1;
+            };
             Func<bool> readAudOk = delegate { return AudioMode != NahimicAudioMode.Unavailable; };
             Func<bool> readNotLowBat = delegate { return !_rules.LowBatteryLocked; };
 
@@ -668,9 +725,16 @@ namespace HwCharge
                 new FluentMenuOption { Text = "音乐", IsEnabled = readAudOk(), ReadEnabled = readAudOk, OnSelect = delegate { SetAudioModeAsync(NahimicAudioMode.Music); } },
                 new FluentMenuOption { Text = "原声", IsEnabled = readAudOk(), ReadEnabled = readAudOk, OnSelect = delegate { SetAudioModeAsync(NahimicAudioMode.PureOff); } }
             };
+            var fanOpts = new List<FluentMenuOption>
+            {
+                new FluentMenuOption { Text = "静谧", OnSelect = delegate { SetFanPresetAsync(FanPreset.Silent); } },
+                new FluentMenuOption { Text = "常规", OnSelect = delegate { SetFanPresetAsync(FanPreset.Normal); } },
+                new FluentMenuOption { Text = "性能", OnSelect = delegate { SetFanPresetAsync(FanPreset.Performance); } }
+            };
 
             bool hasChgLim = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasChargeLimit);
             bool hasAud = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasAudioProfiles);
+            bool hasFanCtrl = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl);
             bool canHz = (LastDisplay.HasInternalPanel && !LastDisplay.IsCloned && LastDisplay.MaxHz > LastDisplay.MinHz)
                       || (!LastDisplay.HasInternalPanel && LastDisplay.HasPrimaryExternalSwitchableHz);
 
@@ -680,6 +744,8 @@ namespace HwCharge
             };
             if (hasChgLim)
                 items.Add(FluentMenuItem.Segmented("充电", chargeOpts, readChargeIdx(), readChargeIdx));
+            if (hasFanCtrl)
+                items.Add(FluentMenuItem.Segmented("风扇", fanOpts, readFanIdx(), readFanIdx));
             if (hasAud)
                 items.Add(FluentMenuItem.Segmented("音效", audioOpts, readAudioIdx(), readAudioIdx));
 
@@ -753,7 +819,13 @@ namespace HwCharge
                     _lastSampleUtc = now;
                 }
                 LastPower = WmiBatteryClient.GetBatteryPowerStatus();
-                LastTelemetry = HardwareControls.ReadTelemetry(HasLimit ? LastLimit.Upper : 0, BiosTurboActive);
+                HardwareTelemetry tele = HardwareControls.ReadTelemetry(HasLimit ? LastLimit.Upper : 0, BiosTurboActive);
+                double desktopCpuW = tele.CpuPackageWatts;
+                int desktopCpuT = tele.CpuTempC;
+                RefreshDesktopSensorsAndTickFans(ref desktopCpuW, ref desktopCpuT, now);
+                if (tele.CpuPackageWatts <= 0.05 && desktopCpuW > 0.05) tele.CpuPackageWatts = desktopCpuW;
+                if (tele.CpuTempC <= 0 && desktopCpuT > 0) tele.CpuTempC = desktopCpuT;
+                LastTelemetry = tele;
                 if (SmuTuner.IsInitialized && (now - _lastSmuRefreshUtc).TotalSeconds >= 4.0)
                 {
                     _lastSmuRefreshUtc = now;
@@ -804,6 +876,121 @@ namespace HwCharge
             return TuningPreset.Balanced;
         }
 
+        private static FanPreset MapPerfTierToFanPreset(PerfTier tier)
+        {
+            if (tier == PerfTier.QuietMeeting) return FanPreset.Silent;
+            if (tier == PerfTier.FullBoost) return FanPreset.Performance;
+            return FanPreset.Normal;
+        }
+
+        public void SetFanPresetAsync(FanPreset preset)
+        {
+            CurrentFanPreset = preset;
+            SettingsStore.SetFanPreset((int)preset);
+            NotifyUiUpdated();
+            Task.Run(delegate
+            {
+                if (Hw != null && Hw.FanService != null)
+                {
+                    Hw.FanService.ApplyPreset(preset);
+                    if (EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl))
+                    {
+                        double cpuT = LastTelemetry.CpuTempC > 0 ? (double)LastTelemetry.CpuTempC : (double)_lastFastTempC;
+                        double gpuT = (_lastPrimaryGpu != null && _lastPrimaryGpu.TempC > 0) ? (double)_lastPrimaryGpu.TempC : -1.0;
+                        Hw.FanService.Tick(cpuT, gpuT, 2.0);
+                    }
+                }
+                NotifyUiUpdated();
+            });
+        }
+
+        public void SetFanLinkedToPerf(bool linked)
+        {
+            FanLinkedToPerf = linked;
+            SettingsStore.SetFanLinkedToPerf(linked);
+            if (Hw != null && Hw.FanService != null)
+            {
+                Hw.FanService.LinkedToPerfTier = linked;
+            }
+            if (linked)
+            {
+                FanPreset synced = MapPerfTierToFanPreset(CurrentPerfTier);
+                SetFanPresetAsync(synced);
+            }
+            else
+            {
+                NotifyUiUpdated();
+            }
+        }
+
+        public void RestoreFansAutoAsync()
+        {
+            Task.Run(delegate
+            {
+                if (Hw != null && Hw.FanService != null)
+                {
+                    Hw.FanService.RestoreAllAuto();
+                    ShowNotice("已恢复主板自动风扇策略", false);
+                }
+                NotifyUiUpdated();
+            });
+        }
+
+        private void RefreshDesktopSensorsAndTickFans(ref double cpuPkgW, ref int cpuTempC, DateTime nowUtc)
+        {
+            if (Hw == null) return;
+            try
+            {
+                if (Hw.NvidiaGpu != null && Hw.NvidiaGpu.IsAvailable)
+                {
+                    _lastPrimaryGpu = Hw.NvidiaGpu.ReadPrimaryGpu();
+                }
+            }
+            catch { }
+
+            try
+            {
+                if (Hw.IntelRapl != null && Hw.IntelRapl.IsAvailable)
+                {
+                    SmuLimits rapl = Hw.IntelRapl.ReadLimits();
+                    if (rapl != null && rapl.Ok)
+                    {
+                        if (LastSmu == null || !LastSmu.Ok)
+                            LastSmu = rapl;
+                        if (cpuPkgW <= 0.05 && rapl.StapmValue > 0.05)
+                            cpuPkgW = rapl.StapmValue;
+                        if (cpuTempC <= 0 && rapl.TctlValue > 1.0)
+                            cpuTempC = (int)Math.Round(rapl.TctlValue);
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                if (Hw.FanController != null && Hw.FanController.CanRead)
+                {
+                    _lastFans = Hw.FanController.ReadFans();
+                }
+            }
+            catch { }
+
+            try
+            {
+                if (Hw.FanService != null && EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl))
+                {
+                    double dt = (_lastFanTickUtc == DateTime.MinValue) ? 2.0 : (nowUtc - _lastFanTickUtc).TotalSeconds;
+                    if (_lastFanTickUtc == DateTime.MinValue || dt >= 1.8)
+                    {
+                        _lastFanTickUtc = nowUtc;
+                        double gpuT = (_lastPrimaryGpu != null && _lastPrimaryGpu.TempC > 0) ? (double)_lastPrimaryGpu.TempC : -1.0;
+                        Hw.FanService.Tick(cpuTempC > 0 ? (double)cpuTempC : -1.0, gpuT, dt);
+                    }
+                }
+            }
+            catch { }
+        }
+
         public void SetPerfTierAsync(PerfTier target)
         {
             if (_rules.LowBatteryLocked && target != PerfTier.QuietMeeting)
@@ -831,6 +1018,13 @@ namespace HwCharge
                 if (ok)
                 {
                     SettingsStore.SetTuningPreset((int)nextPreset);
+                    if (Hw != null && Hw.FanService != null && Hw.FanService.LinkedToPerfTier)
+                    {
+                        FanPreset fp = MapPerfTierToFanPreset(target);
+                        CurrentFanPreset = fp;
+                        SettingsStore.SetFanPreset((int)fp);
+                        Hw.FanService.ApplyPreset(fp);
+                    }
                     // 同步写入对应预设功耗墙并刷新 SMU 读数
                     int st, fa, sl, tc, fm;
                     SmuTuner.GetPresetParams(nextPreset, Hw != null ? Hw.Profile : null, out st, out fa, out sl, out tc, out fm);
@@ -1505,6 +1699,21 @@ namespace HwCharge
             }
 
             LastTelemetry = HardwareControls.ReadTelemetry(HasLimit ? LastLimit.Upper : 0, BiosTurboActive);
+            double desktopCpuW = LastTelemetry.CpuPackageWatts;
+            int desktopCpuT = LastTelemetry.CpuTempC;
+            RefreshDesktopSensorsAndTickFans(ref desktopCpuW, ref desktopCpuT, DateTime.UtcNow);
+            if (LastTelemetry.CpuPackageWatts <= 0.05 && desktopCpuW > 0.05)
+            {
+                HardwareTelemetry patched = LastTelemetry;
+                patched.CpuPackageWatts = desktopCpuW;
+                LastTelemetry = patched;
+            }
+            if (LastTelemetry.CpuTempC <= 0 && desktopCpuT > 0)
+            {
+                HardwareTelemetry patched2 = LastTelemetry;
+                patched2.CpuTempC = desktopCpuT;
+                LastTelemetry = patched2;
+            }
             UpdateTelemetryAndRing(LastTelemetry, false);
         }
 
@@ -1710,6 +1919,11 @@ namespace HwCharge
         {
             if (_disposed) return;
             _disposed = true;
+
+            if (Hw != null && Hw.FanService != null)
+            {
+                try { Hw.FanService.RestoreAllAuto(); } catch { }
+            }
 
             if (KeepAwakeOn) HardwareControls.SetKeepAwake(false);
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;

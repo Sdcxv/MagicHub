@@ -41,6 +41,11 @@ namespace HwCharge
         public List<FanChannelSample> Fans;
         public List<GpuSample> Gpus;
 
+        public FanPreset FanPreset;
+        public bool FanLinkedToPerf;
+        public bool FanControlActive;
+        public GpuSample PrimaryGpu;
+
         public double[] CpuLoadHist;
         public double[] PowerHist;
         public double[] CpuPkgHist;

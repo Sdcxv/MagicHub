@@ -7,13 +7,6 @@ using Microsoft.Win32;
 
 namespace HwCharge
 {
-    internal enum PerfTier
-    {
-        QuietMeeting = 0,   // 省电静音：2.4GHz 封顶 + 关睿频 + 被动散热
-        BalancedOffice = 1, // 平衡智能：BIOS 35W STAPM (离电 3.5G 均衡)
-        FullBoost = 2       // 高能释放：BIOS 50W STAPM (离电全速)
-    }
-
     internal enum PowerFlowKind
     {
         AcBypass = 0,       // 插电停充直供 (0.0W 电池净流，零损耗)

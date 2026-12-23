@@ -76,6 +76,7 @@ namespace HwCharge
         private int _toastGen;
         private int _lastDockIdx = -1;
         private bool _isPinned;
+        private double _lastTargetHeight = 520.0;
         private DateTime _lastHiddenUtc = DateTime.MinValue;
 
         public DateTime LastDeactivateUtc { get; private set; }
@@ -83,6 +84,7 @@ namespace HwCharge
         public bool IsDarkTheme { get { return _isDarkTheme; } }
         public bool IsPinned { get { return _isPinned; } }
 
+        private Grid _shellRoot;
         private Grid _pageHost;
         private Border _turboTopGlow;
         private int _lastGlowTier = -1;
@@ -170,6 +172,7 @@ namespace HwCharge
             Resources.MergedDictionaries.Add(tokens);
 
             Grid shell = XamlLoader.LoadResource<Grid>("PanelWindow.xaml");
+            _shellRoot = shell;
             Content = shell;
 
             _pageHost        = (Grid)shell.FindName("PageHost");
@@ -682,6 +685,26 @@ namespace HwCharge
             if (IsVisible) RenderFromHostSnapshot();
         }
 
+        private void ApplyAdaptiveHeight(HubState s)
+        {
+            double targetH = 520.0;
+            if (_currentPage == PanelPage.Control && _homePage != null && !_homePage.HasMiddleCard)
+                targetH = 416.0;
+
+            _lastTargetHeight = targetH;
+            if (Math.Abs(Height - targetH) > 0.5 || Math.Abs(MinHeight - targetH) > 0.5 || Math.Abs(MaxHeight - targetH) > 0.5)
+            {
+                if (IsVisible)
+                    Top += (Height - targetH);
+                Width = 360.0;
+                MinHeight = targetH;
+                MaxHeight = targetH;
+                Height = targetH;
+            }
+            if (_shellRoot != null && Math.Abs(_shellRoot.Height - targetH) > 0.5)
+                _shellRoot.Height = targetH;
+        }
+
         public void RenderFromHostSnapshot()
         {
             HubState state = _host.BuildSnapshot();
@@ -723,6 +746,7 @@ namespace HwCharge
                 case PanelPage.Settings: _settingsPage.Render(state); break;
             }
 
+            ApplyAdaptiveHeight(state);
             UpdateToast(state);
         }
 

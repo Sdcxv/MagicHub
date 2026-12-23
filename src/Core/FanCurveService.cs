@@ -1,0 +1,396 @@
+using System;
+using System.Collections.Generic;
+using Microsoft.Win32;
+
+namespace HwCharge
+{
+    internal sealed class CompositeFanController : IFanController
+    {
+        private readonly List<IFanController> _children = new List<IFanController>();
+        private readonly Dictionary<string, IFanController> _owners = new Dictionary<string, IFanController>(StringComparer.OrdinalIgnoreCase);
+        private readonly object _lock = new object();
+
+        public CompositeFanController(IEnumerable<IFanController> controllers)
+        {
+            if (controllers == null) return;
+            foreach (IFanController c in controllers)
+            {
+                if (c != null) _children.Add(c);
+            }
+        }
+
+        public int ChildCount { get { return _children.Count; } }
+        public string Name { get { return "CompositeFanController"; } }
+        public int Priority { get { return 90; } }
+
+        public bool CanRead
+        {
+            get
+            {
+                for (int i = 0; i < _children.Count; i++)
+                {
+                    if (_children[i].CanRead) return true;
+                }
+                return false;
+            }
+        }
+
+        public bool CanControl
+        {
+            get
+            {
+                for (int i = 0; i < _children.Count; i++)
+                {
+                    if (_children[i].CanControl) return true;
+                }
+                return false;
+            }
+        }
+
+        public List<FanChannelSample> ReadFans()
+        {
+            List<FanChannelSample> result = new List<FanChannelSample>();
+            lock (_lock)
+            {
+                for (int i = 0; i < _children.Count; i++)
+                {
+                    IFanController child = _children[i];
+                    List<FanChannelSample> samples = null;
+                    try { samples = child.ReadFans(); } catch { }
+                    if (samples == null) continue;
+                    for (int j = 0; j < samples.Count; j++)
+                    {
+                        FanChannelSample s = samples[j];
+                        if (s == null) continue;
+                        result.Add(s);
+                        if (!string.IsNullOrEmpty(s.Id))
+                        {
+                            _owners[s.Id] = child;
+                        }
+                    }
+                }
+            }
+            return result;
+        }
+
+        public bool SetDuty(string id, int pct)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+
+            IFanController owner = null;
+            lock (_lock)
+            {
+                _owners.TryGetValue(id, out owner);
+            }
+
+            if (owner != null)
+            {
+                try { return owner.SetDuty(id, pct); }
+                catch { return false; }
+            }
+
+            for (int i = 0; i < _children.Count; i++)
+            {
+                if (!_children[i].CanControl) continue;
+                try
+                {
+                    if (_children[i].SetDuty(id, pct))
+                    {
+                        lock (_lock) { _owners[id] = _children[i]; }
+                        return true;
+                    }
+                }
+                catch { }
+            }
+            return false;
+        }
+
+        public bool RestoreAllAuto()
+        {
+            bool allOk = true;
+            for (int i = 0; i < _children.Count; i++)
+            {
+                try
+                {
+                    if (!_children[i].RestoreAllAuto()) allOk = false;
+                }
+                catch
+                {
+                    allOk = false;
+                }
+            }
+            return allOk;
+        }
+    }
+
+    internal sealed class FanCurveService : IDisposable
+    {
+        private readonly object _lock = new object();
+        private readonly IFanController _controller;
+        private readonly Dictionary<string, FanCurveConfig> _configs = new Dictionary<string, FanCurveConfig>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, FanCurveChannelState> _states = new Dictionary<string, FanCurveChannelState>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _groups = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _tempSources = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, int> _lastAppliedDuty = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        private DateTime _resumeReapplyAfterUtc = DateTime.MinValue;
+        private bool _eventsHooked;
+        private bool _disposed;
+
+        public FanPreset CurrentPreset { get; set; }
+        public bool LinkedToPerfTier { get; set; }
+        public bool Enabled { get; set; }
+        public IFanController Controller { get { return _controller; } }
+        public Dictionary<string, FanCurveConfig> ChannelConfigs { get { return _configs; } }
+        public Dictionary<string, FanCurveChannelState> ChannelStates { get { return _states; } }
+
+        public FanCurveService(IFanController controller)
+        {
+            _controller = controller;
+            CurrentPreset = FanPreset.Normal;
+            LinkedToPerfTier = true;
+            Enabled = false;
+            HookLifecycleEvents();
+        }
+
+        private void HookLifecycleEvents()
+        {
+            try
+            {
+                AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
+                SystemEvents.PowerModeChanged += OnPowerModeChanged;
+                _eventsHooked = true;
+            }
+            catch { }
+        }
+
+        private void UnhookLifecycleEvents()
+        {
+            if (!_eventsHooked) return;
+            _eventsHooked = false;
+            try { AppDomain.CurrentDomain.ProcessExit -= OnProcessExit; } catch { }
+            try { SystemEvents.PowerModeChanged -= OnPowerModeChanged; } catch { }
+        }
+
+        private void OnProcessExit(object sender, EventArgs e)
+        {
+            RestoreAllAuto();
+        }
+
+        private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+        {
+            if (e.Mode == PowerModes.Suspend)
+            {
+                RestoreAllAuto();
+            }
+            else if (e.Mode == PowerModes.Resume)
+            {
+                lock (_lock)
+                {
+                    _resumeReapplyAfterUtc = DateTime.UtcNow.AddSeconds(3.0);
+                    _lastAppliedDuty.Clear();
+                }
+            }
+        }
+
+        public void ConfigureFromProfile(DeviceProfile profile, List<FanChannelSample> detectedFans, FanPreset preset)
+        {
+            lock (_lock)
+            {
+                CurrentPreset = preset;
+                _configs.Clear();
+                _states.Clear();
+                _groups.Clear();
+                _tempSources.Clear();
+                _lastAppliedDuty.Clear();
+
+                if (detectedFans == null || detectedFans.Count == 0) return;
+
+                for (int i = 0; i < detectedFans.Count; i++)
+                {
+                    FanChannelSample fan = detectedFans[i];
+                    if (fan == null || string.IsNullOrEmpty(fan.Id) || !fan.CanControl) continue;
+
+                    FanChannelSpec spec = FindMatchingSpec(profile, fan);
+                    string group = InferGroup(fan, spec);
+                    string tempSource = InferTempSource(group, spec);
+                    int minDuty = (spec != null && spec.MinDutyPct >= 0 && spec.MinDutyPct <= 100)
+                        ? spec.MinDutyPct
+                        : (group == "Gpu" ? 30 : 25);
+
+                    FanCurveConfig cfg = new FanCurveConfig();
+                    cfg.ChannelId = fan.Id;
+                    cfg.MinDutyPct = minDuty;
+                    cfg.Points = FanCurveEngine.GetDefaultCurve(preset, group);
+                    cfg.EmergencyTempC = group == "Gpu" ? 88 : 95;
+
+                    _configs[fan.Id] = cfg;
+                    _states[fan.Id] = new FanCurveChannelState();
+                    _groups[fan.Id] = group;
+                    _tempSources[fan.Id] = tempSource;
+                }
+            }
+        }
+
+        private static FanChannelSpec FindMatchingSpec(DeviceProfile profile, FanChannelSample fan)
+        {
+            if (profile == null || profile.FanChannels == null) return null;
+            for (int i = 0; i < profile.FanChannels.Count; i++)
+            {
+                FanChannelSpec s = profile.FanChannels[i];
+                if (s == null) continue;
+                if (string.Equals(s.HwId, fan.Id, StringComparison.OrdinalIgnoreCase)) return s;
+            }
+            for (int i = 0; i < profile.FanChannels.Count; i++)
+            {
+                FanChannelSpec s = profile.FanChannels[i];
+                if (s == null) continue;
+                if (!string.IsNullOrEmpty(s.Label) && string.Equals(s.Label, fan.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return s;
+                }
+            }
+            return null;
+        }
+
+        private static string InferGroup(FanChannelSample fan, FanChannelSpec spec)
+        {
+            if (spec != null && !string.IsNullOrEmpty(spec.Group)) return spec.Group;
+            string id = (fan.Id ?? "").ToLowerInvariant();
+            string name = (fan.Name ?? "").ToLowerInvariant();
+            if (id.StartsWith("nvml") || id.StartsWith("nvapi") || name.Contains("gpu")) return "Gpu";
+            if (name.Contains("cpu")) return "Cpu";
+            return "Chassis";
+        }
+
+        private static string InferTempSource(string group, FanChannelSpec spec)
+        {
+            if (spec != null && !string.IsNullOrEmpty(spec.TempSource))
+            {
+                string ts = spec.TempSource.Trim();
+                if (string.Equals(ts, "CpuPkg", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(ts, "GpuCore", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(ts, "MaxCpuGpu", StringComparison.OrdinalIgnoreCase))
+                {
+                    return ts;
+                }
+                if (ts.IndexOf("GPU", StringComparison.OrdinalIgnoreCase) >= 0) return "GpuCore";
+                if (ts.IndexOf("CPU", StringComparison.OrdinalIgnoreCase) >= 0) return "CpuPkg";
+            }
+            if (string.Equals(group, "Gpu", StringComparison.OrdinalIgnoreCase)) return "GpuCore";
+            if (string.Equals(group, "Cpu", StringComparison.OrdinalIgnoreCase)) return "CpuPkg";
+            return "MaxCpuGpu";
+        }
+
+        public void ApplyPreset(FanPreset preset)
+        {
+            lock (_lock)
+            {
+                CurrentPreset = preset;
+                foreach (KeyValuePair<string, FanCurveConfig> kv in _configs)
+                {
+                    string group = "Cpu";
+                    _groups.TryGetValue(kv.Key, out group);
+                    kv.Value.Points = FanCurveEngine.GetDefaultCurve(preset, group);
+                }
+                _lastAppliedDuty.Clear();
+            }
+        }
+
+        public int Tick(double cpuTempC, double gpuTempC, double dtSec)
+        {
+            if (!Enabled || _controller == null || !_controller.CanControl) return 0;
+
+            int updated = 0;
+            List<KeyValuePair<string, int>> pendingWrites = new List<KeyValuePair<string, int>>();
+
+            lock (_lock)
+            {
+                if (_disposed || DateTime.UtcNow < _resumeReapplyAfterUtc) return 0;
+
+                foreach (KeyValuePair<string, FanCurveConfig> kv in _configs)
+                {
+                    string id = kv.Key;
+                    FanCurveConfig cfg = kv.Value;
+                    FanCurveChannelState state;
+                    if (!_states.TryGetValue(id, out state)) continue;
+
+                    string src = "CpuPkg";
+                    _tempSources.TryGetValue(id, out src);
+
+                    double temp = SelectTemperature(src, cpuTempC, gpuTempC);
+                    if (double.IsNaN(temp) || double.IsInfinity(temp) || temp <= 0.0) continue;
+
+                    bool isEmergency;
+                    int duty = state.Evaluate(temp, dtSec, cfg, out isEmergency);
+                    if (isEmergency) duty = 100;
+
+                    int prevDuty;
+                    bool hasPrev = _lastAppliedDuty.TryGetValue(id, out prevDuty);
+                    if (isEmergency || !hasPrev || prevDuty != duty)
+                    {
+                        pendingWrites.Add(new KeyValuePair<string, int>(id, duty));
+                    }
+                }
+            }
+
+            for (int i = 0; i < pendingWrites.Count; i++)
+            {
+                string id = pendingWrites[i].Key;
+                int duty = pendingWrites[i].Value;
+                bool ok = false;
+                try { ok = _controller.SetDuty(id, duty); } catch { }
+                if (ok)
+                {
+                    lock (_lock) { _lastAppliedDuty[id] = duty; }
+                    updated++;
+                }
+            }
+            return updated;
+        }
+
+        private static double SelectTemperature(string source, double cpuTempC, double gpuTempC)
+        {
+            bool cpuValid = !double.IsNaN(cpuTempC) && !double.IsInfinity(cpuTempC) && cpuTempC > 0.0;
+            bool gpuValid = !double.IsNaN(gpuTempC) && !double.IsInfinity(gpuTempC) && gpuTempC > 0.0;
+
+            if (string.Equals(source, "GpuCore", StringComparison.OrdinalIgnoreCase))
+            {
+                return gpuValid ? gpuTempC : (cpuValid ? cpuTempC : -1.0);
+            }
+            if (string.Equals(source, "MaxCpuGpu", StringComparison.OrdinalIgnoreCase))
+            {
+                if (cpuValid && gpuValid) return Math.Max(cpuTempC, gpuTempC);
+                if (cpuValid) return cpuTempC;
+                if (gpuValid) return gpuTempC;
+                return -1.0;
+            }
+            return cpuValid ? cpuTempC : (gpuValid ? gpuTempC : -1.0);
+        }
+
+        public void RestoreAllAuto()
+        {
+            IFanController ctrl;
+            lock (_lock)
+            {
+                ctrl = _controller;
+                _lastAppliedDuty.Clear();
+            }
+            if (ctrl != null)
+            {
+                try { ctrl.RestoreAllAuto(); } catch { }
+            }
+        }
+
+        public void Dispose()
+        {
+            lock (_lock)
+            {
+                if (_disposed) return;
+                _disposed = true;
+            }
+            UnhookLifecycleEvents();
+            RestoreAllAuto();
+        }
+    }
+}
