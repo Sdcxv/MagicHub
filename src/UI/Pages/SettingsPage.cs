@@ -743,9 +743,10 @@ namespace HwCharge
 
         private void RenderFanTab(HubState s, Brush pri, Brush sec, Brush muted)
         {
-            StylePresetCard(_btnFanSilent, _dotFanSilent, s.FanPreset == FanPreset.Silent);
-            StylePresetCard(_btnFanNormal, _dotFanNormal, s.FanPreset == FanPreset.Normal);
-            StylePresetCard(_btnFanPerf,   _dotFanPerf,   s.FanPreset == FanPreset.Performance);
+            bool fanActive = s.FanControlActive;
+            StylePresetCard(_btnFanSilent, _dotFanSilent, fanActive && s.FanPreset == FanPreset.Silent);
+            StylePresetCard(_btnFanNormal, _dotFanNormal, fanActive && s.FanPreset == FanPreset.Normal);
+            StylePresetCard(_btnFanPerf,   _dotFanPerf,   fanActive && s.FanPreset == FanPreset.Performance);
 
             bool hasDgpu = (s.PrimaryGpu != null && s.PrimaryGpu.IsDiscrete);
             _fanSrcSegBorder.Visibility = hasDgpu ? Visibility.Visible : Visibility.Collapsed;

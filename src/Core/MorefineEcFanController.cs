@@ -59,6 +59,7 @@ namespace HwCharge
         private const int EmergencyTempC = 92;
         private const int EmergencyReleaseC = 88;
         private const int ResumeRevalidateDelayMs = 3000;
+        private const double ReprobeIntervalSec = 30.0;
 
         private readonly IRing0Bus _bus;
         private readonly object _lock = new object();
@@ -71,6 +72,7 @@ namespace HwCharge
         private string _gateReason = "";
         private Timer _resumeTimer;
         private int _lastTempC = -1;
+        private DateTime _lastProbeUtc = DateTime.MinValue;
 
         public MorefineEcFanController(IRing0Bus bus)
         {
@@ -153,6 +155,7 @@ namespace HwCharge
                 _canRead = p.BusOk && p.ReadOk;
                 _canControl = p.GateOk;
                 _gateReason = p.GateReason ?? "";
+                _lastProbeUtc = DateTime.UtcNow;
                 if (p.BusOk && p.ReadOk && p.TempC > 0 && p.TempC < 130) _lastTempC = p.TempC;
             }
         }
@@ -209,28 +212,49 @@ namespace HwCharge
             {
                 if (_disposed || _bus == null) return false;
 
-                // 写前重新校验指纹（含 SMU Tctl 温差），避免环境漂移后盲写。
-                MorefineEcProbe p = Probe(_bus);
-                if (!p.BusOk || !p.ReadOk)
+                // 常规 2 秒轮询复用最近 30 秒内通过的指纹，只读 EC[0x62] 做高温急停；到期或未通过时才重跑完整指纹
+                int curTempC;
+                bool needFullProbe = !_canControl
+                    || _lastProbeUtc == DateTime.MinValue
+                    || (DateTime.UtcNow - _lastProbeUtc).TotalSeconds >= ReprobeIntervalSec;
+
+                if (needFullProbe)
                 {
-                    _canRead = false;
-                    _canControl = false;
-                    _gateReason = p.BusOk ? p.ReadError : p.BusError;
-                    return false;
+                    MorefineEcProbe p = Probe(_bus);
+                    if (!p.BusOk || !p.ReadOk)
+                    {
+                        _canRead = false;
+                        _canControl = false;
+                        _gateReason = p.BusOk ? p.ReadError : p.BusError;
+                        return false;
+                    }
+
+                    ApplyProbe(p);
+                    if (!p.GateOk)
+                    {
+                        if (p.Mode == 1) SafeWriteAuto();
+                        return false;
+                    }
+                    curTempC = p.TempC;
+                }
+                else
+                {
+                    if (!_bus.IsAvailable)
+                    {
+                        _canRead = false;
+                        _canControl = false;
+                        return false;
+                    }
+                    byte tNow;
+                    if (!EcRead(_bus, 0x62, out tNow))
+                    {
+                        return false;
+                    }
+                    curTempC = tNow;
+                    if (curTempC > 0 && curTempC < 130) _lastTempC = curTempC;
                 }
 
-                _canRead = true;
-                _canControl = p.GateOk;
-                _gateReason = p.GateReason ?? "";
-                if (p.TempC > 0 && p.TempC < 130) _lastTempC = p.TempC;
-
-                if (!p.GateOk)
-                {
-                    if (p.Mode == 1) SafeWriteAuto();
-                    return false;
-                }
-
-                if (p.TempC >= EmergencyTempC)
+                if (curTempC >= EmergencyTempC)
                 {
                     // 高温急停：交还 EC 自动曲线（EC 原厂 93 C -> 95%，95 C -> 100%）。
                     _highTempLatched = true;
@@ -240,7 +264,7 @@ namespace HwCharge
 
                 if (_highTempLatched)
                 {
-                    if (p.TempC > EmergencyReleaseC)
+                    if (curTempC > EmergencyReleaseC)
                     {
                         SafeWriteAuto();
                         return false;

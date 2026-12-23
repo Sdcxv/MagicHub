@@ -201,6 +201,7 @@ namespace HwCharge
         private volatile bool _smuLimitsManagedByApp;
         private DateTime _lastSmuDriftFixUtc = DateTime.MinValue;
         private int _smuApplySeq;
+        private volatile bool _fanAutoPaused;
         private bool _disposed;
 
         public TrayHost(bool startHidden, EventWaitHandle showEvent)
@@ -331,7 +332,7 @@ namespace HwCharge
                 FanPreset                = CurrentFanPreset,
                 FanTempSource            = CurrentFanTempSource,
                 FanLinkedToPerf          = FanLinkedToPerf,
-                FanControlActive         = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl),
+                FanControlActive         = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl) && !_fanAutoPaused,
                 PrimaryGpu               = GetEffectivePrimaryGpu(),
                 AfterburnerAvailable     = GetEffectiveAbAvailable(),
                 AfterburnerSlots         = GetEffectiveAbSlots(),
@@ -1128,6 +1129,7 @@ namespace HwCharge
 
         public void SetFanPresetAsync(FanPreset preset)
         {
+            _fanAutoPaused = false;
             CurrentFanPreset = preset;
             SettingsStore.SetFanPreset((int)preset);
             NotifyUiUpdated();
@@ -1135,10 +1137,13 @@ namespace HwCharge
             {
                 if (Hw != null && Hw.FanService != null)
                 {
+                    Hw.FanService.Enabled = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl);
                     Hw.FanService.ApplyPreset(preset);
                     if (EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl))
                     {
-                        double cpuT = LastTelemetry.CpuTempC > 0 ? (double)LastTelemetry.CpuTempC : (double)_lastFastTempC;
+                        double cpuT = (Hw.MorefineFan != null && Hw.MorefineFan.LastTempC > 0)
+                            ? (double)Hw.MorefineFan.LastTempC
+                            : (LastTelemetry.CpuTempC > 0 ? (double)LastTelemetry.CpuTempC : (double)_lastFastTempC);
                         double gpuT = (_lastPrimaryGpu != null && _lastPrimaryGpu.TempC > 0) ? (double)_lastPrimaryGpu.TempC : -1.0;
                         Hw.FanService.Tick(cpuT, gpuT, 2.0);
                     }
@@ -1249,12 +1254,15 @@ namespace HwCharge
 
         public void RestoreFansAutoAsync()
         {
+            _fanAutoPaused = true;
+            NotifyUiUpdated();
             Task.Run(delegate
             {
                 if (Hw != null && Hw.FanService != null)
                 {
+                    Hw.FanService.Enabled = false;
                     Hw.FanService.RestoreAllAuto();
-                    ShowNotice("已恢复主板自动风扇策略", false);
+                    ShowNotice("已恢复自动风扇策略", false);
                 }
                 NotifyUiUpdated();
             });
@@ -1319,7 +1327,7 @@ namespace HwCharge
 
             try
             {
-                if (Hw.FanService != null && EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl))
+                if (Hw.FanService != null && !_fanAutoPaused && EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl))
                 {
                     double dt = (_lastFanTickUtc == DateTime.MinValue) ? 2.0 : (nowUtc - _lastFanTickUtc).TotalSeconds;
                     if (_lastFanTickUtc == DateTime.MinValue || dt >= 1.8)
@@ -1362,6 +1370,8 @@ namespace HwCharge
                     SettingsStore.SetTuningPreset((int)nextPreset);
                     if (Hw != null && Hw.FanService != null && Hw.FanService.LinkedToPerfTier)
                     {
+                        _fanAutoPaused = false;
+                        Hw.FanService.Enabled = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl);
                         FanPreset fp = MapPerfTierToFanPreset(target);
                         CurrentFanPreset = fp;
                         SettingsStore.SetFanPreset((int)fp);
@@ -1750,6 +1760,9 @@ namespace HwCharge
         public string BuildAllReadingsText()
         {
             HardwareTelemetry t = LastTelemetry;
+            bool hasBat = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasBattery);
+            bool hasChgLim = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasChargeLimit);
+            GpuSample dg = GetEffectivePrimaryGpu();
             StringBuilder sb = new StringBuilder();
             sb.AppendLine("MagicHub 硬件读数快照  " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             sb.AppendLine("----------------------------------------");
@@ -1759,32 +1772,89 @@ namespace HwCharge
                 t.CpuPackageWatts > 0.05 ? string.Format("{0:F1} W", t.CpuPackageWatts) : "--",
                 FmtTemp(t.CpuTempC));
             if (LastSmu != null && LastSmu.Ok)
-                sb.AppendFormat("SMU 限制: 持续 {0:F0} W | 瞬时 {1:F0} W | 慢速 {2:F0} W | 温度墙 {3:F0} ℃\r\n", LastSmu.StapmLimit, LastSmu.FastLimit, LastSmu.SlowLimit, LastSmu.TctlTemp);
-            sb.AppendFormat("核显: 图形 {0}% | 专用显存 {1} | 共享内存 {2}\r\n",
-                t.GpuLoadPct,
-                t.GpuDedMemMb > 0 ? (t.GpuDedMemMb + " MB") : "--",
-                t.GpuSharedMemMb > 0 ? (t.GpuSharedMemMb + " MB") : "--");
+            {
+                double effW = LastSmu.EffectiveSustainedLimitW;
+                sb.AppendFormat("功耗限制: 持续 {0:F0} W | 瞬时 {1:F0} W | 慢速 {2:F0} W | 温度墙 {3:F0} ℃\r\n", effW, LastSmu.FastLimit, LastSmu.SlowLimit, LastSmu.TctlTemp);
+            }
+            if (dg != null && dg.IsDiscrete)
+            {
+                string gpuName = string.IsNullOrEmpty(dg.Name) ? "GPU" : dg.Name;
+                string vramTxt = (dg.VramTotalMb > 0)
+                    ? string.Format("{0:F1}/{1:F0} GB", dg.VramUsedMb / 1024.0, dg.VramTotalMb / 1024.0)
+                    : (dg.VramUsedMb > 0 ? string.Format("{0:F1} GB", dg.VramUsedMb / 1024.0) : "--");
+                sb.AppendFormat("显卡: {0} | 负载 {1}% | 温度 {2}", gpuName, dg.Load3dPct, FmtTemp(dg.TempC));
+                if (dg.HotspotTempC > 0) sb.AppendFormat(" | 热点 {0} ℃", dg.HotspotTempC);
+                if (dg.PowerWatts >= 0.1) sb.AppendFormat(" | 功耗 {0:F1} W", dg.PowerWatts);
+                if (dg.CoreClockMHz > 0) sb.AppendFormat(" | 频率 {0} MHz", dg.CoreClockMHz);
+                if (dg.CoreVoltageMv > 0) sb.AppendFormat(" | 电压 {0} mV", dg.CoreVoltageMv);
+                sb.AppendFormat(" | 显存 {0}", vramTxt);
+                int abAct = GetEffectiveAbActiveProfile();
+                if (GetEffectiveAbAvailable() && abAct >= 1 && abAct <= 5) sb.AppendFormat(" | AB 档案 {0}", abAct);
+                sb.AppendLine();
+            }
+            else if (hasBat)
+            {
+                sb.AppendFormat("核显: 图形 {0}% | 专用显存 {1} | 共享内存 {2}\r\n",
+                    t.GpuLoadPct,
+                    t.GpuDedMemMb > 0 ? (t.GpuDedMemMb + " MB") : "--",
+                    t.GpuSharedMemMb > 0 ? (t.GpuSharedMemMb + " MB") : "--");
+            }
             sb.AppendFormat("内存: {0:F1} / {1:F1} GB ({2}%)\r\n", t.RamUsedGb, t.RamTotalGb, t.RamLoadPct);
-            sb.AppendFormat("风扇: 左 {0} | 右 {1}\r\n", FmtFan(t.Fan0Rpm), FmtFan(t.Fan1Rpm));
-            sb.AppendFormat("温区: 处理器 {0} | 核显 {1} | 主板 {2} | 供电 {3} | 内存 {4} | 充电 {5} | 掌托 {6} | 电芯 {7}\r\n",
-                FmtTemp(t.CpuTempC), FmtTemp(t.GpuTempC), FmtTemp(t.BoardTempC), FmtTemp(t.SocTempC),
-                FmtTemp(t.MemTempC), FmtTemp(t.ChargerTempC), FmtTemp(t.PalmTempC), FmtTemp(t.BatteryTempC));
-            string pdPart = (t.OnAc && t.PdContractWatts > 0)
-                ? string.Format(" | PD {0:F0} V / {1:F2} A ({2} W)", t.PdVolts, t.PdCurrentAmps, t.PdContractWatts)
-                : "";
-            string pctStr = LastPower.Percent >= 0 ? (LastPower.Percent + "%") : "--";
-            string voltStr = t.BatteryVoltsOk ? string.Format("{0:F2} V", t.BatteryVolts) : "--";
-            string ampStr = t.BatteryCurrentOk ? string.Format("{0:+0;-0;0} mA", t.BatteryCurrentMa) : "--";
-            string flowName = (t.FlowKind == PowerFlowKind.AcCharging) ? "电池输入"
-                            : (t.FlowKind == PowerFlowKind.DcDischarging) ? "电池输出"
-                            : "已暂停充电";
-            sb.AppendFormat("供电: {0} | {1}{2} | 电池 {3} | 净功率 {4:F1} W | {5} {6}\r\n",
-                t.OnAc ? "已接电源" : "使用电池", flowName, pdPart, pctStr, t.PowerWatts, voltStr, ampStr);
-            sb.AppendFormat("电池信息: 健康度 {0} | 满充 {1} | 设计 {2} | 循环 {3}\r\n",
-                t.HealthPercent > 1.0 ? string.Format("{0:F1}%", t.HealthPercent) : "--",
-                t.FullCapMwh > 0 ? (t.FullCapMwh + " mWh") : "--",
-                t.DesignCapMwh > 0 ? (t.DesignCapMwh + " mWh") : "--",
-                t.CycleCount > 0 ? (t.CycleCount + " 次") : "--");
+            if (hasChgLim)
+            {
+                sb.AppendFormat("风扇: 左 {0} | 右 {1}\r\n", FmtFan(t.Fan0Rpm), FmtFan(t.Fan1Rpm));
+            }
+            else
+            {
+                List<FanChannelSample> fans = BuildEffectiveFans(t);
+                if (fans != null && fans.Count > 0)
+                {
+                    List<string> fParts = new List<string>(fans.Count);
+                    for (int i = 0; i < fans.Count; i++)
+                    {
+                        FanChannelSample f = fans[i];
+                        if (f == null) continue;
+                        string fn = string.IsNullOrEmpty(f.Name) ? ("风扇 " + (i + 1)) : f.Name;
+                        string fv = (f.Rpm > 0 && f.DutyPct >= 0) ? string.Format("{0} RPM · {1}%", f.Rpm, f.DutyPct)
+                                  : (f.Rpm > 0) ? (f.Rpm + " RPM")
+                                  : (f.Rpm == 0 && f.DutyPct > 0) ? (f.DutyPct + "%")
+                                  : (f.Rpm == 0) ? "停转"
+                                  : (f.DutyPct >= 0 ? (f.DutyPct + "%") : "--");
+                        fParts.Add(fn + " " + fv);
+                    }
+                    if (fParts.Count > 0) sb.AppendLine("风扇: " + string.Join(" | ", fParts.ToArray()));
+                }
+            }
+            if (hasBat)
+            {
+                sb.AppendFormat("温区: 处理器 {0} | 核显 {1} | 主板 {2} | 供电 {3} | 内存 {4} | 充电 {5} | 掌托 {6} | 电芯 {7}\r\n",
+                    FmtTemp(t.CpuTempC), FmtTemp(t.GpuTempC), FmtTemp(t.BoardTempC), FmtTemp(t.SocTempC),
+                    FmtTemp(t.MemTempC), FmtTemp(t.ChargerTempC), FmtTemp(t.PalmTempC), FmtTemp(t.BatteryTempC));
+                string pdPart = (t.OnAc && t.PdContractWatts > 0)
+                    ? string.Format(" | PD {0:F0} V / {1:F2} A ({2} W)", t.PdVolts, t.PdCurrentAmps, t.PdContractWatts)
+                    : "";
+                string pctStr = LastPower.Percent >= 0 ? (LastPower.Percent + "%") : "--";
+                string voltStr = t.BatteryVoltsOk ? string.Format("{0:F2} V", t.BatteryVolts) : "--";
+                string ampStr = t.BatteryCurrentOk ? string.Format("{0:+0;-0;0} mA", t.BatteryCurrentMa) : "--";
+                string flowName = (t.FlowKind == PowerFlowKind.AcCharging) ? "电池输入"
+                                : (t.FlowKind == PowerFlowKind.DcDischarging) ? "电池输出"
+                                : "已暂停充电";
+                sb.AppendFormat("供电: {0} | {1}{2} | 电池 {3} | 净功率 {4:F1} W | {5} {6}\r\n",
+                    t.OnAc ? "已接电源" : "使用电池", flowName, pdPart, pctStr, t.PowerWatts, voltStr, ampStr);
+                sb.AppendFormat("电池信息: 健康度 {0} | 满充 {1} | 设计 {2} | 循环 {3}\r\n",
+                    t.HealthPercent > 1.0 ? string.Format("{0:F1}%", t.HealthPercent) : "--",
+                    t.FullCapMwh > 0 ? (t.FullCapMwh + " mWh") : "--",
+                    t.DesignCapMwh > 0 ? (t.DesignCapMwh + " mWh") : "--",
+                    t.CycleCount > 0 ? (t.CycleCount + " 次") : "--");
+            }
+            else
+            {
+                List<string> tz = new List<string>(4);
+                if (t.CpuTempC > 0) tz.Add("处理器 " + t.CpuTempC + " ℃");
+                if (t.SocTempC > 0) tz.Add("供电 " + t.SocTempC + " ℃");
+                if (t.BoardTempC > 0) tz.Add("主板 " + t.BoardTempC + " ℃");
+                if (tz.Count > 0) sb.AppendLine("温区: " + string.Join(" | ", tz.ToArray()));
+            }
             sb.AppendFormat("存储: C 盘可用 {0:F1}/{1:F1} GB | 读 {2:F1} MB/s | 写 {3:F1} MB/s\r\n", t.DiskCFreeGb, t.DiskCTotalGb, t.DiskReadMBs, t.DiskWriteMBs);
             sb.AppendFormat("网络: {0} {1} | 下行 {2:F0} KB/s | 上行 {3:F0} KB/s\r\n",
                 string.IsNullOrEmpty(t.NetKind) ? "离线" : t.NetKind,
@@ -2240,7 +2310,35 @@ namespace HwCharge
             string line3;
             if (!EffectiveCapabilities.HasFlag(DeviceCapabilities.HasBattery))
             {
-                line3 = string.Format("内存 {0}%  {1}", LastTelemetry.RamLoadPct, modeName);
+                GpuSample dg = GetEffectivePrimaryGpu();
+                if (dg != null && dg.IsDiscrete && dg.TempC > 0)
+                {
+                    line3 = (dg.PowerWatts >= 1.0)
+                        ? string.Format("GPU {0}℃  {1:F0} W", dg.TempC, dg.PowerWatts)
+                        : string.Format("内存 {0}%  GPU {1}℃", LastTelemetry.RamLoadPct, dg.TempC);
+                }
+                else
+                {
+                    FanChannelSample primaryFan = null;
+                    List<FanChannelSample> fans = BuildEffectiveFans(LastTelemetry);
+                    if (fans != null)
+                    {
+                        for (int i = 0; i < fans.Count; i++)
+                        {
+                            if (fans[i] != null && !fans[i].IsPump && !fans[i].IsGpu)
+                            {
+                                primaryFan = fans[i];
+                                break;
+                            }
+                        }
+                    }
+                    if (primaryFan != null && primaryFan.Rpm > 0)
+                        line3 = string.Format("内存 {0}%  风扇 {1}", LastTelemetry.RamLoadPct, primaryFan.Rpm);
+                    else if (primaryFan != null && primaryFan.DutyPct >= 0)
+                        line3 = string.Format("内存 {0}%  风扇 {1}%", LastTelemetry.RamLoadPct, primaryFan.DutyPct);
+                    else
+                        line3 = string.Format("内存 {0}%", LastTelemetry.RamLoadPct);
+                }
             }
             else
             {
@@ -2298,9 +2396,20 @@ namespace HwCharge
             if (_disposed) return;
             _disposed = true;
 
-            if (Hw != null && Hw.FanService != null)
+            if (Hw != null)
             {
-                try { Hw.FanService.RestoreAllAuto(); } catch { }
+                if (Hw.FanService != null)
+                {
+                    try { Hw.FanService.Dispose(); } catch { }
+                }
+                if (Hw.MorefineFan != null)
+                {
+                    try { Hw.MorefineFan.Dispose(); } catch { }
+                }
+                if (Hw.NuvotonFans != null)
+                {
+                    try { Hw.NuvotonFans.RestoreAllAuto(); } catch { }
+                }
             }
 
             if (KeepAwakeOn) HardwareControls.SetKeepAwake(false);

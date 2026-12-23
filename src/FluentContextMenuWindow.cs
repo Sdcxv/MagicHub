@@ -18,7 +18,7 @@ namespace HwCharge
         public string Text;
         public bool IsEnabled = true;
         public Color? AccentColor;
-        public Func<bool> ReadEnabled;
+        public Func<bool> ReadEnabled = null;
         public Action OnSelect;
     }
 
@@ -27,7 +27,7 @@ namespace HwCharge
         public string IconGlyph;
         public string Text;
         public bool IsChecked;
-        public bool IsRadio;
+        public bool IsRadio = false;
         public bool IsSeparator;
         public bool IsDanger;
         public bool IsEnabled = true;
@@ -43,7 +43,7 @@ namespace HwCharge
         public Func<bool> ReadChecked;
         public Func<string> ReadText;
         public Func<string> ReadIconGlyph;
-        public Func<bool> ReadEnabled;
+        public Func<bool> ReadEnabled = null;
         public Func<int> ReadSelectedIndex;
 
         public bool IsSegmented { get { return Options != null && Options.Count > 0; } }

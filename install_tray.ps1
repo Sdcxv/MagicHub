@@ -8,7 +8,7 @@
 
 $ErrorActionPreference = 'Stop'
 
-$SrcBin     = 'C:\Users\MagicBook\.gemini\antigravity\scratch\HwCharge\bin'
+$SrcBin     = Join-Path $PSScriptRoot 'bin'
 $InstallDir = 'C:\Tools\HwCharge'
 $ExePath    = Join-Path $InstallDir 'HwCharge.exe'
 
@@ -39,11 +39,15 @@ foreach ($nat in @('libryzenadj.dll','WinRing0x64.dll','WinRing0x64.sys','inpout
 }
 
 Write-Host "`n=== [3/4] 恢复正常系统低电量节能阈值 (20%)，避免与性能切换互掐闪烁 ===" -ForegroundColor Cyan
-powercfg /s 381b4222-f694-41f0-9685-ff5bb260df2e
-# 恢复正常的 20% 低电量节能阈值（绝不设 100%，彻底根治闪省电模式与亮度被偷压！）
-powercfg /setdcvalueindex SCHEME_CURRENT de830923-a562-41af-a086-e3a2c6bad2da e69653ca-cf7f-4f05-aa73-cb833fa90ad4 20
-powercfg /setdcvalueindex SCHEME_CURRENT de830923-a562-41af-a086-e3a2c6bad2da 13d09884-f74e-474a-a852-b6bde8ad03a8 100
-powercfg /setactive SCHEME_CURRENT
+if (Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue) {
+    powercfg /s 381b4222-f694-41f0-9685-ff5bb260df2e
+    # 恢复正常的 20% 低电量节能阈值（绝不设 100%，彻底根治闪省电模式与亮度被偷压！）
+    powercfg /setdcvalueindex SCHEME_CURRENT de830923-a562-41af-a086-e3a2c6bad2da e69653ca-cf7f-4f05-aa73-cb833fa90ad4 20
+    powercfg /setdcvalueindex SCHEME_CURRENT de830923-a562-41af-a086-e3a2c6bad2da 13d09884-f74e-474a-a852-b6bde8ad03a8 100
+    powercfg /setactive SCHEME_CURRENT
+} else {
+    Write-Host "无电池设备，跳过低电量节能阈值设置"
+}
 
 Write-Host "`n=== [4/4] 注册免 UAC 开机自启任务并启动托盘 ===" -ForegroundColor Cyan
 $userName = [Security.Principal.WindowsIdentity]::GetCurrent().Name
