@@ -42,7 +42,10 @@ namespace HwCharge
         /// - 中央居中粗体 CPU 占用数字（高 DPI 超采样抗锯齿，杜绝低分辨率模糊与孤立细线）
         /// - 保持亮屏开启时在底部开口处亮起一颗微型圆点
         /// </summary>
-        public static Icon CreateCpuBadgeIcon(int cpuPercent, bool hasError, bool keepAwake, PerfTier perfTier = PerfTier.BalancedOffice)
+        /// <summary>
+        /// 直接生成 Win32 HICON（调用方负责最终 DestroyIcon），避免 Icon.Clone() 重复分配。
+        /// </summary>
+        public static IntPtr CreateCpuBadgeHIcon(int cpuPercent, bool hasError, bool keepAwake, PerfTier perfTier = PerfTier.BalancedOffice)
         {
             int targetPx = GetTaskbarIconSize();
             // 始终用高分辨率（至少 32px）绘制，由系统平滑缩放至实际托盘尺寸，保证弧线与数字锐利
@@ -51,18 +54,23 @@ namespace HwCharge
             bool darkTaskbar = SettingsStore.IsTaskbarDark();
             using (Bitmap bmp = RenderCpuBadgeBitmap(cpuPercent, darkTaskbar, hasError, keepAwake, renderPx, perfTier))
             {
-                IntPtr hIcon = bmp.GetHicon();
-                try
+                return bmp.GetHicon();
+            }
+        }
+
+        public static Icon CreateCpuBadgeIcon(int cpuPercent, bool hasError, bool keepAwake, PerfTier perfTier = PerfTier.BalancedOffice)
+        {
+            IntPtr hIcon = CreateCpuBadgeHIcon(cpuPercent, hasError, keepAwake, perfTier);
+            try
+            {
+                using (Icon temp = Icon.FromHandle(hIcon))
                 {
-                    using (Icon temp = Icon.FromHandle(hIcon))
-                    {
-                        return (Icon)temp.Clone();
-                    }
+                    return (Icon)temp.Clone();
                 }
-                finally
-                {
-                    DestroyIcon(hIcon);
-                }
+            }
+            finally
+            {
+                DestroyIcon(hIcon);
             }
         }
 
@@ -165,6 +173,258 @@ namespace HwCharge
                 }
             }
             return bmp;
+        }
+    }
+
+    /// <summary>
+    /// 零闪烁 Win32 原生托盘图标宿主（直调 Shell_NotifyIconW）：
+    /// 1. 仅提示文案变化时只发 NIF_TIP（绝不附带 NIF_ICON，根治 Win11 任务栏图标每 2 秒重绘闪烁）；
+    /// 2. 图标与文案同时变化时合并为单次原子 NIM_MODIFY（杜绝 WinForms NotifyIcon 连续两次 NIM_MODIFY）；
+    /// 3. 延迟一拍 DestroyIcon（保留上一帧 HICON 至下一次图标替换），避免 Win11 XAML 任务栏异步取图竞态；
+    /// 4. 监听 WM_TASKBARCREATED，Explorer 重启后自动恢复托盘图标；支持 127 字符提示文案。
+    /// </summary>
+    internal sealed class NativeTrayIcon : IDisposable
+    {
+        private const int WM_APP = 0x8000;
+        private const int WM_TRAYICON = WM_APP + 1;
+        private const int WM_LBUTTONUP = 0x0202;
+        private const int WM_RBUTTONUP = 0x0205;
+
+        private const int NIM_ADD    = 0x00000000;
+        private const int NIM_MODIFY = 0x00000001;
+        private const int NIM_DELETE = 0x00000002;
+
+        private const int NIF_MESSAGE = 0x00000001;
+        private const int NIF_ICON    = 0x00000002;
+        private const int NIF_TIP     = 0x00000004;
+        private const int NIF_INFO    = 0x00000010;
+
+        private const int NIIF_INFO    = 0x00000001;
+        private const int NIIF_WARNING = 0x00000002;
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct NOTIFYICONDATAW
+        {
+            public int cbSize;
+            public IntPtr hWnd;
+            public int uID;
+            public int uFlags;
+            public int uCallbackMessage;
+            public IntPtr hIcon;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+            public string szTip;
+            public int dwState;
+            public int dwStateMask;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
+            public string szInfo;
+            public int uTimeoutOrVersion;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
+            public string szInfoTitle;
+            public int dwInfoFlags;
+            public Guid guidItem;
+            public IntPtr hBalloonIcon;
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool Shell_NotifyIconW(int dwMessage, ref NOTIFYICONDATAW lpData);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern uint RegisterWindowMessageW(string lpString);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool DestroyIcon(IntPtr hIcon);
+
+        private sealed class TraySinkWindow : NativeWindow
+        {
+            private readonly NativeTrayIcon _owner;
+            public TraySinkWindow(NativeTrayIcon owner)
+            {
+                _owner = owner;
+                CreateHandle(new CreateParams { Caption = "MagicHub_TraySink" });
+            }
+
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg == WM_TRAYICON)
+                {
+                    int mouseMsg = (int)(m.LParam.ToInt64() & 0xFFFF);
+                    if (mouseMsg == WM_LBUTTONUP) _owner.RaiseLeftClick();
+                    else if (mouseMsg == WM_RBUTTONUP) _owner.RaiseRightClick();
+                    return;
+                }
+                if (_owner._wmTaskbarCreated != 0 && (uint)m.Msg == _owner._wmTaskbarCreated)
+                {
+                    _owner.ReaddAfterExplorerRestart();
+                    return;
+                }
+                base.WndProc(ref m);
+            }
+        }
+
+        private readonly TraySinkWindow _sink;
+        private readonly uint _wmTaskbarCreated;
+        private bool _added;
+        private bool _disposed;
+        private IntPtr _currentHIcon = IntPtr.Zero;
+        private IntPtr _retiringHIcon = IntPtr.Zero;
+        private string _lastTip = "";
+        private int _iconUpdateCount;
+        private int _tipOnlyUpdateCount;
+
+        public event Action LeftClick;
+        public event Action RightClick;
+
+        public string Text { get { return _lastTip; } }
+        public int IconUpdateCount { get { return _iconUpdateCount; } }
+        public int TipOnlyUpdateCount { get { return _tipOnlyUpdateCount; } }
+
+        public NativeTrayIcon()
+        {
+            _wmTaskbarCreated = RegisterWindowMessageW("TaskbarCreated");
+            _sink = new TraySinkWindow(this);
+        }
+
+        private void RaiseLeftClick()
+        {
+            if (!_disposed && LeftClick != null) LeftClick();
+        }
+
+        private void RaiseRightClick()
+        {
+            if (!_disposed && RightClick != null) RightClick();
+        }
+
+        private NOTIFYICONDATAW CreateBaseData()
+        {
+            NOTIFYICONDATAW nid = new NOTIFYICONDATAW();
+            nid.cbSize = Marshal.SizeOf(typeof(NOTIFYICONDATAW));
+            nid.hWnd = _sink.Handle;
+            nid.uID = 1;
+            return nid;
+        }
+
+        private static string Truncate(string s, int maxLen)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return (s.Length > maxLen) ? s.Substring(0, maxLen) : s;
+        }
+
+        public void Update(IntPtr newHIcon, string newTip)
+        {
+            if (_disposed || _sink == null || _sink.Handle == IntPtr.Zero)
+            {
+                if (newHIcon != IntPtr.Zero) DestroyIcon(newHIcon);
+                return;
+            }
+
+            string cleanTip = Truncate(newTip, 127);
+            bool iconChanged = (newHIcon != IntPtr.Zero);
+            bool tipChanged = !string.Equals(cleanTip, _lastTip, StringComparison.Ordinal);
+
+            if (!_added)
+            {
+                if (!iconChanged) return;
+                NOTIFYICONDATAW add = CreateBaseData();
+                add.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+                add.uCallbackMessage = WM_TRAYICON;
+                add.hIcon = newHIcon;
+                add.szTip = cleanTip;
+                if (Shell_NotifyIconW(NIM_ADD, ref add))
+                {
+                    _added = true;
+                    _currentHIcon = newHIcon;
+                    _lastTip = cleanTip;
+                    _iconUpdateCount++;
+                }
+                else
+                {
+                    DestroyIcon(newHIcon);
+                }
+                return;
+            }
+
+            if (!iconChanged && !tipChanged) return;
+
+            NOTIFYICONDATAW mod = CreateBaseData();
+            int flags = 0;
+            if (iconChanged)
+            {
+                flags |= NIF_ICON;
+                mod.hIcon = newHIcon;
+            }
+            if (tipChanged)
+            {
+                flags |= NIF_TIP;
+                mod.szTip = cleanTip;
+            }
+            mod.uFlags = flags;
+            bool ok = Shell_NotifyIconW(NIM_MODIFY, ref mod);
+
+            if (iconChanged)
+            {
+                if (ok)
+                {
+                    if (_retiringHIcon != IntPtr.Zero) DestroyIcon(_retiringHIcon);
+                    _retiringHIcon = _currentHIcon;
+                    _currentHIcon = newHIcon;
+                    _iconUpdateCount++;
+                }
+                else
+                {
+                    DestroyIcon(newHIcon);
+                }
+            }
+            else if (tipChanged && ok)
+            {
+                _tipOnlyUpdateCount++;
+            }
+
+            if (tipChanged && ok)
+                _lastTip = cleanTip;
+        }
+
+        public void ShowBalloonTip(int timeoutMs, string title, string text, bool isWarning)
+        {
+            if (_disposed || !_added || _sink == null || _sink.Handle == IntPtr.Zero) return;
+            NOTIFYICONDATAW nid = CreateBaseData();
+            nid.uFlags = NIF_INFO;
+            nid.szInfoTitle = Truncate(title, 63);
+            nid.szInfo = Truncate(text, 255);
+            nid.uTimeoutOrVersion = Math.Max(1000, timeoutMs);
+            nid.dwInfoFlags = isWarning ? NIIF_WARNING : NIIF_INFO;
+            Shell_NotifyIconW(NIM_MODIFY, ref nid);
+        }
+
+        private void ReaddAfterExplorerRestart()
+        {
+            if (_disposed || _currentHIcon == IntPtr.Zero || _sink == null || _sink.Handle == IntPtr.Zero) return;
+            NOTIFYICONDATAW add = CreateBaseData();
+            add.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+            add.uCallbackMessage = WM_TRAYICON;
+            add.hIcon = _currentHIcon;
+            add.szTip = _lastTip;
+            _added = Shell_NotifyIconW(NIM_ADD, ref add);
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            try
+            {
+                if (_added && _sink != null && _sink.Handle != IntPtr.Zero)
+                {
+                    NOTIFYICONDATAW del = CreateBaseData();
+                    Shell_NotifyIconW(NIM_DELETE, ref del);
+                }
+            }
+            catch { }
+            _added = false;
+            if (_currentHIcon != IntPtr.Zero) { DestroyIcon(_currentHIcon); _currentHIcon = IntPtr.Zero; }
+            if (_retiringHIcon != IntPtr.Zero) { DestroyIcon(_retiringHIcon); _retiringHIcon = IntPtr.Zero; }
+            if (_sink != null) { try { _sink.DestroyHandle(); } catch { } }
         }
     }
 }

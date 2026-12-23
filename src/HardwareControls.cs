@@ -883,19 +883,37 @@ namespace HwCharge
             int GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
         }
 
-        public static bool? GetAllMicsMuted()
+        internal enum MicMuteOutcome
         {
+            Ok = 0,
+            NoActiveDevice = 1,
+            Failed = 2
+        }
+
+        public static void ProbeMicState(out bool available, out bool allMuted, out int activeCount, out int controllableCount, out int lastHr)
+        {
+            available = false;
+            allMuted = false;
+            activeCount = 0;
+            controllableCount = 0;
+            lastHr = 0;
+
             IMMDeviceEnumerator enumerator = null;
             IMMDeviceCollection col = null;
             try
             {
                 enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumeratorCom());
                 // eCapture=1, DEVICE_STATE_ACTIVE=1
-                if (enumerator.EnumAudioEndpoints(1, 1, out col) != 0 || col == null) return null;
+                int hr = enumerator.EnumAudioEndpoints(1, 1, out col);
+                lastHr = hr;
+                if (hr != 0 || col == null) return;
                 uint count;
-                if (col.GetCount(out count) != 0 || count == 0) return null;
+                hr = col.GetCount(out count);
+                lastHr = hr;
+                if (hr != 0 || count == 0) return;
 
-                bool allMuted = true;
+                activeCount = (int)count;
+                bool anyUnmuted = false;
                 Guid iid = typeof(IAudioEndpointVolume).GUID;
                 for (uint i = 0; i < count; i++)
                 {
@@ -906,14 +924,29 @@ namespace HwCharge
                         if (col.Item(i, out dev) == 0 && dev != null)
                         {
                             object o;
-                            if (dev.Activate(ref iid, 23, IntPtr.Zero, out o) == 0)
+                            int actHr = dev.Activate(ref iid, 23, IntPtr.Zero, out o);
+                            if (actHr != 0) actHr = dev.Activate(ref iid, 1, IntPtr.Zero, out o);
+                            if (actHr == 0)
                             {
                                 vol = o as IAudioEndpointVolume;
                                 bool m;
-                                if (vol != null && vol.GetMute(out m) == 0 && !m)
+                                if (vol != null)
                                 {
-                                    allMuted = false;
+                                    int getHr = vol.GetMute(out m);
+                                    if (getHr == 0)
+                                    {
+                                        controllableCount++;
+                                        if (!m) anyUnmuted = true;
+                                    }
+                                    else
+                                    {
+                                        lastHr = getHr;
+                                    }
                                 }
+                            }
+                            else
+                            {
+                                lastHr = actHr;
                             }
                         }
                     }
@@ -923,9 +956,14 @@ namespace HwCharge
                         if (dev != null) Marshal.ReleaseComObject(dev);
                     }
                 }
-                return allMuted;
+                if (controllableCount > 0)
+                {
+                    available = true;
+                    allMuted = !anyUnmuted;
+                }
             }
-            catch { return null; }
+            catch (COMException cex) { lastHr = cex.ErrorCode; }
+            catch { }
             finally
             {
                 if (col != null) Marshal.ReleaseComObject(col);
@@ -933,17 +971,31 @@ namespace HwCharge
             }
         }
 
-        public static bool SetAllMicsMuted(bool mute)
+        public static bool? GetAllMicsMuted()
         {
+            bool avail, muted;
+            int ac, cc, hr;
+            ProbeMicState(out avail, out muted, out ac, out cc, out hr);
+            return avail ? (bool?)muted : null;
+        }
+
+        public static MicMuteOutcome SetAllMicsMutedEx(bool mute, out int lastHr)
+        {
+            lastHr = 0;
             IMMDeviceEnumerator enumerator = null;
             IMMDeviceCollection col = null;
+            bool anyActivated = false;
             bool anyOk = false;
             try
             {
                 enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumeratorCom());
-                if (enumerator.EnumAudioEndpoints(1, 1, out col) != 0 || col == null) return false;
+                int hr = enumerator.EnumAudioEndpoints(1, 1, out col);
+                lastHr = hr;
+                if (hr != 0 || col == null) return MicMuteOutcome.NoActiveDevice;
                 uint count;
-                if (col.GetCount(out count) != 0 || count == 0) return false;
+                hr = col.GetCount(out count);
+                lastHr = hr;
+                if (hr != 0 || count == 0) return MicMuteOutcome.NoActiveDevice;
 
                 Guid iid = typeof(IAudioEndpointVolume).GUID;
                 Guid ctx = Guid.Empty;
@@ -956,10 +1008,22 @@ namespace HwCharge
                         if (col.Item(i, out dev) == 0 && dev != null)
                         {
                             object o;
-                            if (dev.Activate(ref iid, 23, IntPtr.Zero, out o) == 0)
+                            int actHr = dev.Activate(ref iid, 23, IntPtr.Zero, out o);
+                            if (actHr != 0) actHr = dev.Activate(ref iid, 1, IntPtr.Zero, out o);
+                            if (actHr == 0)
                             {
                                 vol = o as IAudioEndpointVolume;
-                                if (vol != null && vol.SetMute(mute, ref ctx) == 0) anyOk = true;
+                                if (vol != null)
+                                {
+                                    anyActivated = true;
+                                    int setHr = vol.SetMute(mute, ref ctx);
+                                    if (setHr == 0) anyOk = true;
+                                    else lastHr = setHr;
+                                }
+                            }
+                            else
+                            {
+                                lastHr = actHr;
                             }
                         }
                     }
@@ -969,15 +1033,26 @@ namespace HwCharge
                         if (dev != null) Marshal.ReleaseComObject(dev);
                     }
                 }
-                if (anyOk) SetMicMuteLed(mute);
-                return anyOk;
+                if (anyOk)
+                {
+                    SetMicMuteLed(mute);
+                    return MicMuteOutcome.Ok;
+                }
+                return anyActivated ? MicMuteOutcome.Failed : MicMuteOutcome.NoActiveDevice;
             }
-            catch { return false; }
+            catch (COMException cex) { lastHr = cex.ErrorCode; return MicMuteOutcome.Failed; }
+            catch { return MicMuteOutcome.Failed; }
             finally
             {
                 if (col != null) Marshal.ReleaseComObject(col);
                 if (enumerator != null) Marshal.ReleaseComObject(enumerator);
             }
+        }
+
+        public static bool SetAllMicsMuted(bool mute)
+        {
+            int hr;
+            return SetAllMicsMutedEx(mute, out hr) == MicMuteOutcome.Ok;
         }
 
         // ==================== 5. 演示防休眠 (Keep Awake) ====================

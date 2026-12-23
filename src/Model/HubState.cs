@@ -24,6 +24,7 @@ namespace HwCharge
         public int MaxFreqMhz;
         public int BrightnessPct;
         public bool? FnLockOn;
+        public bool MicAvailable;
         public bool MicMuted;
         public bool KeepAwakeOn;
         public int KbdBacklightLevel;

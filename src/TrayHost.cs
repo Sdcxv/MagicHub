@@ -71,8 +71,7 @@ namespace HwCharge
         private readonly EventWaitHandle _showEvent;
         private readonly PowerMessageWindow _msgWin;
         private readonly IntPtr _powerNotifyHandle;
-        private readonly Forms.NotifyIcon _trayIcon;
-        private Drawing.Icon _currentTrayIcon;
+        private readonly NativeTrayIcon _trayIcon;
         private string _lastIconKey = "";
 
         private PanelWindow _flyout;
@@ -173,6 +172,7 @@ namespace HwCharge
         public int CurrentMaxFreqMhz { get; private set; }
         public int CurrentBrightness { get; private set; }
         public bool? FnLockOn { get; private set; }
+        public bool MicAvailable { get; private set; }
         public bool MicMuted { get; private set; }
         public bool KeepAwakeOn { get; private set; }
         public int KbdTimeoutSec { get; private set; }
@@ -240,8 +240,10 @@ namespace HwCharge
             _msgWin.SystemResumed += OnSystemResumed;
             _powerNotifyHandle = RegisterPowerSettingNotification(_msgWin.Handle, ref GUID_CONSOLE_DISPLAY_STATE, 0);
 
-            _trayIcon = new Forms.NotifyIcon { Visible = true };
-            _trayIcon.MouseUp += OnTrayMouseUp;
+            _trayIcon = new NativeTrayIcon();
+            _trayIcon.LeftClick += delegate { _dispatcher.BeginInvoke((Action)ToggleFlyout); };
+            _trayIcon.RightClick += delegate { _dispatcher.BeginInvoke((Action)ShowFluentContextMenu); };
+            UpdateTrayVisuals(false);
 
             _minuteTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
             _minuteTimer.Tick += delegate { OnMinuteTick(); };
@@ -318,6 +320,7 @@ namespace HwCharge
                 MaxFreqMhz         = CurrentMaxFreqMhz,
                 BrightnessPct      = CurrentBrightness,
                 FnLockOn           = FnLockOn,
+                MicAvailable       = MicAvailable,
                 MicMuted           = MicMuted,
                 KeepAwakeOn        = KeepAwakeOn,
                 KbdBacklightLevel  = KbdBacklightLevel,
@@ -466,7 +469,7 @@ namespace HwCharge
                     try
                     {
                         if (!_disposed && _trayIcon != null)
-                            _trayIcon.ShowBalloonTip(3500, "MagicHub", msg, isError ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
+                            _trayIcon.ShowBalloonTip(3500, "MagicHub", msg, isError);
                     }
                     catch { }
                 });
@@ -491,11 +494,12 @@ namespace HwCharge
         private void UpdateTelemetryAndRing(HardwareTelemetry t, bool forceRingPush)
         {
             _lastFastCpuLoad = t.CpuLoadPct;
-            double graphW = (!t.OnAc && t.SystemWatts > 0.2)
+            bool effOnAc = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasBattery) ? t.OnAc : true;
+            double graphW = (!effOnAc && t.SystemWatts > 0.2)
                 ? t.SystemWatts
                 : (t.CpuPackageWatts > 0.1 ? t.CpuPackageWatts : 0);
             _lastFastPowerW = graphW;
-            _lastFastOnAc   = t.OnAc;
+            _lastFastOnAc   = effOnAc;
 
             int maxT = t.CpuTempC;
             if (t.GpuTempC > maxT) maxT = t.GpuTempC;
@@ -761,10 +765,13 @@ namespace HwCharge
             });
         }
 
-        private void OnTrayMouseUp(object sender, Forms.MouseEventArgs e)
+        private void RefreshMicState()
         {
-            if (e.Button == Forms.MouseButtons.Left) _dispatcher.BeginInvoke((Action)ToggleFlyout);
-            else if (e.Button == Forms.MouseButtons.Right) _dispatcher.BeginInvoke((Action)ShowFluentContextMenu);
+            bool avail, muted;
+            int ac, cc, hr;
+            HardwareControls.ProbeMicState(out avail, out muted, out ac, out cc, out hr);
+            MicAvailable = avail;
+            MicMuted = avail && muted;
         }
 
         public void ShowFlyout()
@@ -803,8 +810,9 @@ namespace HwCharge
 
             // 弹出前轻量刷新状态，避免过期显示
             LastPower = WmiBatteryClient.GetBatteryPowerStatus();
-            CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(LastPower.OnAc);
+            CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(IsEffectivelyOnAc(LastPower));
             LastDisplay = HardwareControls.QueryDisplayTopology();
+            RefreshMicState();
             bool dark = SettingsStore.IsTaskbarDark();
             byte ar, ag, ab;
             SettingsStore.GetFluentAccentRgb(dark, out ar, out ag, out ab);
@@ -883,16 +891,19 @@ namespace HwCharge
                 items.Add(FluentMenuItem.Segmented("音效", audioOpts, readAudioIdx(), readAudioIdx));
 
             items.Add(FluentMenuItem.Separator());
-            items.Add(new FluentMenuItem
+            if (MicAvailable)
             {
-                IconGlyph = MicMuted ? "\uEC54" : "\uE720",
-                Text = "麦克风静音",
-                IsChecked = MicMuted,
-                AutoClose = false,
-                ReadChecked = delegate { return MicMuted; },
-                ReadIconGlyph = delegate { return MicMuted ? "\uEC54" : "\uE720"; },
-                OnClick = delegate { ToggleMicMuteAsync(); }
-            });
+                items.Add(new FluentMenuItem
+                {
+                    IconGlyph = MicMuted ? "\uEC54" : "\uE720",
+                    Text = "麦克风静音",
+                    IsChecked = MicMuted,
+                    AutoClose = false,
+                    ReadChecked = delegate { return MicMuted; },
+                    ReadIconGlyph = delegate { return MicMuted ? "\uEC54" : "\uE720"; },
+                    OnClick = delegate { ToggleMicMuteAsync(); }
+                });
+            }
             items.Add(new FluentMenuItem
             {
                 IconGlyph = "\uEA80",
@@ -1754,14 +1765,34 @@ namespace HwCharge
         public void SetMicMuteAsync(bool target)
         {
             bool prev = MicMuted;
-            MicMuted = target;
-            NotifyUiUpdated();
+            if (MicAvailable)
+            {
+                MicMuted = target;
+                NotifyUiUpdated();
+            }
             Task.Run(delegate
             {
-                bool ok = HardwareControls.SetAllMicsMuted(target);
-                bool? real = HardwareControls.GetAllMicsMuted();
-                MicMuted = real.HasValue ? real.Value : (ok ? target : prev);
-                if (!ok) ShowNoticeInternal("切换麦克风静音失败", true, true);
+                int setHr;
+                HardwareControls.MicMuteOutcome outcome = HardwareControls.SetAllMicsMutedEx(target, out setHr);
+                bool avail, muted;
+                int ac, cc, probeHr;
+                HardwareControls.ProbeMicState(out avail, out muted, out ac, out cc, out probeHr);
+                MicAvailable = avail;
+
+                if (outcome == HardwareControls.MicMuteOutcome.Ok)
+                {
+                    MicMuted = avail ? muted : target;
+                }
+                else if (outcome == HardwareControls.MicMuteOutcome.NoActiveDevice)
+                {
+                    MicMuted = false;
+                    ShowNoticeInternal("未检测到可用麦克风", false, true);
+                }
+                else
+                {
+                    MicMuted = avail ? muted : prev;
+                    ShowNoticeInternal("切换麦克风静音失败", true, true);
+                }
                 NotifyUiUpdated();
             });
         }
@@ -2245,8 +2276,7 @@ namespace HwCharge
                 KbdTimeoutSec = -1;
             }
 
-            bool? mic = HardwareControls.GetAllMicsMuted();
-            if (mic.HasValue) MicMuted = mic.Value;
+            RefreshMicState();
 
             if (EffectiveCapabilities.HasFlag(DeviceCapabilities.HasAudioProfiles))
                 AudioMode = NahimicController.ReadCurrentMode();
@@ -2406,14 +2436,11 @@ namespace HwCharge
             PerfTier tier = CurrentPerfTier;
 
             string key = string.Format("{0}|{1}|{2}|{3}|{4}|{5}", shownCpu, hasError, KeepAwakeOn, darkTb, iconPx, (int)tier);
+            IntPtr nextHIcon = IntPtr.Zero;
             if (key != _lastIconKey)
             {
                 _lastIconKey = key;
-                Drawing.Icon next = TrayIconRenderer.CreateCpuBadgeIcon(shownCpu, hasError, KeepAwakeOn, tier);
-                Drawing.Icon prev = _currentTrayIcon;
-                _currentTrayIcon = next;
-                _trayIcon.Icon = next;
-                if (prev != null) prev.Dispose();
+                nextHIcon = TrayIconRenderer.CreateCpuBadgeHIcon(shownCpu, hasError, KeepAwakeOn, tier);
             }
 
             string modeName = (tier == PerfTier.QuietMeeting) ? "省电"
@@ -2466,8 +2493,8 @@ namespace HwCharge
             }
 
             string tip = line1 + "\n" + line2 + "\n" + line3;
-            if (tip.Length > 63) tip = tip.Substring(0, 63);
-            _trayIcon.Text = tip;
+            if (tip.Length > 127) tip = tip.Substring(0, 127);
+            if (_trayIcon != null) _trayIcon.Update(nextHIcon, tip);
         }
 
         private static string BuildTooltipMetricsLine(int cpuPct, bool onAc, double watts, int tempC)
@@ -2545,8 +2572,7 @@ namespace HwCharge
             if (_msgWin != null) _msgWin.DestroyHandle();
             if (_ctxMenu != null) { try { _ctxMenu.Close(); } catch { } }
             if (_flyout != null) { try { _flyout.ForceClose(); } catch { } }
-            if (_trayIcon != null) { _trayIcon.Visible = false; _trayIcon.Dispose(); }
-            if (_currentTrayIcon != null) _currentTrayIcon.Dispose();
+            if (_trayIcon != null) _trayIcon.Dispose();
             HardwareControls.DisposeResources();
             WmiBatteryClient.DisposeSharedWmi();
         }

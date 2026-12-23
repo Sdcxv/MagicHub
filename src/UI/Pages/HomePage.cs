@@ -64,10 +64,13 @@ namespace HwCharge
         private readonly Canvas _homeFanMiniCanvas;
 
         // Quick Tiles
-        private readonly ColumnDefinition _colHzSpacer, _colHzTile;
+        private readonly ColumnDefinition _colMicTile, _colMicSpacer, _colHzSpacer, _colHzTile;
         private readonly Button _btnQuickMic, _btnQuickAwake, _btnQuickHz;
         private readonly TextBlock _icoQuickMic, _lblQuickMic, _txtQuickMic;
+        private readonly StackPanel _awakeTileMulti;
+        private readonly Grid _awakeTileSolo;
         private readonly TextBlock _icoQuickAwake, _lblQuickAwake, _txtQuickAwake;
+        private readonly TextBlock _icoQuickAwakeSolo, _lblQuickAwakeSolo, _txtQuickAwakeSolo;
         private readonly TextBlock _icoQuickHz, _txtQuickHz;
 
         // Primary Mode Card
@@ -247,6 +250,8 @@ namespace HwCharge
             _btnMiniFanNormal.Click += delegate { _host.SetFanPresetAsync(FanPreset.Normal); };
             _btnMiniFanPerf.Click   += delegate { _host.SetFanPresetAsync(FanPreset.Performance); };
 
+            _colMicTile    = (ColumnDefinition)Root.FindName("ColMicTile");
+            _colMicSpacer  = (ColumnDefinition)Root.FindName("ColMicSpacer");
             _colHzSpacer   = (ColumnDefinition)Root.FindName("ColHzSpacer");
             _colHzTile     = (ColumnDefinition)Root.FindName("ColHzTile");
             _btnQuickMic   = (Button)Root.FindName("BtnQuickMic");
@@ -255,9 +260,14 @@ namespace HwCharge
             _icoQuickMic   = (TextBlock)Root.FindName("IcoQuickMic");
             _lblQuickMic   = (TextBlock)Root.FindName("LblQuickMic");
             _txtQuickMic   = (TextBlock)Root.FindName("TxtQuickMic");
-            _icoQuickAwake = (TextBlock)Root.FindName("IcoQuickAwake");
-            _lblQuickAwake = (TextBlock)Root.FindName("LblQuickAwake");
-            _txtQuickAwake = (TextBlock)Root.FindName("TxtQuickAwake");
+            _awakeTileMulti    = (StackPanel)Root.FindName("AwakeTileMulti");
+            _awakeTileSolo     = (Grid)Root.FindName("AwakeTileSolo");
+            _icoQuickAwake     = (TextBlock)Root.FindName("IcoQuickAwake");
+            _lblQuickAwake     = (TextBlock)Root.FindName("LblQuickAwake");
+            _txtQuickAwake     = (TextBlock)Root.FindName("TxtQuickAwake");
+            _icoQuickAwakeSolo = (TextBlock)Root.FindName("IcoQuickAwakeSolo");
+            _lblQuickAwakeSolo = (TextBlock)Root.FindName("LblQuickAwakeSolo");
+            _txtQuickAwakeSolo = (TextBlock)Root.FindName("TxtQuickAwakeSolo");
             _icoQuickHz    = (TextBlock)Root.FindName("IcoQuickHz");
             _txtQuickHz    = (TextBlock)Root.FindName("TxtQuickHz");
 
@@ -694,26 +704,63 @@ namespace HwCharge
 
         private void RenderQuickTiles(HubState s, bool hasBat, bool hasHz, Brush pri, Brush sec)
         {
-            _icoQuickMic.Text = s.MicMuted ? "\uEC54" : "\uE720";
-            _txtQuickMic.Text = s.MicMuted ? "已静音" : "正常";
-            if (s.MicMuted)
+            bool showMicTile = hasBat || s.MicAvailable;
+            if (!showMicTile)
             {
-                _btnQuickMic.Background  = (Brush)_win.Resources["TileWarnBg"];
-                _btnQuickMic.BorderBrush = Brushes.Transparent;
-                _icoQuickMic.Foreground  = (Brush)_win.Resources["WarnBrush"];
-                _lblQuickMic.Foreground  = sec;
-                _txtQuickMic.Foreground  = (Brush)_win.Resources["WarnBrush"];
+                _btnQuickMic.Visibility = Visibility.Collapsed;
+                if (_colMicTile != null) _colMicTile.Width = new GridLength(0);
+                if (_colMicSpacer != null) _colMicSpacer.Width = new GridLength(0);
             }
             else
             {
-                _btnQuickMic.Background  = (Brush)_win.Resources["CardBg"];
-                _btnQuickMic.BorderBrush = (Brush)_win.Resources["CardRim"];
-                _icoQuickMic.Foreground  = pri;
-                _lblQuickMic.Foreground  = sec;
-                _txtQuickMic.Foreground  = pri;
+                _btnQuickMic.Visibility = Visibility.Visible;
+                if (_colMicTile != null) _colMicTile.Width = new GridLength(1, GridUnitType.Star);
+                if (_colMicSpacer != null) _colMicSpacer.Width = new GridLength(8);
+                if (!s.MicAvailable)
+                {
+                    _btnQuickMic.IsEnabled   = false;
+                    _btnQuickMic.Opacity     = 0.55;
+                    _icoQuickMic.Text        = "\uEC54";
+                    _txtQuickMic.Text        = "无设备";
+                    _btnQuickMic.Background  = (Brush)_win.Resources["CardBg"];
+                    _btnQuickMic.BorderBrush = (Brush)_win.Resources["CardRim"];
+                    _icoQuickMic.Foreground  = sec;
+                    _lblQuickMic.Foreground  = sec;
+                    _txtQuickMic.Foreground  = sec;
+                }
+                else
+                {
+                    _btnQuickMic.IsEnabled = true;
+                    _btnQuickMic.Opacity   = 1.0;
+                    _icoQuickMic.Text      = s.MicMuted ? "\uEC54" : "\uE720";
+                    _txtQuickMic.Text      = s.MicMuted ? "已静音" : "正常";
+                    if (s.MicMuted)
+                    {
+                        _btnQuickMic.Background  = (Brush)_win.Resources["TileWarnBg"];
+                        _btnQuickMic.BorderBrush = Brushes.Transparent;
+                        _icoQuickMic.Foreground  = (Brush)_win.Resources["WarnBrush"];
+                        _lblQuickMic.Foreground  = sec;
+                        _txtQuickMic.Foreground  = (Brush)_win.Resources["WarnBrush"];
+                    }
+                    else
+                    {
+                        _btnQuickMic.Background  = (Brush)_win.Resources["CardBg"];
+                        _btnQuickMic.BorderBrush = (Brush)_win.Resources["CardRim"];
+                        _icoQuickMic.Foreground  = pri;
+                        _lblQuickMic.Foreground  = sec;
+                        _txtQuickMic.Foreground  = pri;
+                    }
+                }
             }
 
-            _txtQuickAwake.Text = s.KeepAwakeOn ? "已开启" : "关闭";
+            bool showHzTile = hasBat || hasHz;
+            bool soloAwake = !showMicTile && !showHzTile;
+            if (_awakeTileMulti != null) _awakeTileMulti.Visibility = soloAwake ? Visibility.Collapsed : Visibility.Visible;
+            if (_awakeTileSolo  != null) _awakeTileSolo.Visibility  = soloAwake ? Visibility.Visible : Visibility.Collapsed;
+
+            string awakeTxt = s.KeepAwakeOn ? "已开启" : "关闭";
+            _txtQuickAwake.Text = awakeTxt;
+            if (_txtQuickAwakeSolo != null) _txtQuickAwakeSolo.Text = awakeTxt;
             if (s.KeepAwakeOn)
             {
                 Brush onAcc = (Brush)_win.Resources["TextOnAccent"];
@@ -723,6 +770,9 @@ namespace HwCharge
                 _lblQuickAwake.Foreground  = onAcc;
                 _lblQuickAwake.Opacity     = 0.82;
                 _txtQuickAwake.Foreground  = onAcc;
+                if (_icoQuickAwakeSolo != null) _icoQuickAwakeSolo.Foreground = onAcc;
+                if (_lblQuickAwakeSolo != null) _lblQuickAwakeSolo.Foreground = onAcc;
+                if (_txtQuickAwakeSolo != null) { _txtQuickAwakeSolo.Foreground = onAcc; _txtQuickAwakeSolo.Opacity = 0.88; }
             }
             else
             {
@@ -732,6 +782,9 @@ namespace HwCharge
                 _lblQuickAwake.Foreground  = sec;
                 _lblQuickAwake.Opacity     = 1.0;
                 _txtQuickAwake.Foreground  = pri;
+                if (_icoQuickAwakeSolo != null) _icoQuickAwakeSolo.Foreground = pri;
+                if (_lblQuickAwakeSolo != null) _lblQuickAwakeSolo.Foreground = pri;
+                if (_txtQuickAwakeSolo != null) { _txtQuickAwakeSolo.Foreground = sec; _txtQuickAwakeSolo.Opacity = 1.0; }
             }
 
             if (!hasBat)

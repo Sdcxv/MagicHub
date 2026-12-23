@@ -291,8 +291,141 @@ namespace HwCharge
             {
                 sb.AppendLine("Skipped (non-M600 profile)");
             }
+            sb.AppendLine();
+
+            // 11. Audio Capture (Mic)
+            sb.AppendLine("=== 11. Audio Capture (Mic) ===");
+            AppendAudioCaptureReport(sb);
 
             return sb.ToString();
+        }
+
+        [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+        private class ProbeMMDeviceEnumeratorCom { }
+
+        [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IProbeMMDeviceEnumerator
+        {
+            [PreserveSig]
+            int EnumAudioEndpoints(int dataFlow, int dwStateMask, out IProbeMMDeviceCollection ppDevices);
+            [PreserveSig]
+            int GetDefaultAudioEndpoint(int dataFlow, int role, out IProbeMMDevice ppDevice);
+        }
+
+        [Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IProbeMMDeviceCollection
+        {
+            [PreserveSig]
+            int GetCount(out uint pcDevices);
+            [PreserveSig]
+            int Item(uint nDevice, out IProbeMMDevice ppDevice);
+        }
+
+        [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IProbeMMDevice
+        {
+            [PreserveSig]
+            int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
+        }
+
+        [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IProbeAudioEndpointVolume
+        {
+            int NotImpl1();
+            int NotImpl2();
+            int GetChannelCount(out int pnChannelCount);
+            int SetMasterVolumeLevel(float fLevelDB, IntPtr pguidEventContext);
+            int SetMasterVolumeLevelScalar(float fLevel, IntPtr pguidEventContext);
+            int GetMasterVolumeLevel(out float pfLevelDB);
+            int GetMasterVolumeLevelScalar(out float pfLevel);
+            int SetChannelVolumeLevel(uint nChannel, float fLevelDB, IntPtr pguidEventContext);
+            int SetChannelVolumeLevelScalar(uint nChannel, float fLevel, IntPtr pguidEventContext);
+            int GetChannelVolumeLevel(uint nChannel, out float pfLevelDB);
+            int GetChannelVolumeLevelScalar(uint nChannel, out float pfLevel);
+            [PreserveSig]
+            int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, ref Guid pguidEventContext);
+            [PreserveSig]
+            int GetMute([MarshalAs(UnmanagedType.Bool)] out bool pbMute);
+        }
+
+        private static void AppendAudioCaptureReport(StringBuilder sb)
+        {
+            IProbeMMDeviceEnumerator enumerator = null;
+            IProbeMMDeviceCollection col = null;
+            try
+            {
+                enumerator = (IProbeMMDeviceEnumerator)(new ProbeMMDeviceEnumeratorCom());
+                int hr = enumerator.EnumAudioEndpoints(1, 1, out col);
+                if (hr != 0 || col == null)
+                {
+                    sb.AppendLine(string.Format("EnumAudioEndpoints failed: hr=0x{0:X8}", hr));
+                    return;
+                }
+                uint count;
+                hr = col.GetCount(out count);
+                if (hr != 0)
+                {
+                    sb.AppendLine(string.Format("GetCount failed: hr=0x{0:X8}", hr));
+                    return;
+                }
+                if (count == 0)
+                {
+                    sb.AppendLine("Active capture endpoints: 0 (no active microphone)");
+                    return;
+                }
+
+                int controllable = 0;
+                bool anyUnmuted = false;
+                int lastHr = 0;
+                Guid iid = typeof(IProbeAudioEndpointVolume).GUID;
+                for (uint i = 0; i < count; i++)
+                {
+                    IProbeMMDevice dev = null;
+                    IProbeAudioEndpointVolume vol = null;
+                    try
+                    {
+                        if (col.Item(i, out dev) == 0 && dev != null)
+                        {
+                            object o;
+                            int actHr = dev.Activate(ref iid, 23, IntPtr.Zero, out o);
+                            if (actHr != 0) actHr = dev.Activate(ref iid, 1, IntPtr.Zero, out o);
+                            if (actHr == 0)
+                            {
+                                vol = o as IProbeAudioEndpointVolume;
+                                bool m;
+                                if (vol != null)
+                                {
+                                    int getHr = vol.GetMute(out m);
+                                    if (getHr == 0)
+                                    {
+                                        controllable++;
+                                        if (!m) anyUnmuted = true;
+                                    }
+                                    else lastHr = getHr;
+                                }
+                            }
+                            else lastHr = actHr;
+                        }
+                    }
+                    finally
+                    {
+                        if (vol != null) Marshal.ReleaseComObject(vol);
+                        if (dev != null) Marshal.ReleaseComObject(dev);
+                    }
+                }
+                sb.AppendLine(string.Format("Active capture endpoints: {0} | controllable={1} | muted={2}{3}",
+                    count, controllable, (controllable > 0 && !anyUnmuted),
+                    lastHr != 0 ? string.Format(" | lastHr=0x{0:X8}", lastHr) : ""));
+            }
+            catch (Exception ex)
+            {
+                sb.AppendLine("Audio capture probe error: " + ex.Message);
+            }
+            finally
+            {
+                if (col != null) Marshal.ReleaseComObject(col);
+                if (enumerator != null) Marshal.ReleaseComObject(enumerator);
+            }
         }
 
         private static void AppendDisplaysReport(StringBuilder sb)
