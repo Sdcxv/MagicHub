@@ -90,6 +90,10 @@ namespace HwCharge
         private DateTime _lastSmuRefreshUtc = DateTime.MinValue;
         private readonly TelemetryRingBuffer _ring = new TelemetryRingBuffer(30);
         private readonly RulesEngine _rules = new RulesEngine();
+        private readonly AdaptiveChargeEngine _adaptive = new AdaptiveChargeEngine(true);
+        private AdaptiveDecision _lastAdaptive = new AdaptiveDecision();
+        private readonly object _fanOpLock = new object();
+        private int _fanOpSeq;
         private volatile bool _panelVisible;
         private bool _ecErrorDismissed;
         private string _lastEcErrorRaw;
@@ -308,6 +312,7 @@ namespace HwCharge
 
         public HubState BuildSnapshot()
         {
+            AdaptiveDecision ad = _lastAdaptive ?? _adaptive.Evaluate(DateTime.Now, DateTime.UtcNow);
             HubState s = new HubState
             {
                 Telemetry          = LastTelemetry,
@@ -338,7 +343,9 @@ namespace HwCharge
                 StandbyAuditNote   = StandbyAuditNote,
                 NoticeText         = LastNotice,
                 NoticeIsError      = LastNoticeIsError,
-                InWorkWindow       = SettingsStore.IsInWorkWindow(DateTime.Now),
+                InWorkWindow       = !ad.WantPrecharge,
+                AdaptiveSummary    = ad.StatusSummary,
+                AdaptivePrecharging = ad.WantPrecharge,
                 Capabilities       = EffectiveCapabilities,
                 ProfileId          = (Hw != null && Hw.Profile != null) ? Hw.Profile.Id : "",
                 ProfileDisplayName = (Hw != null && Hw.Profile != null) ? Hw.Profile.DisplayName : "",
@@ -1019,6 +1026,7 @@ namespace HwCharge
             {
                 SettingsStore.SetFullUntilUtc(DateTime.UtcNow.AddHours(FullOnceHours));
                 SettingsStore.SetFullReachedHigh(false);
+                _adaptive.RecordManualFullRequested(DateTime.UtcNow);
                 ShowNotice("已开启充满一次，充满后自动恢复", false);
             }
             else
@@ -1028,6 +1036,18 @@ namespace HwCharge
             }
             _ecMismatchCount = 0;
             ChargePending = true;
+            RefreshAllAsync(true);
+        }
+
+        public void SkipAdaptivePrechargeAsync()
+        {
+            DateTime nowLocal = DateTime.Now;
+            DateTime nowUtc = DateTime.UtcNow;
+            _adaptive.SkipCurrentPrecharge(nowLocal, nowUtc);
+            _lastAdaptive = _adaptive.Evaluate(nowLocal, nowUtc);
+            _ecMismatchCount = 0;
+            ChargePending = true;
+            ShowNotice("已跳过本次预充，保持 60–80%", false);
             RefreshAllAsync(true);
         }
 
@@ -1086,13 +1106,20 @@ namespace HwCharge
 
         private void SyncLinkedFanAndAfterburner(PerfTier tier)
         {
-            if (Hw != null && Hw.FanService != null && Hw.FanService.LinkedToPerfTier && !_fanAutoPaused)
+            if (Hw != null && Hw.FanService != null && Hw.FanService.LinkedToPerfTier)
             {
-                Hw.FanService.Enabled = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl);
-                FanPreset fp = MapPerfTierToFanPreset(tier);
-                CurrentFanPreset = fp;
-                SettingsStore.SetFanPreset((int)fp);
-                Hw.FanService.ApplyPreset(fp);
+                lock (_fanOpLock)
+                {
+                    if (!_fanAutoPaused)
+                    {
+                        Interlocked.Increment(ref _fanOpSeq);
+                        Hw.FanService.Enabled = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl);
+                        FanPreset fp = MapPerfTierToFanPreset(tier);
+                        CurrentFanPreset = fp;
+                        SettingsStore.SetFanPreset((int)fp);
+                        Hw.FanService.ApplyPreset(fp);
+                    }
+                }
             }
 
             int tierIdx = (int)tier;
@@ -1241,9 +1268,7 @@ namespace HwCharge
             if (onAc && powerOk) _savedAcPerfTier = CurrentPerfTier;
             CurrentTuningPreset = preset;
 
-            if (preset != TuningPreset.Custom)
-                SyncLinkedFanAndAfterburner(CurrentPerfTier);
-
+            // 冷启自动恢复功耗墙时不覆盖用户已持久化保存的手动风扇预设，避免重启后把手动常规档重置
             bool smuOk;
             ApplyHardwarePowerLimits(preset, st, fa, sl, tc, out smuOk);
         }
@@ -1257,6 +1282,7 @@ namespace HwCharge
 
         public void SetFanPresetAsync(FanPreset preset)
         {
+            int mySeq = Interlocked.Increment(ref _fanOpSeq);
             _fanAutoPaused = false;
             SettingsStore.SetFanAutoPaused(false);
             CurrentFanPreset = preset;
@@ -1264,17 +1290,21 @@ namespace HwCharge
             NotifyUiUpdated();
             Task.Run(delegate
             {
-                if (Hw != null && Hw.FanService != null)
+                lock (_fanOpLock)
                 {
-                    Hw.FanService.Enabled = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl);
-                    Hw.FanService.ApplyPreset(preset);
-                    if (EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl))
+                    if (Interlocked.CompareExchange(ref _fanOpSeq, 0, 0) != mySeq || _fanAutoPaused) return;
+                    if (Hw != null && Hw.FanService != null)
                     {
-                        double cpuT = (Hw.MorefineFan != null && Hw.MorefineFan.LastTempC > 0)
-                            ? (double)Hw.MorefineFan.LastTempC
-                            : (LastTelemetry.CpuTempC > 0 ? (double)LastTelemetry.CpuTempC : (double)_lastFastTempC);
-                        double gpuT = (_lastPrimaryGpu != null && _lastPrimaryGpu.TempC > 0) ? (double)_lastPrimaryGpu.TempC : -1.0;
-                        Hw.FanService.Tick(cpuT, gpuT, 2.0);
+                        Hw.FanService.Enabled = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl);
+                        Hw.FanService.ApplyPreset(preset);
+                        if (EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl))
+                        {
+                            double cpuT = (Hw.MorefineFan != null && Hw.MorefineFan.LastTempC > 0)
+                                ? (double)Hw.MorefineFan.LastTempC
+                                : (LastTelemetry.CpuTempC > 0 ? (double)LastTelemetry.CpuTempC : (double)_lastFastTempC);
+                            double gpuT = (_lastPrimaryGpu != null && _lastPrimaryGpu.TempC > 0) ? (double)_lastPrimaryGpu.TempC : -1.0;
+                            Hw.FanService.Tick(cpuT, gpuT, 2.0);
+                        }
                     }
                 }
                 NotifyUiUpdated();
@@ -1391,16 +1421,23 @@ namespace HwCharge
 
         public void RestoreFansAutoAsync()
         {
+            int mySeq = Interlocked.Increment(ref _fanOpSeq);
             _fanAutoPaused = true;
             SettingsStore.SetFanAutoPaused(true);
             NotifyUiUpdated();
             Task.Run(delegate
             {
-                if (Hw != null && Hw.FanService != null)
+                bool didRestore = false;
+                lock (_fanOpLock)
                 {
-                    Hw.FanService.PauseAndRestoreAllAuto();
-                    ShowNotice("已恢复自动风扇策略", false);
+                    if (Interlocked.CompareExchange(ref _fanOpSeq, 0, 0) != mySeq) return;
+                    if (Hw != null && Hw.FanService != null)
+                    {
+                        Hw.FanService.PauseAndRestoreAllAuto();
+                        didRestore = true;
+                    }
                 }
+                if (didRestore) ShowNotice("已恢复自动风扇策略", false);
                 NotifyUiUpdated();
             });
         }
@@ -2010,6 +2047,8 @@ namespace HwCharge
         private void OnMinuteTick()
         {
             LastPower = WmiBatteryClient.GetBatteryPowerStatus();
+            if (EffectiveCapabilities.HasFlag(DeviceCapabilities.HasBattery))
+                _adaptive.ObservePower(LastPower.OnAc, LastPower.Percent, DateTime.Now, DateTime.UtcNow);
             Task.Run(delegate
             {
                 if (EffectiveCapabilities.HasFlag(DeviceCapabilities.HasChargeLimit))
@@ -2082,6 +2121,8 @@ namespace HwCharge
                 BatteryPowerStatus cur = WmiBatteryClient.GetBatteryPowerStatus();
                 bool prevOnAc = _lastOnAc.HasValue ? _lastOnAc.Value : cur.OnAc;
                 LastPower = cur;
+                if (EffectiveCapabilities.HasFlag(DeviceCapabilities.HasBattery))
+                    _adaptive.ObservePower(cur.OnAc, cur.Percent, DateTime.Now, DateTime.UtcNow);
 
                 if (prevOnAc != cur.OnAc)
                 {
@@ -2322,6 +2363,9 @@ namespace HwCharge
             DateTime nowLocal = DateTime.Now;
             DateTime nowUtc = DateTime.UtcNow;
             LastPower = WmiBatteryClient.GetBatteryPowerStatus();
+            if (EffectiveCapabilities.HasFlag(DeviceCapabilities.HasBattery))
+                _adaptive.ObservePower(LastPower.OnAc, LastPower.Percent, nowLocal, nowUtc);
+            _lastAdaptive = _adaptive.Evaluate(nowLocal, nowUtc);
 
             ChargeControlMode mode = SettingsStore.GetMode();
             if (mode == ChargeControlMode.FullOnce)
@@ -2355,16 +2399,16 @@ namespace HwCharge
             {
                 SettingsStore.GetCustomRange(out targetLower, out targetUpper);
             }
-            else // 自适应：工作时段（工作日/周末分别配置）上限 80%，其余 100%
+            else // 真自适应：默认全天 60–80%，仅在学习到的规律离电前 1 小时预充至 100%
             {
-                if (SettingsStore.IsInWorkWindow(nowLocal))
-                {
-                    targetLower = 75; targetUpper = 80;
-                }
-                else
+                if (_lastAdaptive != null && _lastAdaptive.WantPrecharge)
                 {
                     targetLower = 0; targetUpper = 100;
                     wantDisableLimit = true;
+                }
+                else
+                {
+                    targetLower = 60; targetUpper = 80;
                 }
             }
 

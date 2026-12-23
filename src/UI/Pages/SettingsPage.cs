@@ -51,11 +51,8 @@ namespace HwCharge
         private readonly TranslateTransform _batModePillTx;
         private readonly TextBlock _lblAdaptive, _lblProtect, _lblFull, _lblCustom, _txtModeDesc;
         private readonly StackPanel _panelAdaptiveConfig, _panelCustomConfig;
-        private readonly StackPanel _wdTimeRow, _weTimeRow;
-        private readonly CheckBox _chkWorkday, _chkWeekend;
-        private readonly TextBlock _txtWdStart, _txtWdEnd, _txtWeStart, _txtWeEnd;
-        private readonly Button _btnWdStartMinus, _btnWdStartPlus, _btnWdEndMinus, _btnWdEndPlus;
-        private readonly Button _btnWeStartMinus, _btnWeStartPlus, _btnWeEndMinus, _btnWeEndPlus;
+        private readonly TextBlock _txtAdaptiveStatus;
+        private readonly Button _btnSkipPrecharge;
         private readonly TextBlock _txtCustomLow, _txtCustomUp;
         private readonly Button _btnApplyRange, _btnChargeLimitStatus;
         private readonly TextBlock _txtChargeLimitStatus;
@@ -170,36 +167,9 @@ namespace HwCharge
 
             _panelAdaptiveConfig = (StackPanel)Root.FindName("PanelAdaptiveConfig");
             _panelCustomConfig   = (StackPanel)Root.FindName("PanelCustomConfig");
-            _wdTimeRow           = (StackPanel)Root.FindName("WdTimeRow");
-            _weTimeRow           = (StackPanel)Root.FindName("WeTimeRow");
-            _chkWorkday          = (CheckBox)Root.FindName("ChkWorkday");
-            _chkWeekend          = (CheckBox)Root.FindName("ChkWeekend");
-            _txtWdStart          = (TextBlock)Root.FindName("TxtWdStart");
-            _txtWdEnd            = (TextBlock)Root.FindName("TxtWdEnd");
-            _txtWeStart          = (TextBlock)Root.FindName("TxtWeStart");
-            _txtWeEnd            = (TextBlock)Root.FindName("TxtWeEnd");
-            _btnWdStartMinus     = (Button)Root.FindName("BtnWdStartMinus");
-            _btnWdStartPlus      = (Button)Root.FindName("BtnWdStartPlus");
-            _btnWdEndMinus       = (Button)Root.FindName("BtnWdEndMinus");
-            _btnWdEndPlus        = (Button)Root.FindName("BtnWdEndPlus");
-            _btnWeStartMinus     = (Button)Root.FindName("BtnWeStartMinus");
-            _btnWeStartPlus      = (Button)Root.FindName("BtnWeStartPlus");
-            _btnWeEndMinus       = (Button)Root.FindName("BtnWeEndMinus");
-            _btnWeEndPlus        = (Button)Root.FindName("BtnWeEndPlus");
-
-            _chkWorkday.Checked   += delegate { if (!_suppress) { SettingsStore.SetWorkdayEnabled(true);  UpdateScheduleEnableState(); _host.RefreshAllAsync(false); } };
-            _chkWorkday.Unchecked += delegate { if (!_suppress) { SettingsStore.SetWorkdayEnabled(false); UpdateScheduleEnableState(); _host.RefreshAllAsync(false); } };
-            _chkWeekend.Checked   += delegate { if (!_suppress) { SettingsStore.SetWeekendEnabled(true);  UpdateScheduleEnableState(); _host.RefreshAllAsync(false); } };
-            _chkWeekend.Unchecked += delegate { if (!_suppress) { SettingsStore.SetWeekendEnabled(false); UpdateScheduleEnableState(); _host.RefreshAllAsync(false); } };
-
-            _btnWdStartMinus.Click += delegate { AdjustHour(true,  true,  -1); };
-            _btnWdStartPlus.Click  += delegate { AdjustHour(true,  true,   1); };
-            _btnWdEndMinus.Click   += delegate { AdjustHour(true,  false, -1); };
-            _btnWdEndPlus.Click    += delegate { AdjustHour(true,  false,  1); };
-            _btnWeStartMinus.Click += delegate { AdjustHour(false, true,  -1); };
-            _btnWeStartPlus.Click  += delegate { AdjustHour(false, true,   1); };
-            _btnWeEndMinus.Click   += delegate { AdjustHour(false, false, -1); };
-            _btnWeEndPlus.Click    += delegate { AdjustHour(false, false,  1); };
+            _txtAdaptiveStatus   = (TextBlock)Root.FindName("TxtAdaptiveStatus");
+            _btnSkipPrecharge    = (Button)Root.FindName("BtnSkipPrecharge");
+            _btnSkipPrecharge.Click += delegate { _host.SkipAdaptivePrechargeAsync(); };
 
             _txtCustomLow  = (TextBlock)Root.FindName("TxtCustomLow");
             _txtCustomUp   = (TextBlock)Root.FindName("TxtCustomUp");
@@ -478,7 +448,7 @@ namespace HwCharge
 
             CheckBox[] switches = new[]
             {
-                _chkWorkday, _chkWeekend, _chkBootApply, _chkBootApplyDesk,
+                _chkBootApply, _chkBootApplyDesk,
                 _chkFnLock, _chkMeetingAuto, _chkLowBatLock, _chkSmartAlerts, _chkAutoStart, _chkFanLinked
             };
             for (int i = 0; i < switches.Length; i++) FluentAnim.AttachSwitchSpring(switches[i]);
@@ -568,46 +538,6 @@ namespace HwCharge
         private void UpdateApplyRangeStyle()
         {
             _btnApplyRange.Style = (Style)_win.Resources[_customDirty ? "PrimaryBtn" : "ActionBtn"];
-        }
-
-        private void AdjustHour(bool isWorkday, bool isStart, int delta)
-        {
-            int s = isWorkday ? SettingsStore.GetWorkdayStartHour() : SettingsStore.GetWeekendStartHour();
-            int e = isWorkday ? SettingsStore.GetWorkdayEndHour()   : SettingsStore.GetWeekendEndHour();
-            if (isStart)
-            {
-                s = Math.Max(0, Math.Min(e - 1, s + delta));
-                if (isWorkday) SettingsStore.SetWorkdayStartHour(s);
-                else           SettingsStore.SetWeekendStartHour(s);
-            }
-            else
-            {
-                e = Math.Max(s + 1, Math.Min(24, e + delta));
-                if (isWorkday) SettingsStore.SetWorkdayEndHour(e);
-                else           SettingsStore.SetWeekendEndHour(e);
-            }
-            UpdateScheduleTexts();
-            _host.RefreshAllAsync(false);
-        }
-
-        private void UpdateScheduleTexts()
-        {
-            _txtWdStart.Text = string.Format("{0:D2}:00", SettingsStore.GetWorkdayStartHour());
-            _txtWdEnd.Text   = string.Format("{0:D2}:00", SettingsStore.GetWorkdayEndHour());
-            _txtWeStart.Text = string.Format("{0:D2}:00", SettingsStore.GetWeekendStartHour());
-            _txtWeEnd.Text   = string.Format("{0:D2}:00", SettingsStore.GetWeekendEndHour());
-        }
-
-        private void UpdateScheduleEnableState()
-        {
-            bool wd = SettingsStore.GetWorkdayEnabled();
-            bool we = SettingsStore.GetWeekendEnabled();
-            _wdTimeRow.IsEnabled = wd; _wdTimeRow.Opacity = wd ? 1.0 : 0.42;
-            _weTimeRow.IsEnabled = we; _weTimeRow.Opacity = we ? 1.0 : 0.42;
-            _btnWdStartMinus.IsEnabled = wd; _btnWdStartPlus.IsEnabled = wd;
-            _btnWdEndMinus.IsEnabled   = wd; _btnWdEndPlus.IsEnabled   = wd;
-            _btnWeStartMinus.IsEnabled = we; _btnWeStartPlus.IsEnabled = we;
-            _btnWeEndMinus.IsEnabled   = we; _btnWeEndPlus.IsEnabled   = we;
         }
 
         private void ApplyProfileSliderBounds()
@@ -905,7 +835,7 @@ namespace HwCharge
             SetSegText(_lblFull,     idx == 2, pri, sec);
             SetSegText(_lblCustom,   idx == 3, pri, sec);
 
-            if (s.ChargeMode == ChargeControlMode.Adaptive)      _txtModeDesc.Text = "工作时段上限 80%，其余时间 100%";
+            if (s.ChargeMode == ChargeControlMode.Adaptive)      _txtModeDesc.Text = "按拔电习惯护电，预计带走前 1 小时预充至 100%";
             else if (s.ChargeMode == ChargeControlMode.Protect70) _txtModeDesc.Text = "保持电量在 60–80%";
             else if (s.ChargeMode == ChargeControlMode.FullOnce)  _txtModeDesc.Text = "单次充满至 100%，之后自动恢复";
             else                                                  _txtModeDesc.Text = "按设定电量区间自动开始和停止充电";
@@ -921,12 +851,11 @@ namespace HwCharge
 
             if (idx == 0)
             {
-                _suppress = true;
-                _chkWorkday.IsChecked = SettingsStore.GetWorkdayEnabled();
-                _chkWeekend.IsChecked = SettingsStore.GetWeekendEnabled();
-                _suppress = false;
-                UpdateScheduleTexts();
-                UpdateScheduleEnableState();
+                _txtAdaptiveStatus.Text = string.IsNullOrEmpty(s.AdaptiveSummary)
+                    ? "近 14 天长期插电，全天保持 60–80%"
+                    : s.AdaptiveSummary;
+                _txtAdaptiveStatus.Foreground = s.AdaptivePrecharging ? (Brush)_win.Resources["ChargeBrush"] : pri;
+                _btnSkipPrecharge.Visibility = s.AdaptivePrecharging ? Visibility.Visible : Visibility.Collapsed;
             }
             else if (idx == 3)
             {

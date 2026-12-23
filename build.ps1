@@ -79,6 +79,7 @@ $guiSources = $shared + @(
     (Join-Path $srcDir 'FluentContextMenuWindow.cs'),
     (Join-Path $srcDir 'Model\HubState.cs'),
     (Join-Path $srcDir 'Model\RulesEngine.cs'),
+    (Join-Path $srcDir 'Model\AdaptiveChargeEngine.cs'),
     (Join-Path $srcDir 'UI\FluentAnim.cs'),
     (Join-Path $srcDir 'UI\Controls\Charts.cs'),
     (Join-Path $srcDir 'UI\Shell\PanelWindow.cs'),

@@ -35,6 +35,8 @@ namespace HwCharge
         public string NoticeText;
         public bool NoticeIsError;
         public bool InWorkWindow;
+        public string AdaptiveSummary;
+        public bool AdaptivePrecharging;
 
         public DeviceCapabilities Capabilities;
         public string ProfileId;

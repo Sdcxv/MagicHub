@@ -61,35 +61,14 @@
                         <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,9,0,8"/>
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
                                 <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <CheckBox x:Name="ChkWorkday" Grid.Column="0" Style="{StaticResource FluentSwitch}" Content="工作日" Width="88" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-                            <StackPanel x:Name="WdTimeRow" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <Button x:Name="BtnWdStartMinus" Style="{StaticResource MicroStepBtn}" Content="‹"/>
-                                <TextBlock x:Name="TxtWdStart" Text="08:00" FontSize="12" Typography.NumeralAlignment="Tabular" Width="36" TextAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimary}"/>
-                                <Button x:Name="BtnWdStartPlus" Style="{StaticResource MicroStepBtn}" Content="›"/>
-                                <TextBlock Text="–" FontSize="12" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="2,0"/>
-                                <Button x:Name="BtnWdEndMinus" Style="{StaticResource MicroStepBtn}" Content="‹"/>
-                                <TextBlock x:Name="TxtWdEnd" Text="18:00" FontSize="12" Typography.NumeralAlignment="Tabular" Width="36" TextAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimary}"/>
-                                <Button x:Name="BtnWdEndPlus" Style="{StaticResource MicroStepBtn}" Content="›"/>
-                            </StackPanel>
-                        </Grid>
-                        <Grid Margin="0,8,0,0">
-                            <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <CheckBox x:Name="ChkWeekend" Grid.Column="0" Style="{StaticResource FluentSwitch}" Content="周末" Width="88" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-                            <StackPanel x:Name="WeTimeRow" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <Button x:Name="BtnWeStartMinus" Style="{StaticResource MicroStepBtn}" Content="‹"/>
-                                <TextBlock x:Name="TxtWeStart" Text="09:00" FontSize="12" Typography.NumeralAlignment="Tabular" Width="36" TextAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimary}"/>
-                                <Button x:Name="BtnWeStartPlus" Style="{StaticResource MicroStepBtn}" Content="›"/>
-                                <TextBlock Text="–" FontSize="12" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="2,0"/>
-                                <Button x:Name="BtnWeEndMinus" Style="{StaticResource MicroStepBtn}" Content="‹"/>
-                                <TextBlock x:Name="TxtWeEnd" Text="18:00" FontSize="12" Typography.NumeralAlignment="Tabular" Width="36" TextAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimary}"/>
-                                <Button x:Name="BtnWeEndPlus" Style="{StaticResource MicroStepBtn}" Content="›"/>
-                            </StackPanel>
+                            <TextBlock x:Name="TxtAdaptiveStatus" Grid.Column="0" Text="近 14 天长期插电，全天保持 60–80%"
+                                       FontSize="12" Foreground="{DynamicResource TextPrimary}"
+                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                            <Button x:Name="BtnSkipPrecharge" Grid.Column="1" Style="{StaticResource ActionBtn}"
+                                    Content="本次跳过" Height="26" Padding="10,0" Margin="8,0,0,0" Visibility="Collapsed"/>
                         </Grid>
                     </StackPanel>
 

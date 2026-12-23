@@ -287,6 +287,44 @@ namespace HwCharge
         public static bool GetFanAutoPaused() { return ReadInt("FanAutoPaused", 0) != 0; }
         public static void SetFanAutoPaused(bool paused) { WriteInt("FanAutoPaused", paused ? 1 : 0); }
 
+        // 真自适应充电习惯持久化
+        public static string GetAdaptiveSessionsRaw() { return ReadString("AdaptiveSessions", ""); }
+        public static void SetAdaptiveSessionsRaw(string raw) { WriteString("AdaptiveSessions", raw ?? ""); }
+
+        public static string GetAdaptiveNegativesRaw() { return ReadString("AdaptiveNegatives", ""); }
+        public static void SetAdaptiveNegativesRaw(string raw) { WriteString("AdaptiveNegatives", raw ?? ""); }
+
+        public static string GetAdaptiveActiveRaw() { return ReadString("AdaptiveActiveDc", ""); }
+        public static void SetAdaptiveActiveRaw(string raw) { WriteString("AdaptiveActiveDc", raw ?? ""); }
+
+        public static DateTime GetAdaptiveSkipUntilUtc()
+        {
+            long ticks;
+            if (long.TryParse(ReadString("AdaptiveSkipUntilUtcTicks", "0"), out ticks) && ticks > 0)
+            {
+                try { return new DateTime(ticks, DateTimeKind.Utc); } catch { }
+            }
+            return DateTime.MinValue;
+        }
+        public static void SetAdaptiveSkipUntilUtc(DateTime dtUtc)
+        {
+            WriteString("AdaptiveSkipUntilUtcTicks", (dtUtc > DateTime.MinValue) ? dtUtc.ToUniversalTime().Ticks.ToString() : "0");
+        }
+
+        public static DateTime GetAdaptiveLastFullUtc()
+        {
+            long ticks;
+            if (long.TryParse(ReadString("AdaptiveLastFullUtcTicks", "0"), out ticks) && ticks > 0)
+            {
+                try { return new DateTime(ticks, DateTimeKind.Utc); } catch { }
+            }
+            return DateTime.MinValue;
+        }
+        public static void SetAdaptiveLastFullUtc(DateTime dtUtc)
+        {
+            WriteString("AdaptiveLastFullUtcTicks", (dtUtc > DateTime.MinValue) ? dtUtc.ToUniversalTime().Ticks.ToString() : "0");
+        }
+
         // MSI Afterburner 档案联动（tier: 0=省电 1=平衡 2=高能；slot: 0=不切, 1..5=档案 1..5）
         public static int GetAfterburnerProfileForTier(int tier)
         {
