@@ -256,20 +256,20 @@ namespace HwCharge
         public static int GetTuningPreset() { return Math.Max(0, Math.Min(3, ReadInt("TuningPreset", 0))); }
         public static void SetTuningPreset(int p) { WriteInt("TuningPreset", Math.Max(0, Math.Min(3, p))); }
 
-        public static int GetTuneStapmW() { return Math.Max(15, Math.Min(400, ReadInt("TuneStapmW", 35))); }
-        public static void SetTuneStapmW(int v) { WriteInt("TuneStapmW", Math.Max(15, Math.Min(400, v))); }
+        public static int GetTuneStapmW() { return Math.Max(10, Math.Min(400, ReadInt("TuneStapmW", 35))); }
+        public static void SetTuneStapmW(int v) { WriteInt("TuneStapmW", Math.Max(10, Math.Min(400, v))); }
 
-        public static int GetTuneFastW() { return Math.Max(15, Math.Min(400, ReadInt("TuneFastW", 54))); }
-        public static void SetTuneFastW(int v) { WriteInt("TuneFastW", Math.Max(15, Math.Min(400, v))); }
+        public static int GetTuneFastW() { return Math.Max(10, Math.Min(400, ReadInt("TuneFastW", 54))); }
+        public static void SetTuneFastW(int v) { WriteInt("TuneFastW", Math.Max(10, Math.Min(400, v))); }
 
-        public static int GetTuneSlowW() { return Math.Max(15, Math.Min(400, ReadInt("TuneSlowW", 45))); }
-        public static void SetTuneSlowW(int v) { WriteInt("TuneSlowW", Math.Max(15, Math.Min(400, v))); }
+        public static int GetTuneSlowW() { return Math.Max(10, Math.Min(400, ReadInt("TuneSlowW", 45))); }
+        public static void SetTuneSlowW(int v) { WriteInt("TuneSlowW", Math.Max(10, Math.Min(400, v))); }
 
-        public static int GetTuneTctlC() { return Math.Max(70, Math.Min(100, ReadInt("TuneTctlC", 92))); }
-        public static void SetTuneTctlC(int v) { WriteInt("TuneTctlC", Math.Max(70, Math.Min(100, v))); }
+        public static int GetTuneTctlC() { return Math.Max(60, Math.Min(100, ReadInt("TuneTctlC", 92))); }
+        public static void SetTuneTctlC(int v) { WriteInt("TuneTctlC", Math.Max(60, Math.Min(100, v))); }
 
-        public static int GetTuneMaxFreqMhz() { return Math.Max(0, Math.Min(4500, ReadInt("TuneMaxFreqMhz", 0))); }
-        public static void SetTuneMaxFreqMhz(int v) { WriteInt("TuneMaxFreqMhz", Math.Max(0, Math.Min(4500, v))); }
+        public static int GetTuneMaxFreqMhz() { return Math.Max(0, Math.Min(6000, ReadInt("TuneMaxFreqMhz", 0))); }
+        public static void SetTuneMaxFreqMhz(int v) { WriteInt("TuneMaxFreqMhz", Math.Max(0, Math.Min(6000, v))); }
 
         public static bool GetTuneAutoApplyBoot() { return ReadInt("TuneAutoApplyBoot", 0) != 0; }
         public static void SetTuneAutoApplyBoot(bool v) { WriteInt("TuneAutoApplyBoot", v ? 1 : 0); }
@@ -417,10 +417,21 @@ namespace HwCharge
             };
             using (Process proc = Process.Start(psi))
             {
+                StringBuilder errSb = new StringBuilder();
+                proc.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e)
+                {
+                    if (e.Data != null) errSb.AppendLine(e.Data);
+                };
+                proc.BeginErrorReadLine();
                 string stdout = proc.StandardOutput.ReadToEnd();
-                string stderr = proc.StandardError.ReadToEnd();
-                proc.WaitForExit(10000);
-                output = (stdout + " " + stderr).Trim();
+                if (!proc.WaitForExit(10000))
+                {
+                    try { proc.Kill(); } catch { }
+                    output = "schtasks 超时";
+                    return -1;
+                }
+                proc.WaitForExit();
+                output = (stdout + " " + errSb.ToString()).Trim();
                 return proc.ExitCode;
             }
         }

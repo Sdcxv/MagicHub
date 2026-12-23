@@ -249,7 +249,8 @@ namespace HwCharge
                     cfg.ChannelId = fan.Id;
                     cfg.MinDutyPct = minDuty;
                     cfg.Points = FanCurveEngine.GetDefaultCurve(preset, group);
-                    cfg.EmergencyTempC = group == "Gpu" ? 88 : 95;
+                    cfg.EmergencyTempC = (group == "Gpu") ? 88
+                                       : ((profile != null && profile.Id == "morefine-m600-rembrandt") ? 92 : 95);
 
                     _configs[fan.Id] = cfg;
                     _states[fan.Id] = new FanCurveChannelState();
@@ -377,6 +378,10 @@ namespace HwCharge
                 {
                     lock (_lock) { _lastAppliedDuty[id] = duty; }
                     updated++;
+                }
+                else
+                {
+                    lock (_lock) { _lastAppliedDuty.Remove(id); }
                 }
             }
             return updated;

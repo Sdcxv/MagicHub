@@ -19,6 +19,7 @@ namespace HwCharge
         public PerfTier PerfTier;
         public bool LowBatteryLocked;
         public TuningPreset TuningPreset;
+        public bool TuningPending;
         public SmuLimits Smu;
         public int MaxFreqMhz;
         public int BrightnessPct;

@@ -521,6 +521,10 @@ namespace HwCharge
         public void OnNavigatedTo()
         {
             _pendingTabIntro = true;
+            bool hasChgLim = _host.EffectiveCapabilities.HasFlag(DeviceCapabilities.HasChargeLimit);
+            bool hasFanCtrl = _host.EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl);
+            if (!hasChgLim && _activeTab == 0) _activeTab = 1;
+            if (!hasFanCtrl && _activeTab == 3) _activeTab = 1;
             RefreshAutoStartAsync();
             if (_activeTab == 1)
             {
@@ -656,7 +660,7 @@ namespace HwCharge
             try
             {
                 string exe = Assembly.GetExecutingAssembly().Location;
-                Process.Start(new ProcessStartInfo { FileName = exe, UseShellExecute = true, Verb = "runas" });
+                Process.Start(new ProcessStartInfo { FileName = exe, Arguments = "--wait-instance", UseShellExecute = true, Verb = "runas" });
                 _host.ExitApplication();
             }
             catch { }
@@ -816,18 +820,22 @@ namespace HwCharge
                 top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-                StackPanel left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-                left.Children.Add(new TextBlock
+                Grid left = new Grid { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+                left.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                left.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                TextBlock nameTb = new TextBlock
                 {
                     Text = string.IsNullOrEmpty(f.Name) ? ("风扇 " + (i + 1)) : f.Name,
                     FontSize = 11,
                     Foreground = f.IsPump ? sec : pri,
                     VerticalAlignment = VerticalAlignment.Center,
                     TextTrimming = TextTrimming.CharacterEllipsis
-                });
+                };
+                Grid.SetColumn(nameTb, 0);
+                left.Children.Add(nameTb);
                 if (f.IsGpu || f.IsPump)
                 {
-                    left.Children.Add(new Border
+                    Border badge = new Border
                     {
                         CornerRadius = new CornerRadius(3),
                         Background = trackBg,
@@ -835,7 +843,9 @@ namespace HwCharge
                         Margin = new Thickness(5, 0, 0, 0),
                         VerticalAlignment = VerticalAlignment.Center,
                         Child = new TextBlock { Text = f.IsPump ? "水泵" : "显卡", FontSize = 9.5, Foreground = muted }
-                    });
+                    };
+                    Grid.SetColumn(badge, 1);
+                    left.Children.Add(badge);
                 }
                 Grid.SetColumn(left, 0);
                 top.Children.Add(left);
@@ -962,19 +972,20 @@ namespace HwCharge
                 SyncSlidersToPreset(s.TuningPreset);
             bool hasBat = s.Capabilities.HasFlag(DeviceCapabilities.HasBattery);
             bool deskAbMode = !hasBat && s.AfterburnerAvailable;
+            DeviceProfile p = (_host.Hw != null) ? _host.Hw.Profile : null;
+            bool isIntelRapl = (p != null && p.PowerBackend == PowerBackendKind.IntelRapl);
 
             _cardPowerMiniTelemetry.Visibility = deskAbMode ? Visibility.Collapsed : Visibility.Visible;
-            _rowTempSlider.Visibility          = deskAbMode ? Visibility.Collapsed : Visibility.Visible;
+            _rowTempSlider.Visibility          = (deskAbMode || isIntelRapl) ? Visibility.Collapsed : Visibility.Visible;
             _rowFreqSlider.Visibility          = deskAbMode ? Visibility.Collapsed : Visibility.Visible;
             _cardAfterburnerProfile.Visibility = deskAbMode ? Visibility.Visible : Visibility.Collapsed;
             _footerPowerInline.Visibility      = deskAbMode ? Visibility.Collapsed : Visibility.Visible;
             _footerPowerDocked.Visibility      = deskAbMode ? Visibility.Visible : Visibility.Collapsed;
 
-            _lblSldStapm.Text = deskAbMode ? "PL1 持续功率" : "持续功率";
-            _lblSldFast.Text  = deskAbMode ? "PL2 瞬时功率" : "瞬时功率";
+            _lblSldStapm.Text = (deskAbMode || isIntelRapl) ? "PL1 持续功率" : "持续功率";
+            _lblSldFast.Text  = (deskAbMode || isIntelRapl) ? "PL2 瞬时功率" : "瞬时功率";
 
             // 动态刷新 3 张预设卡文案（对齐当前机型与 AB 绑定）
-            DeviceProfile p = (_host.Hw != null) ? _host.Hw.Profile : null;
             int qSt, qFa, qSl, qTc, qFm, bSt, bFa, bSl, bTc, bFm, pSt, pFa, pSl, pTc, pFm;
             SmuTuner.GetPresetParams(TuningPreset.Quiet,       p, out qSt, out qFa, out qSl, out qTc, out qFm);
             SmuTuner.GetPresetParams(TuningPreset.Balanced,    p, out bSt, out bFa, out bSl, out bTc, out bFm);
@@ -1038,9 +1049,10 @@ namespace HwCharge
             _smuSlidersBlock.Opacity = (smuOk && !locked) ? 1.0 : 0.42;
             _sldFreq.IsEnabled  = !locked;
 
-            _smuWarnBanner.Visibility = smuOk ? Visibility.Collapsed : Visibility.Visible;
+            bool needAdminWarn = !smuOk && s.Capabilities.HasFlag(DeviceCapabilities.HasCpuPowerLimit) && !WmiBatteryClient.IsElevated();
+            _smuWarnBanner.Visibility = needAdminWarn ? Visibility.Visible : Visibility.Collapsed;
 
-            if (!_slidersDirty && deskAbMode && smuOk && _sldStapm.Minimum <= s.Smu.StapmLimit && s.Smu.StapmLimit <= _sldStapm.Maximum)
+            if (!_slidersDirty && !s.TuningPending && (deskAbMode || isIntelRapl) && smuOk && _sldStapm.Minimum <= s.Smu.StapmLimit && s.Smu.StapmLimit <= _sldStapm.Maximum)
             {
                 _suppress = true;
                 _sldStapm.Value = Math.Round(s.Smu.StapmLimit);
@@ -1053,9 +1065,10 @@ namespace HwCharge
                 _suppress = false;
             }
 
-            StylePresetCard(_cardQuiet, _dotQuiet, IsPresetActive(s, TuningPreset.Quiet, smuOk, deskAbMode));
-            StylePresetCard(_cardBal,   _dotBal,   IsPresetActive(s, TuningPreset.Balanced, smuOk, deskAbMode));
-            StylePresetCard(_cardPerf,  _dotPerf,  IsPresetActive(s, TuningPreset.Performance, smuOk, deskAbMode));
+            bool skipTempCheck = deskAbMode || isIntelRapl;
+            StylePresetCard(_cardQuiet, _dotQuiet, IsPresetActive(s, TuningPreset.Quiet, smuOk, skipTempCheck));
+            StylePresetCard(_cardBal,   _dotBal,   IsPresetActive(s, TuningPreset.Balanced, smuOk, skipTempCheck));
+            StylePresetCard(_cardPerf,  _dotPerf,  IsPresetActive(s, TuningPreset.Performance, smuOk, skipTempCheck));
         }
 
         private bool IsPresetActive(HubState s, TuningPreset preset, bool smuOk, bool deskAbMode)

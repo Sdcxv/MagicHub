@@ -42,6 +42,7 @@ namespace HwCharge
         private static ManagementScope _sharedScope;
         private static ManagementObject _sharedOemObj;
         private static DateTime _wmiDeniedUntilUtc = DateTime.MinValue;
+        private static volatile bool _wmiNotPresent;
 
         public static void ResetAccessBackoff()
         {
@@ -383,6 +384,8 @@ namespace HwCharge
         {
             lock (_wmiLock)
             {
+                if (_wmiNotPresent)
+                    return null;
                 if (DateTime.UtcNow < _wmiDeniedUntilUtc)
                     throw new UnauthorizedAccessException("无权访问 ROOT\\WMI，请以管理员身份运行。");
 
@@ -414,6 +417,10 @@ namespace HwCharge
                     {
                         _sharedScope = null;
                         _wmiDeniedUntilUtc = DateTime.UtcNow.AddSeconds(60);
+                    }
+                    else if (mex.ErrorCode == ManagementStatus.InvalidClass || mex.ErrorCode == ManagementStatus.NotFound)
+                    {
+                        _wmiNotPresent = true;
                     }
                     throw;
                 }

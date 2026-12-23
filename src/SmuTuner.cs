@@ -62,6 +62,7 @@ namespace HwCharge
         }
 
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] private static extern IntPtr init_ryzenadj();
+        [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] private static extern void cleanup_ryzenadj(IntPtr ry);
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] private static extern int init_table(IntPtr ry);
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] private static extern int refresh_table(IntPtr ry);
         [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)] private static extern int set_stapm_limit(IntPtr ry, uint v);
@@ -116,6 +117,7 @@ namespace HwCharge
                 }
                 if (init_table(_ra) != 0)
                 {
+                    try { cleanup_ryzenadj(_ra); } catch { }
                     _initError = "读取 SMU 表失败";
                     _lastInitFailUtc = DateTime.UtcNow;
                     _ra = IntPtr.Zero;

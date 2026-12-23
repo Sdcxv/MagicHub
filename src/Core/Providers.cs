@@ -8,6 +8,7 @@ namespace HwCharge
         public string Name { get { return "HonorPowerTuner"; } }
         public int Priority { get { return 100; } }
         public bool SupportsHardwareLimits { get { return true; } }
+        public bool SupportsTempLimit { get { return true; } }
 
         public SmuLimits ReadLimits()
         {
@@ -52,15 +53,21 @@ namespace HwCharge
         public string Name { get { return "AmdSmuPowerTuner"; } }
         public int Priority { get { return 80; } }
         public bool SupportsHardwareLimits { get { return true; } }
-        // M600 的 BIOS 会把 STAPM 回读钳在 35 W，界面按本次请求值显示持续功率
+        public bool SupportsTempLimit { get { return true; } }
+        // M600 的 BIOS 会把 STAPM 回读钳在 35 W，仅在确认命中 35W 钳位特征时补偿界面显示
         public bool PreferRequestedStapm { get; set; }
-        private int _requestedStapmW;
+        private volatile int _requestedStapmW;
 
         public SmuLimits ReadLimits()
         {
             SmuLimits r = SmuTuner.Read();
-            if (PreferRequestedStapm && r != null && r.Ok && _requestedStapmW > 0 && r.StapmLimit < _requestedStapmW)
-                r.StapmLimit = _requestedStapmW;
+            int reqW = _requestedStapmW;
+            if (PreferRequestedStapm && r != null && r.Ok && reqW > 35
+                && r.StapmLimit >= 34.0 && r.StapmLimit <= 36.0
+                && r.SlowLimit >= reqW - 1.5)
+            {
+                r.StapmLimit = reqW;
+            }
             return r;
         }
 
@@ -72,14 +79,16 @@ namespace HwCharge
             }
             int stapmW, fastW, slowW, tctlC, maxFreqMhz;
             SmuTuner.GetPresetParams(preset, profile, out stapmW, out fastW, out slowW, out tctlC, out maxFreqMhz);
-            if (PreferRequestedStapm) _requestedStapmW = stapmW;
-            return SmuTuner.ApplyWithStatus(stapmW, fastW, slowW, tctlC, out ok);
+            string res = SmuTuner.ApplyWithStatus(stapmW, fastW, slowW, tctlC, out ok);
+            if (PreferRequestedStapm && ok && stapmW > 0) _requestedStapmW = stapmW;
+            return res;
         }
 
         public string ApplyCustom(int stapmW, int fastW, int slowW, int tctlC, out bool ok)
         {
-            if (PreferRequestedStapm) _requestedStapmW = stapmW;
-            return SmuTuner.ApplyWithStatus(stapmW, fastW, slowW, tctlC, out ok);
+            string res = SmuTuner.ApplyWithStatus(stapmW, fastW, slowW, tctlC, out ok);
+            if (PreferRequestedStapm && ok && stapmW > 0) _requestedStapmW = stapmW;
+            return res;
         }
 
         public PerfTier ReadPerfTier(bool onAc)
@@ -128,6 +137,7 @@ namespace HwCharge
         public string Name { get { return "IntelRaplPowerTuner"; } }
         public int Priority { get { return 85; } }
         public bool SupportsHardwareLimits { get { return _reader != null && _reader.IsAvailable; } }
+        public bool SupportsTempLimit { get { return false; } }
 
         public SmuLimits ReadLimits()
         {
@@ -211,6 +221,7 @@ namespace HwCharge
         public string Name { get { return "WindowsPowerPlanTuner"; } }
         public int Priority { get { return 10; } }
         public bool SupportsHardwareLimits { get { return false; } }
+        public bool SupportsTempLimit { get { return false; } }
 
         public SmuLimits ReadLimits()
         {

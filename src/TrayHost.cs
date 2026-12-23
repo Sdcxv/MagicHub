@@ -197,12 +197,16 @@ namespace HwCharge
         private int _lastAttemptUpper = -1;
         private int _ecMismatchCount = 0;
         private DateTime _lastWakeSyncUtc = DateTime.MinValue;
-        private volatile bool _bootTuneApplied;
+        private int _bootTuneAppliedInt;
+        private int _bgTickBusy;
         private volatile bool _smuLimitsManagedByApp;
+        private volatile bool _tuningPending;
         private DateTime _lastSmuDriftFixUtc = DateTime.MinValue;
         private int _smuApplySeq;
         private volatile bool _fanAutoPaused;
         private bool _disposed;
+
+        public bool TuningPending { get { return _tuningPending; } }
 
         public TrayHost(bool startHidden, EventWaitHandle showEvent)
         {
@@ -267,21 +271,21 @@ namespace HwCharge
                     ProcessEfficiencyHelper.SetEcoMode(true);
             };
 
-            // 开机延迟自动应用调优预设（仅插电或无电池桌面端，且未触发低电量锁定时执行，避免离电冲掉省电模式）
-            _bootTuneTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(startHidden ? 10 : 3) };
+            // 开机延迟自动应用调优预设（仅 --tray 后台自启时启用定时器；前台启动由 InitializeHardwareAsync 串行处理）
+            _bootTuneTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
             _bootTuneTimer.Tick += delegate
             {
                 _bootTuneTimer.Stop();
-                if (!_bootTuneApplied && SettingsStore.GetTuneAutoApplyBoot()
-                    && (!EffectiveCapabilities.HasFlag(DeviceCapabilities.HasBattery) || LastPower.OnAc)
-                    && !_rules.LowBatteryLocked)
+                if (SettingsStore.GetTuneAutoApplyBoot()
+                    && IsEffectivelyOnAc(LastPower)
+                    && !_rules.LowBatteryLocked
+                    && Interlocked.Exchange(ref _bootTuneAppliedInt, 1) == 0)
                 {
-                    _bootTuneApplied = true;
                     TuningPreset saved = (TuningPreset)SettingsStore.GetTuningPreset();
                     if (saved != TuningPreset.Balanced) ApplyTuningPresetAsync(saved);
                 }
             };
-            if (SettingsStore.GetTuneAutoApplyBoot()) _bootTuneTimer.Start();
+            if (startHidden && SettingsStore.GetTuneAutoApplyBoot()) _bootTuneTimer.Start();
 
             SystemEvents.PowerModeChanged += OnPowerModeChanged;
             SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
@@ -309,6 +313,7 @@ namespace HwCharge
                 PerfTier           = CurrentPerfTier,
                 LowBatteryLocked   = _rules.LowBatteryLocked,
                 TuningPreset       = CurrentTuningPreset,
+                TuningPending      = _tuningPending,
                 Smu                = LastSmu,
                 MaxFreqMhz         = CurrentMaxFreqMhz,
                 BrightnessPct      = CurrentBrightness,
@@ -570,6 +575,7 @@ namespace HwCharge
                 if (a.Kind == RuleActionKind.ForcePowerSaverLowBat)
                 {
                     if (!hasBat) continue;
+                    _smuLimitsManagedByApp = false;
                     if (CurrentPerfTier != PerfTier.QuietMeeting)
                     {
                         HardwareControls.ApplyPerfTier(PerfTier.QuietMeeting, false);
@@ -609,63 +615,91 @@ namespace HwCharge
         {
             if (_disposed || !_isScreenOn) return;
             if (_panelVisible) return;
+            if (Interlocked.CompareExchange(ref _bgTickBusy, 1, 0) != 0) return;
 
-            DateTime now = DateTime.UtcNow;
-            lock (_sampleLock)
+            Task.Run(delegate
             {
-                if ((now - _lastSampleUtc).TotalMilliseconds < 1800) return;
-                _lastSampleUtc = now;
-            }
+                try
+                {
+                    if (_disposed || !_isScreenOn || _panelVisible) return;
 
-            int load = HardwareControls.ReadCpuLoadFast();
-            bool onAc;
-            double batRateW = HardwareControls.ReadBatteryRateWattsFast(out onAc);
-            double pkgW = HardwareControls.ReadCpuPackageWattsFast();
-            double graphW = (!onAc && batRateW < -0.2) ? Math.Abs(batRateW) : pkgW;
-            double diskR, diskW;
-            HardwareControls.ReadDiskRatesFast(out diskR, out diskW);
-            int ecCpuT = HardwareControls.GetEcTempC(0x00);
-            int tempC = (ecCpuT > 0) ? ecCpuT : HardwareControls.ReadAcpiTempFast();
+                    DateTime now = DateTime.UtcNow;
+                    lock (_sampleLock)
+                    {
+                        if ((now - _lastSampleUtc).TotalMilliseconds < 1800) return;
+                        _lastSampleUtc = now;
+                    }
 
-            bool netUp; string netKind; int netMbps; double dnKBs, upKBs;
-            HardwareControls.ReadPhysicalNetworkFast(out netUp, out netKind, out netMbps, out dnKBs, out upKBs);
+                    int load = HardwareControls.ReadCpuLoadFast();
+                    bool onAc;
+                    double batRateW = HardwareControls.ReadBatteryRateWattsFast(out onAc);
+                    double pkgW = HardwareControls.ReadCpuPackageWattsFast();
+                    double diskR, diskW;
+                    HardwareControls.ReadDiskRatesFast(out diskR, out diskW);
+                    int ecCpuT = HardwareControls.GetEcTempC(0x00);
+                    int tempC = (ecCpuT > 0) ? ecCpuT : HardwareControls.ReadAcpiTempFast();
 
-            BatteryPowerStatus pwr = WmiBatteryClient.GetBatteryPowerStatus();
-            LastPower = pwr;
+                    bool netUp; string netKind; int netMbps; double dnKBs, upKBs;
+                    HardwareControls.ReadPhysicalNetworkFast(out netUp, out netKind, out netMbps, out dnKBs, out upKBs);
 
-            double desktopCpuW = pkgW;
-            int desktopCpuT = tempC;
-            RefreshDesktopSensorsAndTickFans(ref desktopCpuW, ref desktopCpuT, now);
-            pkgW = desktopCpuW;
-            tempC = desktopCpuT;
+                    BatteryPowerStatus pwr = WmiBatteryClient.GetBatteryPowerStatus();
+                    LastPower = pwr;
+                    bool effOnAc = IsEffectivelyOnAc(pwr);
+                    if (!EffectiveCapabilities.HasFlag(DeviceCapabilities.HasBattery)) onAc = true;
 
-            _lastFastCpuLoad = load;
-            _lastFastPowerW  = graphW;
-            _lastFastOnAc    = onAc;
-            _lastFastTempC   = (tempC > 0) ? tempC : -1;
+                    double desktopCpuW = pkgW;
+                    int desktopCpuT = tempC;
+                    RefreshDesktopSensorsAndTickFans(ref desktopCpuW, ref desktopCpuT, now);
+                    pkgW = desktopCpuW;
+                    tempC = desktopCpuT;
 
-            if (_lastRingPushUtc == DateTime.MinValue || (now - _lastRingPushUtc).TotalMilliseconds >= 1900)
-            {
-                _lastRingPushUtc = now;
-                GpuSample g = GetEffectivePrimaryGpu();
-                bool hasDg = (g != null && g.IsDiscrete);
-                _ring.Push(
-                    load,
-                    graphW > 0.05 ? graphW : double.NaN,
-                    pkgW > 0.05 ? pkgW : double.NaN,
-                    batRateW,
-                    tempC > 0 ? (double)tempC : double.NaN,
-                    diskR,
-                    diskW,
-                    dnKBs,
-                    upKBs,
-                    hasDg ? (double)g.Load3dPct : double.NaN,
-                    (hasDg && g.PowerWatts >= 0.0) ? g.PowerWatts : double.NaN,
-                    (hasDg && g.TempC > 0) ? (double)g.TempC : double.NaN);
-            }
+                    int ramPct = HardwareControls.ReadRamLoadPctFast();
+                    if (ramPct >= 0)
+                    {
+                        HardwareTelemetry snapRam = LastTelemetry;
+                        snapRam.RamLoadPct = ramPct;
+                        LastTelemetry = snapRam;
+                    }
 
-            EvaluateRules(onAc, pwr.IsCharging, pwr.Percent, tempC, batRateW, pkgW, onAc ? LastTelemetry.PdContractWatts : 0, true);
-            UpdateTrayVisuals(HasTrayError);
+                    double graphW = (!effOnAc && batRateW < -0.2) ? Math.Abs(batRateW) : pkgW;
+
+                    _lastFastCpuLoad = load;
+                    _lastFastPowerW  = graphW;
+                    _lastFastOnAc    = effOnAc;
+                    _lastFastTempC   = (tempC > 0) ? tempC : -1;
+
+                    if (_lastRingPushUtc == DateTime.MinValue || (now - _lastRingPushUtc).TotalMilliseconds >= 1900)
+                    {
+                        _lastRingPushUtc = now;
+                        GpuSample g = GetEffectivePrimaryGpu();
+                        bool hasDg = (g != null && g.IsDiscrete);
+                        _ring.Push(
+                            load,
+                            graphW > 0.05 ? graphW : double.NaN,
+                            pkgW > 0.05 ? pkgW : double.NaN,
+                            batRateW,
+                            tempC > 0 ? (double)tempC : double.NaN,
+                            diskR,
+                            diskW,
+                            dnKBs,
+                            upKBs,
+                            hasDg ? (double)g.Load3dPct : double.NaN,
+                            (hasDg && g.PowerWatts >= 0.0) ? g.PowerWatts : double.NaN,
+                            (hasDg && g.TempC > 0) ? (double)g.TempC : double.NaN);
+                    }
+
+                    EvaluateRules(effOnAc, pwr.IsCharging, pwr.Percent, tempC, batRateW, pkgW, effOnAc ? LastTelemetry.PdContractWatts : 0, true);
+                    if (!_disposed)
+                    {
+                        _dispatcher.BeginInvoke((Action)delegate { UpdateTrayVisuals(HasTrayError); });
+                    }
+                }
+                catch { }
+                finally
+                {
+                    Interlocked.Exchange(ref _bgTickBusy, 0);
+                }
+            });
         }
 
         private int ReadActiveBrightness(DisplayTopologyInfo disp)
@@ -697,25 +731,23 @@ namespace HwCharge
             if (LastPower.OnAc && LastDisplay.HasInternalPanel && CurrentBrightness >= 50)
                 SettingsStore.SetSavedAcBrightness(CurrentBrightness);
 
-            CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(LastPower.OnAc);
+            bool effOnAc = IsEffectivelyOnAc(LastPower);
+            CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(effOnAc);
             _savedAcPerfTier = HardwareControls.ReadCurrentPerfTier(true);
             SyncTuningPresetWithPerfTier();
-            CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(LastPower.OnAc);
-            LastSmu = (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits)
-                ? Hw.PowerTuner.ReadLimits()
-                : SmuTuner.Read();
+            CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(effOnAc);
+            LastSmu = ReadHardwareLimitsSafe();
 
-            bool canAutoTune = !startHidden && SettingsStore.GetTuneAutoApplyBoot() && !_bootTuneApplied
-                && (!EffectiveCapabilities.HasFlag(DeviceCapabilities.HasBattery) || LastPower.OnAc)
+            bool canAutoTune = !startHidden && SettingsStore.GetTuneAutoApplyBoot()
+                && effOnAc
                 && !_rules.LowBatteryLocked;
             if (canAutoTune)
             {
                 TuningPreset saved = (TuningPreset)SettingsStore.GetTuningPreset();
-                if (saved != TuningPreset.Balanced)
+                if (saved != TuningPreset.Balanced && Interlocked.Exchange(ref _bootTuneAppliedInt, 1) == 0)
                 {
-                    _bootTuneApplied = true;
                     _dispatcher.BeginInvoke((Action)delegate { _bootTuneTimer.Stop(); });
-                    ApplyTuningPresetSyncForBoot(saved, LastPower.OnAc);
+                    ApplyTuningPresetSyncForBoot(saved, effOnAc);
                 }
             }
 
@@ -800,6 +832,7 @@ namespace HwCharge
             };
             Func<int> readFanIdx = delegate
             {
+                if (_fanAutoPaused) return -1;
                 return CurrentFanPreset == FanPreset.Silent ? 0
                      : CurrentFanPreset == FanPreset.Performance ? 2 : 1;
             };
@@ -890,6 +923,7 @@ namespace HwCharge
             items.Add(new FluentMenuItem { IconGlyph = "\uE7E8", Text = "退出", IsDanger = true, AutoClose = true, OnClick = delegate { ExitApplication(); } });
 
             _ctxMenu = new FluentContextMenuWindow(items);
+            _ctxMenu.Closed += delegate { _ctxMenu = null; };
             _ctxMenu.ShowAtCursor();
         }
 
@@ -924,14 +958,14 @@ namespace HwCharge
                 int desktopCpuT = tele.CpuTempC;
                 RefreshDesktopSensorsAndTickFans(ref desktopCpuW, ref desktopCpuT, now);
                 if (tele.CpuPackageWatts <= 0.05 && desktopCpuW > 0.05) tele.CpuPackageWatts = desktopCpuW;
-                if (tele.CpuTempC <= 0 && desktopCpuT > 0) tele.CpuTempC = desktopCpuT;
+                if ((Hw != null && Hw.MorefineFan != null && desktopCpuT > 0) || (tele.CpuTempC <= 0 && desktopCpuT > 0))
+                    tele.CpuTempC = desktopCpuT;
                 LastTelemetry = tele;
-                if (SmuTuner.IsInitialized && (now - _lastSmuRefreshUtc).TotalSeconds >= 4.0)
+                bool canRefreshLimits = SmuTuner.IsInitialized || (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits);
+                if (canRefreshLimits && (now - _lastSmuRefreshUtc).TotalSeconds >= 4.0)
                 {
                     _lastSmuRefreshUtc = now;
-                    LastSmu = (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits)
-                        ? Hw.PowerTuner.ReadLimits()
-                        : SmuTuner.Read();
+                    LastSmu = ReadHardwareLimitsSafe();
                     ReassertSmuIfDrifted();
                 }
                 UpdateTelemetryAndRing(LastTelemetry, false);
@@ -943,17 +977,20 @@ namespace HwCharge
         {
             Task.Run(delegate
             {
-                if (!SmuTuner.IsInitialized) SmuTuner.ResetInitError();
+                if (IsSmuBackend() && !SmuTuner.IsInitialized) SmuTuner.ResetInitError();
                 _lastSmuRefreshUtc = DateTime.UtcNow;
-                LastSmu = (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits)
-                    ? Hw.PowerTuner.ReadLimits()
-                    : SmuTuner.Read();
+                LastSmu = ReadHardwareLimitsSafe();
                 NotifyUiUpdated();
             });
         }
 
         public void SwitchChargeModeAsync(ChargeControlMode mode)
         {
+            if (mode == ChargeControlMode.FullOnce && EffectiveCapabilities.HasFlag(DeviceCapabilities.HasBattery) && !LastPower.OnAc)
+            {
+                ShowNotice("请先接通电源再开启充满一次", false);
+                return;
+            }
             ChargeControlMode cur = SettingsStore.GetMode();
             if (mode == ChargeControlMode.FullOnce && cur != ChargeControlMode.FullOnce)
                 SettingsStore.SetPrevChargeMode(cur);
@@ -988,6 +1025,75 @@ namespace HwCharge
                 CurrentTuningPreset = MapPerfTierToTuningPreset(CurrentPerfTier);
         }
 
+        private bool IsEffectivelyOnAc(BatteryPowerStatus pwr)
+        {
+            return !EffectiveCapabilities.HasFlag(DeviceCapabilities.HasBattery) || pwr.OnAc;
+        }
+
+        private bool IsSmuBackend()
+        {
+            return Hw == null || Hw.Profile == null || Hw.Profile.PowerBackend == PowerBackendKind.AmdSmu;
+        }
+
+        private bool SupportsTempLimit()
+        {
+            if (Hw != null && Hw.PowerTuner != null) return Hw.PowerTuner.SupportsTempLimit;
+            return IsSmuBackend();
+        }
+
+        private SmuLimits ReadHardwareLimitsSafe()
+        {
+            if (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits)
+                return Hw.PowerTuner.ReadLimits();
+            if (IsSmuBackend())
+                return SmuTuner.Read();
+            return null;
+        }
+
+        private bool IsPowerLimitDrifted(SmuLimits lim, int st, int fa, int tc)
+        {
+            if (lim == null || !lim.Ok) return false;
+            if (st > 0 && Math.Abs(lim.EffectiveSustainedLimitW - st) > 1.5) return true;
+            if (SupportsTempLimit())
+            {
+                if (tc > 0 && lim.TctlTemp > 1.0 && Math.Abs(lim.TctlTemp - tc) > 1.5) return true;
+            }
+            else
+            {
+                if (fa > 0 && lim.FastLimit > 0.5 && Math.Abs(lim.FastLimit - fa) > 1.5) return true;
+            }
+            return false;
+        }
+
+        private void SyncLinkedFanAndAfterburner(PerfTier tier)
+        {
+            if (Hw != null && Hw.FanService != null && Hw.FanService.LinkedToPerfTier)
+            {
+                _fanAutoPaused = false;
+                Hw.FanService.Enabled = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl);
+                FanPreset fp = MapPerfTierToFanPreset(tier);
+                CurrentFanPreset = fp;
+                SettingsStore.SetFanPreset((int)fp);
+                Hw.FanService.ApplyPreset(fp);
+            }
+
+            int tierIdx = (int)tier;
+            if (tierIdx >= 0 && tierIdx <= 2)
+            {
+                int[] abBindings = GetEffectiveAbBindings();
+                bool[] abSlots = GetEffectiveAbSlots();
+                int boundSlot = abBindings[tierIdx];
+                if (boundSlot >= 1 && boundSlot <= 5 && abSlots[boundSlot - 1] && Hw != null && Hw.Afterburner != null)
+                {
+                    if (Hw.Afterburner.SwitchProfile(boundSlot))
+                    {
+                        ActiveAfterburnerProfile = boundSlot;
+                        SettingsStore.SetActiveAfterburnerProfile(boundSlot);
+                    }
+                }
+            }
+        }
+
         private void ApplyHardwarePowerLimits(TuningPreset preset, int st, int fa, int sl, int tc, out bool smuOk)
         {
             smuOk = false;
@@ -1001,23 +1107,25 @@ namespace HwCharge
                 _lastSmuRefreshUtc = DateTime.UtcNow;
                 LastSmu = Hw.PowerTuner.ReadLimits();
             }
-            else
+            else if (IsSmuBackend())
             {
                 SmuTuner.ApplyWithStatus(st, fa, sl, tc, out smuOk);
                 _lastSmuRefreshUtc = DateTime.UtcNow;
                 LastSmu = SmuTuner.Read();
             }
+            else
+            {
+                return;
+            }
 
             if (!smuOk) return;
             _smuLimitsManagedByApp = true;
 
-            // 部分机型 BIOS/EC 会异步改写 STAPM（如荣耀 5800H 周期性回写 30W），按有效持续功耗 min(STAPM, Slow PPT) 与温度墙校验漂移
+            // 部分机型 BIOS/EC 会异步改写 STAPM（如荣耀 5800H 周期性回写 30W），按有效持续功耗与支持项校验漂移
             Thread.Sleep(180);
             _lastSmuRefreshUtc = DateTime.UtcNow;
-            LastSmu = useProvider ? Hw.PowerTuner.ReadLimits() : SmuTuner.Read();
-            if (LastSmu != null && LastSmu.Ok
-                && ((st > 0 && Math.Abs(LastSmu.EffectiveSustainedLimitW - st) > 1.5)
-                    || (tc > 0 && LastSmu.TctlTemp > 1.0 && Math.Abs(LastSmu.TctlTemp - tc) > 1.5)))
+            LastSmu = ReadHardwareLimitsSafe();
+            if (IsPowerLimitDrifted(LastSmu, st, fa, tc))
             {
                 bool retryOk;
                 if (useProvider)
@@ -1031,7 +1139,7 @@ namespace HwCharge
                 }
                 Thread.Sleep(60);
                 _lastSmuRefreshUtc = DateTime.UtcNow;
-                LastSmu = useProvider ? Hw.PowerTuner.ReadLimits() : SmuTuner.Read();
+                LastSmu = ReadHardwareLimitsSafe();
             }
 
             int seq = Interlocked.Increment(ref _smuApplySeq);
@@ -1041,26 +1149,25 @@ namespace HwCharge
                 {
                     Thread.Sleep(1200);
                     if (_disposed || _smuApplySeq != seq || CurrentTuningPreset != preset) return;
-                    bool useProvLater = (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits);
-                    SmuLimits check = useProvLater ? Hw.PowerTuner.ReadLimits() : SmuTuner.Read();
+                    if (_rules.LowBatteryLocked || (EffectiveCapabilities.HasFlag(DeviceCapabilities.HasBattery) && !LastPower.OnAc)) return;
+                    SmuLimits check = ReadHardwareLimitsSafe();
                     _lastSmuRefreshUtc = DateTime.UtcNow;
                     LastSmu = check;
-                    if (check != null && check.Ok
-                        && ((st > 0 && Math.Abs(check.EffectiveSustainedLimitW - st) > 1.5)
-                            || (tc > 0 && check.TctlTemp > 1.0 && Math.Abs(check.TctlTemp - tc) > 1.5)))
+                    if (IsPowerLimitDrifted(check, st, fa, tc))
                     {
+                        bool useProvLater = (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits);
                         bool lateOk;
                         if (useProvLater)
                         {
                             if (preset == TuningPreset.Custom) Hw.PowerTuner.ApplyCustom(st, fa, sl, tc, out lateOk);
                             else Hw.PowerTuner.ApplyPreset(preset, Hw.Profile, out lateOk);
                         }
-                        else
+                        else if (IsSmuBackend())
                         {
                             SmuTuner.ApplyWithStatus(st, fa, sl, tc, out lateOk);
                         }
                         _lastSmuRefreshUtc = DateTime.UtcNow;
-                        LastSmu = useProvLater ? Hw.PowerTuner.ReadLimits() : SmuTuner.Read();
+                        LastSmu = ReadHardwareLimitsSafe();
                         NotifyUiUpdated();
                     }
                 }
@@ -1071,13 +1178,13 @@ namespace HwCharge
         private void ReassertSmuIfDrifted()
         {
             if (!_smuLimitsManagedByApp || _disposed || LastSmu == null || !LastSmu.Ok) return;
+            if (_rules.LowBatteryLocked || (EffectiveCapabilities.HasFlag(DeviceCapabilities.HasBattery) && !LastPower.OnAc)) return;
             if ((DateTime.UtcNow - _lastSmuDriftFixUtc).TotalSeconds < 10.0) return;
             try
             {
                 int st, fa, sl, tc, fm;
                 SmuTuner.GetPresetParams(CurrentTuningPreset, Hw != null ? Hw.Profile : null, out st, out fa, out sl, out tc, out fm);
-                if ((st > 0 && Math.Abs(LastSmu.EffectiveSustainedLimitW - st) > 1.5)
-                    || (tc > 0 && LastSmu.TctlTemp > 1.0 && Math.Abs(LastSmu.TctlTemp - tc) > 1.5))
+                if (IsPowerLimitDrifted(LastSmu, st, fa, tc))
                 {
                     _lastSmuDriftFixUtc = DateTime.UtcNow;
                     bool useProvider = (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits);
@@ -1087,12 +1194,12 @@ namespace HwCharge
                         if (CurrentTuningPreset == TuningPreset.Custom) Hw.PowerTuner.ApplyCustom(st, fa, sl, tc, out fixOk);
                         else Hw.PowerTuner.ApplyPreset(CurrentTuningPreset, Hw.Profile, out fixOk);
                     }
-                    else
+                    else if (IsSmuBackend())
                     {
                         SmuTuner.ApplyWithStatus(st, fa, sl, tc, out fixOk);
                     }
                     _lastSmuRefreshUtc = DateTime.UtcNow;
-                    LastSmu = useProvider ? Hw.PowerTuner.ReadLimits() : SmuTuner.Read();
+                    LastSmu = ReadHardwareLimitsSafe();
                 }
             }
             catch { }
@@ -1115,6 +1222,9 @@ namespace HwCharge
             CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(onAc);
             if (onAc && powerOk) _savedAcPerfTier = CurrentPerfTier;
             CurrentTuningPreset = preset;
+
+            if (preset != TuningPreset.Custom)
+                SyncLinkedFanAndAfterburner(CurrentPerfTier);
 
             bool smuOk;
             ApplyHardwarePowerLimits(preset, st, fa, sl, tc, out smuOk);
@@ -1215,6 +1325,8 @@ namespace HwCharge
         public void ApplyAfterburnerProfileAsync(int slot)
         {
             if (slot < 1 || slot > 5) return;
+            int prev = ActiveAfterburnerProfile;
+            int? prevTest = _testAbActiveOverride;
             ActiveAfterburnerProfile = slot;
             SettingsStore.SetActiveAfterburnerProfile(slot);
             if (_testAbActiveOverride.HasValue) _testAbActiveOverride = slot;
@@ -1222,8 +1334,14 @@ namespace HwCharge
             Task.Run(delegate
             {
                 bool ok = (Hw != null && Hw.Afterburner != null) && Hw.Afterburner.SwitchProfile(slot);
-                if (!ok && Hw != null && Hw.Afterburner != null && Hw.Afterburner.IsInstalled)
-                    ShowNotice("切换 Afterburner 档案失败", true);
+                if (!ok)
+                {
+                    ActiveAfterburnerProfile = prev;
+                    SettingsStore.SetActiveAfterburnerProfile(prev);
+                    if (prevTest.HasValue) _testAbActiveOverride = prevTest;
+                    if (Hw != null && Hw.Afterburner != null && Hw.Afterburner.IsInstalled)
+                        ShowNotice("切换 Afterburner 档案失败", true);
+                }
                 NotifyUiUpdated();
             });
         }
@@ -1353,67 +1471,55 @@ namespace HwCharge
             TuningPreset nextPreset = MapPerfTierToTuningPreset(target);
             CurrentPerfTier = target;
             CurrentTuningPreset = nextPreset;
+            _tuningPending = true;
             NotifyUiUpdated();
 
             Task.Run(delegate
             {
-                bool onAc = WmiBatteryClient.GetBatteryPowerStatus().OnAc;
-                bool ok = HardwareControls.ApplyPerfTier(target, onAc);
-                if (onAc)
+                try
                 {
-                    BiosTurboActive = HardwareControls.GetBiosTurboMode();
-                    if (ok) _savedAcPerfTier = target;
-                }
-
-                if (ok)
-                {
-                    SettingsStore.SetTuningPreset((int)nextPreset);
-                    if (Hw != null && Hw.FanService != null && Hw.FanService.LinkedToPerfTier)
+                    bool onAc = IsEffectivelyOnAc(WmiBatteryClient.GetBatteryPowerStatus());
+                    bool ok = HardwareControls.ApplyPerfTier(target, onAc);
+                    if (onAc)
                     {
-                        _fanAutoPaused = false;
-                        Hw.FanService.Enabled = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl);
-                        FanPreset fp = MapPerfTierToFanPreset(target);
-                        CurrentFanPreset = fp;
-                        SettingsStore.SetFanPreset((int)fp);
-                        Hw.FanService.ApplyPreset(fp);
+                        BiosTurboActive = HardwareControls.GetBiosTurboMode();
+                        if (ok) _savedAcPerfTier = target;
                     }
-                    // 联动切换该性能档位绑定的 MSI Afterburner 档案
-                    int[] abBindings = GetEffectiveAbBindings();
-                    bool[] abSlots = GetEffectiveAbSlots();
-                    int boundSlot = abBindings[(int)target];
-                    if (boundSlot >= 1 && boundSlot <= 5 && abSlots[boundSlot - 1] && Hw != null && Hw.Afterburner != null)
+
+                    if (ok)
                     {
-                        if (Hw.Afterburner.SwitchProfile(boundSlot))
+                        SettingsStore.SetTuningPreset((int)nextPreset);
+                        SyncLinkedFanAndAfterburner(target);
+                        // 同步写入对应预设功耗墙并刷新读数
+                        if ((Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits)
+                            || (IsSmuBackend() && (WmiBatteryClient.IsElevated() || SmuTuner.IsInitialized)))
                         {
-                            ActiveAfterburnerProfile = boundSlot;
-                            SettingsStore.SetActiveAfterburnerProfile(boundSlot);
+                            int st, fa, sl, tc, fm;
+                            SmuTuner.GetPresetParams(nextPreset, Hw != null ? Hw.Profile : null, out st, out fa, out sl, out tc, out fm);
+                            bool smuOk;
+                            ApplyHardwarePowerLimits(nextPreset, st, fa, sl, tc, out smuOk);
                         }
                     }
-                    // 同步写入对应预设功耗墙并刷新读数
-                    if ((Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits)
-                        || WmiBatteryClient.IsElevated() || SmuTuner.IsInitialized)
-                    {
-                        int st, fa, sl, tc, fm;
-                        SmuTuner.GetPresetParams(nextPreset, Hw != null ? Hw.Profile : null, out st, out fa, out sl, out tc, out fm);
-                        bool smuOk;
-                        ApplyHardwarePowerLimits(nextPreset, st, fa, sl, tc, out smuOk);
-                    }
-                }
 
-                CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(onAc);
-                CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(onAc);
-                if (!ok)
-                {
-                    if (CurrentPerfTier != target)
+                    CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(onAc);
+                    CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(onAc);
+                    if (!ok)
                     {
-                        CurrentPerfTier = prev;
-                        CurrentTuningPreset = prevPreset;
+                        if (CurrentPerfTier != target)
+                        {
+                            CurrentPerfTier = prev;
+                            CurrentTuningPreset = prevPreset;
+                        }
+                        ShowNoticeInternal("切换性能模式需要管理员权限", true, true);
                     }
-                    ShowNoticeInternal("切换性能模式需要管理员权限", true, true);
+                    LastTelemetry = HardwareControls.ReadTelemetry(HasLimit ? LastLimit.Upper : 0, BiosTurboActive);
+                    UpdateTelemetryAndRing(LastTelemetry, false);
                 }
-                LastTelemetry = HardwareControls.ReadTelemetry(HasLimit ? LastLimit.Upper : 0, BiosTurboActive);
-                UpdateTelemetryAndRing(LastTelemetry, false);
-                NotifyUiUpdated();
+                finally
+                {
+                    _tuningPending = false;
+                    NotifyUiUpdated();
+                }
             });
         }
 
@@ -1429,60 +1535,51 @@ namespace HwCharge
             if (preset == TuningPreset.Quiet) CurrentPerfTier = PerfTier.QuietMeeting;
             else if (preset == TuningPreset.Balanced) CurrentPerfTier = PerfTier.BalancedOffice;
             else if (preset == TuningPreset.Performance) CurrentPerfTier = PerfTier.FullBoost;
+            _tuningPending = true;
             NotifyUiUpdated();
 
             Task.Run(delegate
             {
-                int st, fa, sl, tc, fm;
-                SmuTuner.GetPresetParams(preset, Hw != null ? Hw.Profile : null, out st, out fa, out sl, out tc, out fm);
-                bool onAc = WmiBatteryClient.GetBatteryPowerStatus().OnAc;
-
-                bool powerOk;
-                if (preset == TuningPreset.Quiet)
-                    powerOk = HardwareControls.ApplyPerfTier(PerfTier.QuietMeeting, onAc);
-                else if (preset == TuningPreset.Balanced)
-                    powerOk = HardwareControls.ApplyPerfTier(PerfTier.BalancedOffice, onAc);
-                else if (preset == TuningPreset.Performance)
-                    powerOk = HardwareControls.ApplyPerfTier(PerfTier.FullBoost, onAc);
-                else
-                    powerOk = HardwareControls.SetMaxProcessorFreqMhz(onAc, fm);
-
-                if (onAc) BiosTurboActive = HardwareControls.GetBiosTurboMode();
-                CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(onAc);
-                CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(onAc);
-                if (onAc && powerOk) _savedAcPerfTier = CurrentPerfTier;
-
-                bool smuOk;
-                ApplyHardwarePowerLimits(preset, st, fa, sl, tc, out smuOk);
-
-                // 联动 MSI Afterburner 档案
-                if (preset != TuningPreset.Custom)
+                try
                 {
-                    int tierIdx = (int)CurrentPerfTier;
-                    int[] abBindings = GetEffectiveAbBindings();
-                    bool[] abSlots = GetEffectiveAbSlots();
-                    if (tierIdx >= 0 && tierIdx <= 2)
-                    {
-                        int boundSlot = abBindings[tierIdx];
-                        if (boundSlot >= 1 && boundSlot <= 5 && abSlots[boundSlot - 1] && Hw != null && Hw.Afterburner != null)
-                        {
-                            if (Hw.Afterburner.SwitchProfile(boundSlot))
-                            {
-                                ActiveAfterburnerProfile = boundSlot;
-                                SettingsStore.SetActiveAfterburnerProfile(boundSlot);
-                            }
-                        }
-                    }
+                    int st, fa, sl, tc, fm;
+                    SmuTuner.GetPresetParams(preset, Hw != null ? Hw.Profile : null, out st, out fa, out sl, out tc, out fm);
+                    bool onAc = IsEffectivelyOnAc(WmiBatteryClient.GetBatteryPowerStatus());
+
+                    bool powerOk;
+                    if (preset == TuningPreset.Quiet)
+                        powerOk = HardwareControls.ApplyPerfTier(PerfTier.QuietMeeting, onAc);
+                    else if (preset == TuningPreset.Balanced)
+                        powerOk = HardwareControls.ApplyPerfTier(PerfTier.BalancedOffice, onAc);
+                    else if (preset == TuningPreset.Performance)
+                        powerOk = HardwareControls.ApplyPerfTier(PerfTier.FullBoost, onAc);
+                    else
+                        powerOk = HardwareControls.SetMaxProcessorFreqMhz(onAc, fm);
+
+                    if (onAc) BiosTurboActive = HardwareControls.GetBiosTurboMode();
+                    CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(onAc);
+                    CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(onAc);
+                    if (onAc && powerOk) _savedAcPerfTier = CurrentPerfTier;
+
+                    bool smuOk;
+                    ApplyHardwarePowerLimits(preset, st, fa, sl, tc, out smuOk);
+
+                    // 联动风扇曲线与 MSI Afterburner 档案
+                    if (preset != TuningPreset.Custom)
+                        SyncLinkedFanAndAfterburner(CurrentPerfTier);
+
+                    if (smuOk && powerOk)
+                        ShowNotice("已应用" + SmuTuner.FormatPresetName(preset) + "设置", false);
+                    else if (powerOk)
+                        ShowNotice("已应用频率上限，调节功耗墙需要管理员权限", false);
+                    else
+                        ShowNotice("应用失败", true);
                 }
-
-                if (smuOk && powerOk)
-                    ShowNotice("已应用" + SmuTuner.FormatPresetName(preset) + "设置", false);
-                else if (powerOk)
-                    ShowNotice("已应用频率上限，调节功耗墙需要管理员权限", false);
-                else
-                    ShowNotice("应用失败", true);
-
-                NotifyUiUpdated();
+                finally
+                {
+                    _tuningPending = false;
+                    NotifyUiUpdated();
+                }
             });
         }
 
@@ -1512,29 +1609,37 @@ namespace HwCharge
             CurrentPerfTier = PerfTier.BalancedOffice;
             SettingsStore.SetTuningPreset((int)TuningPreset.Balanced);
             SettingsStore.SetTuneMaxFreqMhz(0);
+            _tuningPending = true;
             NotifyUiUpdated();
 
             Task.Run(delegate
             {
-                bool onAc = WmiBatteryClient.GetBatteryPowerStatus().OnAc;
-                bool powerOk = HardwareControls.ApplyPerfTier(PerfTier.BalancedOffice, onAc);
-                if (onAc) BiosTurboActive = HardwareControls.GetBiosTurboMode();
-                CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(onAc);
-                CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(onAc);
+                try
+                {
+                    bool onAc = IsEffectivelyOnAc(WmiBatteryClient.GetBatteryPowerStatus());
+                    bool powerOk = HardwareControls.ApplyPerfTier(PerfTier.BalancedOffice, onAc);
+                    if (onAc) BiosTurboActive = HardwareControls.GetBiosTurboMode();
+                    CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(onAc);
+                    CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(onAc);
 
-                int st, fa, sl, tc, fm;
-                SmuTuner.GetPresetParams(TuningPreset.Balanced, Hw != null ? Hw.Profile : null, out st, out fa, out sl, out tc, out fm);
-                bool smuOk;
-                ApplyHardwarePowerLimits(TuningPreset.Balanced, st, fa, sl, tc, out smuOk);
+                    int st, fa, sl, tc, fm;
+                    SmuTuner.GetPresetParams(TuningPreset.Balanced, Hw != null ? Hw.Profile : null, out st, out fa, out sl, out tc, out fm);
+                    bool smuOk;
+                    ApplyHardwarePowerLimits(TuningPreset.Balanced, st, fa, sl, tc, out smuOk);
+                    SyncLinkedFanAndAfterburner(PerfTier.BalancedOffice);
 
-                if (smuOk && powerOk)
-                    ShowNotice("已恢复默认设置", false);
-                else if (powerOk)
-                    ShowNotice("已恢复频率设置，调节功耗墙需要管理员权限", false);
-                else
-                    ShowNotice("恢复默认设置失败", true);
-
-                NotifyUiUpdated();
+                    if (smuOk && powerOk)
+                        ShowNotice("已恢复默认设置", false);
+                    else if (powerOk)
+                        ShowNotice("已恢复频率设置，调节功耗墙需要管理员权限", false);
+                    else
+                        ShowNotice("恢复默认设置失败", true);
+                }
+                finally
+                {
+                    _tuningPending = false;
+                    NotifyUiUpdated();
+                }
             });
         }
 
@@ -1577,7 +1682,7 @@ namespace HwCharge
                 }
                 else
                 {
-                    ShowNotice("当前未启用内屏", true);
+                    ShowNotice("当前显示器不支持切换刷新率", true);
                     return;
                 }
                 NotifyUiUpdated();
@@ -1959,9 +2064,11 @@ namespace HwCharge
                         ShowNotice("充满一次已完成，已恢复原模式", false);
                     }
 
-                    // 拔电自动切省电，插电恢复之前档位
+                    // 拔电自动切省电，插电恢复之前档位（串行执行快照刷新，避免与 RefreshAllAsync 并发抢跑）
+                    bool handledInTask = false;
                     if (EffectiveCapabilities.HasFlag(DeviceCapabilities.HasBattery) && SettingsStore.GetMeetingAutoEnabled())
                     {
+                        handledInTask = true;
                         if (!cur.OnAc)
                         {
                             _savedAcPerfTier = CurrentPerfTier;
@@ -1970,7 +2077,8 @@ namespace HwCharge
                                 bool ok = HardwareControls.ApplyPerfTier(PerfTier.QuietMeeting, false);
                                 CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(false);
                                 CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(false);
-                                if (SmuTuner.IsInitialized) { _lastSmuRefreshUtc = DateTime.UtcNow; LastSmu = SmuTuner.Read(); }
+                                LastSmu = ReadHardwareLimitsSafe();
+                                SyncEcAndHardwareSnapshot(false);
                                 if (ok) ShowNotice("已拔掉电源，切换至省电模式", false);
                                 NotifyUiUpdated();
                             });
@@ -1983,7 +2091,19 @@ namespace HwCharge
                                 bool ok = HardwareControls.ApplyPerfTier(restoreTier, true);
                                 CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(true);
                                 CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(true);
-                                if (SmuTuner.IsInitialized) { _lastSmuRefreshUtc = DateTime.UtcNow; LastSmu = SmuTuner.Read(); }
+                                SyncTuningPresetWithPerfTier();
+                                if (_smuLimitsManagedByApp)
+                                {
+                                    int st, fa, sl, tc, fm;
+                                    SmuTuner.GetPresetParams(CurrentTuningPreset, Hw != null ? Hw.Profile : null, out st, out fa, out sl, out tc, out fm);
+                                    bool smuOk;
+                                    ApplyHardwarePowerLimits(CurrentTuningPreset, st, fa, sl, tc, out smuOk);
+                                }
+                                else
+                                {
+                                    LastSmu = ReadHardwareLimitsSafe();
+                                }
+                                SyncEcAndHardwareSnapshot(false);
                                 string tName = (restoreTier == PerfTier.QuietMeeting) ? "省电" : (restoreTier == PerfTier.FullBoost ? "高能" : "平衡");
                                 if (ok) ShowNotice("已接通电源，恢复" + tName + "模式", false);
                                 NotifyUiUpdated();
@@ -1998,9 +2118,12 @@ namespace HwCharge
                             _displayDebounceTimer.Start();
                         }
                     }
+                    if (!handledInTask) RefreshAllAsync(false);
                 }
-
-                RefreshAllAsync(false);
+                else
+                {
+                    RefreshAllAsync(false);
+                }
             });
         }
 
@@ -2104,9 +2227,10 @@ namespace HwCharge
 
             LastDisplay = HardwareControls.QueryDisplayTopology();
             BiosTurboActive = HardwareControls.GetBiosTurboMode();
-            CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(LastPower.OnAc);
+            bool snapOnAc = IsEffectivelyOnAc(LastPower);
+            CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(snapOnAc);
             SyncTuningPresetWithPerfTier();
-            CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(LastPower.OnAc);
+            CurrentMaxFreqMhz = HardwareControls.GetMaxProcessorFreqMhz(snapOnAc);
 
             CurrentBrightness = ReadActiveBrightness(LastDisplay);
 
@@ -2129,20 +2253,10 @@ namespace HwCharge
             else
                 AudioMode = NahimicAudioMode.Unavailable;
 
-            if (SmuTuner.IsInitialized)
+            if (SmuTuner.IsInitialized || (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits))
             {
                 _lastSmuRefreshUtc = DateTime.UtcNow;
-                LastSmu = (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits)
-                    ? Hw.PowerTuner.ReadLimits()
-                    : SmuTuner.Read();
-                ReassertSmuIfDrifted();
-            }
-            else if (EffectiveCapabilities.HasFlag(DeviceCapabilities.HasCpuPowerLimit)
-                && (LastSmu == null || !LastSmu.Ok)
-                && Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits)
-            {
-                _lastSmuRefreshUtc = DateTime.UtcNow;
-                LastSmu = Hw.PowerTuner.ReadLimits();
+                LastSmu = ReadHardwareLimitsSafe();
                 ReassertSmuIfDrifted();
             }
 
@@ -2156,7 +2270,7 @@ namespace HwCharge
                 patched.CpuPackageWatts = desktopCpuW;
                 LastTelemetry = patched;
             }
-            if (LastTelemetry.CpuTempC <= 0 && desktopCpuT > 0)
+            if ((Hw != null && Hw.MorefineFan != null && desktopCpuT > 0) || (LastTelemetry.CpuTempC <= 0 && desktopCpuT > 0))
             {
                 HardwareTelemetry patched2 = LastTelemetry;
                 patched2.CpuTempC = desktopCpuT;
@@ -2409,6 +2523,10 @@ namespace HwCharge
                 if (Hw.NuvotonFans != null)
                 {
                     try { Hw.NuvotonFans.RestoreAllAuto(); } catch { }
+                }
+                if (Hw.NvidiaGpu != null)
+                {
+                    try { Hw.NvidiaGpu.Dispose(); } catch { }
                 }
             }
 

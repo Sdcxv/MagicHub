@@ -298,7 +298,7 @@ namespace HwCharge
         {
             Guid scheme;
             if (!TryGetActiveScheme(out scheme)) return false;
-            uint val = (mhz <= 0 || mhz >= 4450) ? 0u : (uint)Math.Max(1800, Math.Min(4400, mhz));
+            uint val = (mhz <= 0) ? 0u : (uint)Math.Max(1800, Math.Min(6000, mhz));
             uint r1 = onAc
                 ? PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidProcFreqMax, val)
                 : PowerWriteDCValueIndex(IntPtr.Zero, ref scheme, ref SubProcessor, ref GuidProcFreqMax, val);
@@ -1772,9 +1772,10 @@ namespace HwCharge
             }
             catch { }
 
-            // 5. 低频刷新电池设计容量与循环次数（每 30 分钟一次）
-            if ((DateTime.UtcNow - _lastStaticFetch).TotalMinutes >= 30 || _cachedCycles <= 0)
+            // 5. 低频刷新电池设计容量与循环次数（仅物理电池存在时，每 30 分钟一次）
+            if (sbsValid && sbs.BatteryPresent && (!_staticFetchedOnce || (DateTime.UtcNow - _lastStaticFetch).TotalMinutes >= 30))
             {
+                _staticFetchedOnce = true;
                 _lastStaticFetch = DateTime.UtcNow;
                 if (t.FullCapMwh > 0) _cachedFullCap = t.FullCapMwh;
                 QueryBatteryStaticOnce();
@@ -1816,6 +1817,20 @@ namespace HwCharge
             return t;
         }
 
+        private static bool _staticFetchedOnce;
+
+        public static int ReadRamLoadPctFast()
+        {
+            try
+            {
+                MEMORYSTATUSEX ms = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX)) };
+                if (GlobalMemoryStatusEx(ref ms) && ms.ullTotalPhys > 0)
+                    return (int)ms.dwMemoryLoad;
+            }
+            catch { }
+            return -1;
+        }
+
         private static void QueryBatteryStaticOnce()
         {
             try
@@ -1852,21 +1867,20 @@ namespace HwCharge
 
         public static void DisposeResources()
         {
-            try
+            lock (_cpuCounterLock)
             {
-                if (_cpuPerfCounter != null) { _cpuPerfCounter.Dispose(); _cpuPerfCounter = null; }
-                if (_cpuLoadCounter != null) { _cpuLoadCounter.Dispose(); _cpuLoadCounter = null; }
-                if (_raplPkgCounter != null) { _raplPkgCounter.Dispose(); _raplPkgCounter = null; }
-                if (_acpiTempCounter != null) { _acpiTempCounter.Dispose(); _acpiTempCounter = null; }
-                if (_diskTimeCounter != null) { _diskTimeCounter.Dispose(); _diskTimeCounter = null; }
-                if (_diskReadCounter != null) { _diskReadCounter.Dispose(); _diskReadCounter = null; }
-                if (_diskWriteCounter != null) { _diskWriteCounter.Dispose(); _diskWriteCounter = null; }
-                lock (_gpuLock)
-                {
-                    CloseGpuPdhLocked(false);
-                }
+                try { if (_cpuPerfCounter != null) { _cpuPerfCounter.Dispose(); _cpuPerfCounter = null; } } catch { }
+                try { if (_cpuLoadCounter != null) { _cpuLoadCounter.Dispose(); _cpuLoadCounter = null; } } catch { }
+                try { if (_raplPkgCounter != null) { _raplPkgCounter.Dispose(); _raplPkgCounter = null; } } catch { }
+                try { if (_acpiTempCounter != null) { _acpiTempCounter.Dispose(); _acpiTempCounter = null; } } catch { }
+                try { if (_diskTimeCounter != null) { _diskTimeCounter.Dispose(); _diskTimeCounter = null; } } catch { }
+                try { if (_diskReadCounter != null) { _diskReadCounter.Dispose(); _diskReadCounter = null; } } catch { }
+                try { if (_diskWriteCounter != null) { _diskWriteCounter.Dispose(); _diskWriteCounter = null; } } catch { }
             }
-            catch { }
+            lock (_gpuLock)
+            {
+                try { CloseGpuPdhLocked(false); } catch { }
+            }
         }
     }
 }

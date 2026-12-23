@@ -203,16 +203,18 @@ namespace HwCharge
 
                 // 1. 控制 RenderState（PureOff 关味精，保留 2048-tap 防破音校准）
                 bool wantRenderOn = (mode != NahimicAudioMode.PureOff);
+                bool renderUpdated = false;
                 if (ctrl.OpenStore(out storeObj) == 0 && storeObj != null)
                 {
                     INSStore store = (INSStore)storeObj;
                     if (store.OpenSetting(SettingRenderState, out settingObj) == 0 && settingObj != null)
                     {
                         INSSetting setting = (INSSetting)settingObj;
-                        if (setting.SetBoolSetting(wantRenderOn) != 0)
-                            return false;
+                        if (setting.SetBoolSetting(wantRenderOn) == 0)
+                            renderUpdated = true;
                     }
                 }
+                if (!renderUpdated) return false;
 
                 if (mode == NahimicAudioMode.PureOff)
                 {

@@ -235,7 +235,7 @@ namespace HwCharge
 
             // 9. Nuvoton SuperIO
             sb.AppendLine("=== 9. Nuvoton SuperIO ===");
-            if (!fp.HasHonorWmi && !fp.HasBattery)
+            if (!fp.HasHonorWmi && !fp.HasBattery && profile.Id != "morefine-m600-rembrandt")
             {
                 WinRing0Bus bus = WinRing0Bus.Instance;
                 if (!bus.IsAvailable)
@@ -382,7 +382,16 @@ namespace HwCharge
             NvmlNoArgFn fnShutdown = null;
             try
             {
-                hMod = LoadLibrary("nvml.dll");
+                string[] nvmlPaths = new string[]
+                {
+                    "nvml.dll",
+                    @"C:\Windows\System32\nvml.dll",
+                    @"C:\Program Files\NVIDIA Corporation\NVSMI\nvml.dll"
+                };
+                for (int i = 0; i < nvmlPaths.Length && hMod == IntPtr.Zero; i++)
+                {
+                    hMod = LoadLibrary(nvmlPaths[i]);
+                }
                 if (hMod == IntPtr.Zero)
                 {
                     sb.AppendLine("nvml.dll not present");

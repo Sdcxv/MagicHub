@@ -13,7 +13,15 @@ $InstallDir = 'C:\Tools\HwCharge'
 $ExePath    = Join-Path $InstallDir 'HwCharge.exe'
 
 Write-Host "`n=== [1/4] 停止旧实例并清理冲突任务 ===" -ForegroundColor Cyan
-Get-Process -Name 'HwCharge' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+$oldProcs = Get-Process -Name 'HwCharge' -ErrorAction SilentlyContinue
+if ($oldProcs) {
+    foreach ($p in $oldProcs) { try { $null = $p.CloseMainWindow() } catch {} }
+    $deadline = (Get-Date).AddSeconds(2)
+    while ((Get-Date) -lt $deadline -and (Get-Process -Name 'HwCharge' -ErrorAction SilentlyContinue)) {
+        Start-Sleep -Milliseconds 150
+    }
+    Get-Process -Name 'HwCharge' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+}
 Start-Sleep -Milliseconds 300
 if (Get-ScheduledTask -TaskName 'HwChargeAdaptive' -ErrorAction SilentlyContinue) {
     Unregister-ScheduledTask -TaskName 'HwChargeAdaptive' -Confirm:$false -ErrorAction SilentlyContinue

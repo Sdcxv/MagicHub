@@ -18,6 +18,7 @@ namespace HwCharge
 
     internal static class DdcDisplayHelper
     {
+        private static readonly object _ddcLock = new object();
         [StructLayout(LayoutKind.Sequential)]
         private struct RECT
         {
@@ -77,7 +78,9 @@ namespace HwCharge
 
         public static List<ExternalMonitorInfo> ProbeExternalMonitors()
         {
-            List<ExternalMonitorInfo> list = new List<ExternalMonitorInfo>();
+            lock (_ddcLock)
+            {
+                List<ExternalMonitorInfo> list = new List<ExternalMonitorInfo>();
             try
             {
                 MonitorEnumProc callback = delegate (IntPtr hMon, IntPtr hdc, ref RECT rect, IntPtr data)
@@ -130,8 +133,9 @@ namespace HwCharge
                                     info.MinBrightness = minB;
                                     info.CurrentBrightness = curB;
                                     info.MaxBrightness = maxB;
-                                    double pct = (curB - minB) * 100.0 / (maxB - minB);
-                                    info.CurrentPct = Math.Max(0, Math.Min(100, (int)Math.Round(pct)));
+                                    int pctVal = (curB <= minB) ? 0
+                                               : (curB >= maxB ? 100 : (int)Math.Round(((double)curB - (double)minB) * 100.0 / ((double)maxB - (double)minB)));
+                                    info.CurrentPct = Math.Max(0, Math.Min(100, pctVal));
                                 }
                                 list.Add(info);
                             }
@@ -152,6 +156,7 @@ namespace HwCharge
             }
             catch { }
             return list;
+            }
         }
 
         public static int GetPrimaryBrightnessPct()
@@ -173,8 +178,10 @@ namespace HwCharge
 
         public static bool SetAllBrightnessPct(int pct)
         {
-            int clamped = Math.Max(0, Math.Min(100, pct));
-            int updated = 0;
+            lock (_ddcLock)
+            {
+                int clamped = Math.Max(0, Math.Min(100, pct));
+                int updated = 0;
             try
             {
                 MonitorEnumProc callback = delegate (IntPtr hMon, IntPtr hdc, ref RECT rect, IntPtr data)
@@ -243,6 +250,7 @@ namespace HwCharge
             }
             catch { }
             return updated > 0;
+            }
         }
     }
 }

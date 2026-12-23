@@ -11,6 +11,7 @@ namespace HwCharge
         public const uint MSR_PKG_ENERGY_STATUS = 0x611;
         public const uint MSR_PKG_POWER_INFO = 0x614;
         public const uint IA32_THERM_STATUS = 0x19C;
+        public const uint IA32_PACKAGE_THERM_STATUS = 0x1B1;
         public const uint MSR_TEMPERATURE_TARGET = 0x1A2;
 
         private readonly IRing0Bus _bus;
@@ -75,7 +76,7 @@ namespace HwCharge
             uint rawPl1 = (uint)scaled1;
             uint rawPl2 = (uint)scaled2;
 
-            newEax = (origEax & ~0x7FFFu) | rawPl1 | 0x8000u;
+            newEax = (origEax & ~0x7FFFu) | rawPl1 | 0x18000u;
             newEdx = (origEdx & ~0x7FFFu) | rawPl2 | 0x8000u;
         }
 
@@ -118,12 +119,19 @@ namespace HwCharge
         {
             uint eax;
             uint edx;
+            if (_bus != null && _bus.Rdmsr(IA32_PACKAGE_THERM_STATUS, out eax, out edx))
+            {
+                uint delta = (eax >> 16) & 0x7Fu;
+                double pkgT = tjMax - (double)delta;
+                if (pkgT > 0.0 && pkgT <= 130.0) return pkgT;
+            }
             if (_bus != null && _bus.Rdmsr(IA32_THERM_STATUS, out eax, out edx))
             {
                 if ((eax & 0x80000000u) != 0)
                 {
                     uint delta = (eax >> 16) & 0x7Fu;
-                    return tjMax - (double)delta;
+                    double coreT = tjMax - (double)delta;
+                    if (coreT > 0.0 && coreT <= 130.0) return coreT;
                 }
             }
             return 0.0;

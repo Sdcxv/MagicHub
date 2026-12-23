@@ -27,16 +27,32 @@ namespace HwCharge
             }
 
             bool startHidden = false;
+            bool waitInstance = false;
             for (int i = 0; i < args.Length; i++)
             {
                 if (string.Equals(args[i], "--tray", StringComparison.OrdinalIgnoreCase))
                 {
                     startHidden = true;
                 }
+                else if (string.Equals(args[i], "--wait-instance", StringComparison.OrdinalIgnoreCase))
+                {
+                    waitInstance = true;
+                }
             }
 
-            bool createdNew;
-            using (Mutex mutex = new Mutex(true, MutexName, out createdNew))
+            bool createdNew = false;
+            Mutex mutex = null;
+            int maxAttempts = waitInstance ? 50 : 1;
+            for (int attempt = 0; attempt < maxAttempts; attempt++)
+            {
+                mutex = new Mutex(true, MutexName, out createdNew);
+                if (createdNew || attempt == maxAttempts - 1) break;
+                mutex.Dispose();
+                mutex = null;
+                Thread.Sleep(100);
+            }
+
+            using (mutex)
             using (EventWaitHandle showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName))
             {
                 if (!createdNew)

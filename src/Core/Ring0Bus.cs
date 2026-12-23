@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 
@@ -25,6 +26,7 @@ namespace HwCharge
         private static WinRing0Bus _instance;
 
         private readonly object _syncRoot = new object();
+        private readonly List<Action> _beforeShutdown = new List<Action>();
         private volatile bool _initialized;
         private volatile bool _available;
         private string _initError = "";
@@ -172,14 +174,46 @@ namespace HwCharge
             Shutdown();
         }
 
-        public void Shutdown()
+        public void RegisterBeforeShutdown(Action callback)
         {
+            if (callback == null) return;
             lock (_staticLock)
             {
-                if (_available)
+                if (!_beforeShutdown.Contains(callback))
+                    _beforeShutdown.Add(callback);
+            }
+        }
+
+        public void Shutdown()
+        {
+            List<Action> callbacks = null;
+            lock (_staticLock)
+            {
+                if (!_available) return;
+                if (_beforeShutdown.Count > 0)
                 {
-                    _available = false;
-                    try { NativeDeinitializeOls(); } catch { }
+                    callbacks = new List<Action>(_beforeShutdown);
+                    _beforeShutdown.Clear();
+                }
+            }
+
+            if (callbacks != null)
+            {
+                for (int i = 0; i < callbacks.Count; i++)
+                {
+                    try { callbacks[i](); } catch { }
+                }
+            }
+
+            lock (_staticLock)
+            {
+                lock (_syncRoot)
+                {
+                    if (_available)
+                    {
+                        _available = false;
+                        try { NativeDeinitializeOls(); } catch { }
+                    }
                 }
             }
         }

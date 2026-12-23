@@ -57,6 +57,7 @@ namespace HwCharge
 
         // Mini EC Fan (M600)
         private readonly Grid _miniFanTrack;
+        private readonly Border _miniFanPill;
         private readonly TranslateTransform _miniFanPillTx;
         private readonly Button _btnMiniFanSilent, _btnMiniFanNormal, _btnMiniFanPerf;
         private readonly TextBlock _lblMiniFanSilent, _lblMiniFanNormal, _lblMiniFanPerf, _txtMiniFanTemp;
@@ -227,6 +228,7 @@ namespace HwCharge
             _btnAudPure.Click  += delegate { _host.SetAudioModeAsync(NahimicAudioMode.PureOff); };
 
             _miniFanTrack      = (Grid)Root.FindName("MiniFanTrack");
+            _miniFanPill       = (Border)Root.FindName("MiniFanPill");
             _miniFanPillTx     = (TranslateTransform)Root.FindName("MiniFanPillTx");
             _btnMiniFanSilent  = (Button)Root.FindName("BtnMiniFanSilent");
             _btnMiniFanNormal  = (Button)Root.FindName("BtnMiniFanNormal");
@@ -413,7 +415,7 @@ namespace HwCharge
                 {
                     int activeRpm = GetPrimaryChassisFanRpm(s);
                     _txtOverrideFanRpm.Text  = (activeRpm > 0) ? (activeRpm + " RPM") : (activeRpm == 0 ? "停转" : "--");
-                    _txtOverrideFanMode.Text = FanCurveEngine.FormatFanPresetName(s.FanPreset);
+                    _txtOverrideFanMode.Text = s.FanControlActive ? FanCurveEngine.FormatFanPresetName(s.FanPreset) : "自动";
                 }
                 if (showAbCard)
                 {
@@ -670,16 +672,23 @@ namespace HwCharge
 
         private void RenderMiniEcFan(HubState s, HardwareTelemetry t, Brush pri, Brush sec, Color strokeColor)
         {
+            bool fanActive = s.FanControlActive;
             int fanIdx = (s.FanPreset == FanPreset.Silent) ? 0
                        : (s.FanPreset == FanPreset.Performance) ? 2 : 1;
-            bool animFan = (_lastFanIdx >= 0 && _lastFanIdx != fanIdx && _win.IsVisible && PanelWindow.AnimationsAllowed);
-            PanelWindow.MoveSegmentedPill(_miniFanTrack, _miniFanPillTx, 3, fanIdx, animFan, 144.0);
-            _lastFanIdx = fanIdx;
-            SetSegText(_lblMiniFanSilent, fanIdx == 0, pri, sec);
-            SetSegText(_lblMiniFanNormal, fanIdx == 1, pri, sec);
-            SetSegText(_lblMiniFanPerf,   fanIdx == 2, pri, sec);
+            if (_miniFanPill != null)
+                _miniFanPill.Visibility = fanActive ? Visibility.Visible : Visibility.Collapsed;
+            if (fanActive)
+            {
+                bool animFan = (_lastFanIdx >= 0 && _lastFanIdx != fanIdx && _win.IsVisible && PanelWindow.AnimationsAllowed);
+                PanelWindow.MoveSegmentedPill(_miniFanTrack, _miniFanPillTx, 3, fanIdx, animFan, 144.0);
+                _lastFanIdx = fanIdx;
+            }
+            SetSegText(_lblMiniFanSilent, fanActive && fanIdx == 0, pri, sec);
+            SetSegText(_lblMiniFanNormal, fanActive && fanIdx == 1, pri, sec);
+            SetSegText(_lblMiniFanPerf,   fanActive && fanIdx == 2, pri, sec);
 
             _txtMiniFanTemp.Text = (t.CpuTempC > 0) ? (t.CpuTempC + " °C") : "--";
+            _homeFanMiniCanvas.Opacity = fanActive ? 1.0 : 0.45;
             DrawMiniFanCurve(s.FanPreset, t.CpuTempC, strokeColor, (Color)_win.Resources["WarnColor"]);
         }
 
@@ -774,7 +783,7 @@ namespace HwCharge
                 if (s.Smu != null && s.Smu.Ok && s.Smu.EffectiveSustainedLimitW > 0.5)
                     parts.Add(string.Format("{0:F0} W", s.Smu.EffectiveSustainedLimitW));
                 if (hasFan)
-                    parts.Add(FanCurveEngine.FormatFanPresetName(s.FanPreset));
+                    parts.Add(s.FanControlActive ? FanCurveEngine.FormatFanPresetName(s.FanPreset) : "自动");
                 if (s.AfterburnerAvailable && s.ActiveAfterburnerProfile >= 1 && s.ActiveAfterburnerProfile <= 5)
                     parts.Add("档 " + s.ActiveAfterburnerProfile.ToString());
                 return string.Join(" · ", parts.ToArray());
@@ -803,7 +812,7 @@ namespace HwCharge
             {
                 FanChannelSample f = s.Fans[i];
                 if (f == null || f.IsPump || f.IsGpu || f.Rpm < 0) continue;
-                if (f.Name.IndexOf("CPU", StringComparison.OrdinalIgnoreCase) >= 0)
+                if (!string.IsNullOrEmpty(f.Name) && f.Name.IndexOf("CPU", StringComparison.OrdinalIgnoreCase) >= 0)
                     cpuFan = f.Rpm;
                 else if (otherFan < 0)
                     otherFan = f.Rpm;

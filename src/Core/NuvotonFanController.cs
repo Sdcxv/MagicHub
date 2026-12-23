@@ -144,7 +144,13 @@ namespace HwCharge
                         if (hwmBase < 0x0100 || hwmBase > 0xFF00) continue;
 
                         string[] labels = BuildChannelLabels(profile);
-                        return new NuvotonFanController(bus, cfgPort, chipId, chipName, hwmBase, labels);
+                        NuvotonFanController ctrl = new NuvotonFanController(bus, cfgPort, chipId, chipName, hwmBase, labels);
+                        WinRing0Bus wrBus = bus as WinRing0Bus;
+                        if (wrBus != null)
+                        {
+                            wrBus.RegisterBeforeShutdown(delegate { ctrl.RestoreAllAuto(); });
+                        }
+                        return ctrl;
                     }
                     catch
                     {
@@ -312,6 +318,9 @@ namespace HwCharge
                 {
                     byte origMode;
                     if (!ReadHwmReg(ModeRegs[idx], out origMode)) return false;
+                    // 若上次被强杀遗留了手动模式 (高 4 位为 0)，不要把手动模式存为恢复目标，回退 SmartFan IV (0x5x)
+                    if ((origMode & 0xF0) == 0)
+                        origMode = (byte)(0x50 | (origMode & 0x0F));
                     _origModeBytes[idx] = origMode;
                     _modeSaved[idx] = true;
                 }

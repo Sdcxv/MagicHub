@@ -43,6 +43,8 @@ namespace HwCharge
         private readonly TextBlock _txtBatPctInfo, _txtBatHealth, _txtBatCap, _txtBatCycles;
         private readonly TextBlock _mDeskCpuPkg, _lblDeskPl1, _mDeskPl1, _lblDeskPl2, _mDeskPl2;
         private readonly StackPanel _blockDeskGpuPower;
+        private readonly Border _divDeskPower;
+        private readonly RowDefinition _rowDeskGpuPower;
         private readonly TextBlock _lblDeskGpuTitle, _mDeskGpuPwr, _lblDeskGpuMid, _mDeskGpuMid, _mDeskGpuShare;
         private readonly ColumnDefinition _colPwrCpuShare, _colPwrGpuShare;
         private readonly TextBlock _txtShareLeft, _txtShareRight;
@@ -162,6 +164,8 @@ namespace HwCharge
             _lblDeskPl2     = (TextBlock)Root.FindName("LblDeskPl2");
             _mDeskPl2       = (TextBlock)Root.FindName("MDeskPl2");
             _blockDeskGpuPower = (StackPanel)Root.FindName("BlockDeskGpuPower");
+            _divDeskPower      = (Border)Root.FindName("DivDeskPower");
+            _rowDeskGpuPower   = (RowDefinition)Root.FindName("RowDeskGpuPower");
             _lblDeskGpuTitle = (TextBlock)Root.FindName("LblDeskGpuTitle");
             _mDeskGpuPwr    = (TextBlock)Root.FindName("MDeskGpuPwr");
             _lblDeskGpuMid  = (TextBlock)Root.FindName("LblDeskGpuMid");
@@ -739,18 +743,20 @@ namespace HwCharge
                 _txtHeroRightSub.Text = "";
 
                 _dotLegendPri.Fill = cpuBrush;
-                _lblLegendPri.Text = string.Format("CPU {0:F1} W", cpuW);
+                _lblLegendPri.Text = (cpuW > 0.05) ? string.Format("CPU {0:F1} W", cpuW) : "CPU --";
                 _dotLegendSec.Fill = gpuBrush;
-                _lblLegendSec.Text = string.Format("GPU {0:F1} W", gpuW);
+                _lblLegendSec.Text = (gpuW >= 0.5) ? string.Format("GPU {0:F1} W", gpuW) : "GPU --";
 
                 Charts.DrawDualSeries(_chartCanvas, s.GpuPowerHist, gpuCol, s.CpuPkgHist, cpuCol, 0, 320.0, true, 304, 60, " W", muted, false);
 
                 _mDeskCpuPkg.Text = (cpuW > 0.05) ? string.Format("{0:F1} W", cpuW) : "--";
                 _lblDeskPl1.Text = (s.Smu != null && s.Smu.Ok) ? "PL1" : "持续";
                 _lblDeskPl2.Text = (s.Smu != null && s.Smu.Ok) ? "PL2" : "瞬时";
-                _mDeskPl1.Text = (s.Smu != null && s.Smu.Ok && s.Smu.StapmLimit > 0.5) ? string.Format("{0:F0} W", s.Smu.StapmLimit) : "--";
+                _mDeskPl1.Text = (s.Smu != null && s.Smu.Ok && s.Smu.EffectiveSustainedLimitW > 0.5) ? string.Format("{0:F0} W", s.Smu.EffectiveSustainedLimitW) : "--";
                 _mDeskPl2.Text = (s.Smu != null && s.Smu.Ok && s.Smu.FastLimit > 0.5)  ? string.Format("{0:F0} W", s.Smu.FastLimit) : "--";
 
+                _divDeskPower.Visibility      = Visibility.Visible;
+                _rowDeskGpuPower.Height       = new GridLength(1.15, GridUnitType.Star);
                 _blockDeskGpuPower.Visibility = Visibility.Visible;
                 _lblDeskGpuTitle.Text = shortName;
                 _mDeskGpuPwr.Text = (gpuW >= 0.5) ? string.Format("{0:F1} W", gpuW) : "--";
@@ -803,8 +809,10 @@ namespace HwCharge
                 _mDeskCpuPkg.Text = (cpuW > 0.05) ? string.Format("{0:F1} W", cpuW) : "--";
                 _lblDeskPl1.Text = "持续";
                 _lblDeskPl2.Text = "瞬时";
-                _mDeskPl1.Text = (s.Smu != null && s.Smu.Ok) ? string.Format("{0:F0} W", s.Smu.StapmLimit) : "--";
-                _mDeskPl2.Text = (s.Smu != null && s.Smu.Ok) ? string.Format("{0:F0} W", s.Smu.FastLimit) : "--";
+                _mDeskPl1.Text = (s.Smu != null && s.Smu.Ok && s.Smu.EffectiveSustainedLimitW > 0.5) ? string.Format("{0:F0} W", s.Smu.EffectiveSustainedLimitW) : "--";
+                _mDeskPl2.Text = (s.Smu != null && s.Smu.Ok && s.Smu.FastLimit > 0.5) ? string.Format("{0:F0} W", s.Smu.FastLimit) : "--";
+                _divDeskPower.Visibility      = Visibility.Collapsed;
+                _rowDeskGpuPower.Height       = new GridLength(0);
                 _blockDeskGpuPower.Visibility = Visibility.Collapsed;
             }
         }
@@ -816,18 +824,22 @@ namespace HwCharge
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(tag != null || valText.Contains("·") ? 72 : 48) });
 
-            StackPanel left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            left.Children.Add(new TextBlock
+            Grid left = new Grid { VerticalAlignment = VerticalAlignment.Center };
+            left.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            left.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            TextBlock lblTb = new TextBlock
             {
                 Text = string.IsNullOrEmpty(label) ? "--" : label,
                 FontSize = 11,
                 Foreground = lblBrush,
                 VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis
-            });
+            };
+            Grid.SetColumn(lblTb, 0);
+            left.Children.Add(lblTb);
             if (!string.IsNullOrEmpty(tag))
             {
-                left.Children.Add(new Border
+                Border badge = new Border
                 {
                     CornerRadius = new CornerRadius(3),
                     Background = trackBg,
@@ -835,7 +847,9 @@ namespace HwCharge
                     Margin = new Thickness(4, 0, 0, 0),
                     VerticalAlignment = VerticalAlignment.Center,
                     Child = new TextBlock { Text = tag, FontSize = 9.5, Foreground = lblBrush }
-                });
+                };
+                Grid.SetColumn(badge, 1);
+                left.Children.Add(badge);
             }
             Grid.SetColumn(left, 0);
             row.Children.Add(left);

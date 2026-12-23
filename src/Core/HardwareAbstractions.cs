@@ -77,6 +77,7 @@ namespace HwCharge
         string Name { get; }
         int Priority { get; }
         bool SupportsHardwareLimits { get; }
+        bool SupportsTempLimit { get; }
         SmuLimits ReadLimits();
         string ApplyPreset(TuningPreset preset, DeviceProfile profile, out bool ok);
         string ApplyCustom(int stapmW, int fastW, int slowW, int tctlC, out bool ok);

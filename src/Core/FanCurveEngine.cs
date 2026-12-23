@@ -33,6 +33,7 @@ namespace HwCharge
     internal sealed class FanCurveChannelState
     {
         public double FilteredTempC;
+        public double HysteresisTempC;
         public double LastEvalTempC;
         public double CurrentDutyPct;
         public bool EmergencyActive;
@@ -58,6 +59,7 @@ namespace HwCharge
             if (!Initialized)
             {
                 FilteredTempC = rawTempC;
+                HysteresisTempC = rawTempC;
                 LastEvalTempC = rawTempC;
                 Initialized = true;
             }
@@ -66,18 +68,33 @@ namespace HwCharge
                 FilteredTempC = alpha * rawTempC + (1.0 - alpha) * FilteredTempC;
             }
 
-            if (rawTempC >= cfg.EmergencyTempC)
+            if (rawTempC >= cfg.EmergencyTempC || FilteredTempC >= cfg.EmergencyTempC)
             {
                 isEmergency = true;
                 EmergencyActive = true;
                 CurrentDutyPct = 100.0;
-                LastEvalTempC = FilteredTempC;
+                HysteresisTempC = Math.Max(rawTempC, FilteredTempC);
+                LastEvalTempC = HysteresisTempC;
                 return 100;
             }
 
             EmergencyActive = false;
 
-            double rawDuty = InterpolateCurve(cfg.Points, FilteredTempC);
+            if (wasInitialized)
+            {
+                // 将温度滞回与占空比降速斜率解耦：升温立刻跟随，降温超过滞回带后更新有效温度并持续平滑降速到位
+                if (FilteredTempC >= HysteresisTempC)
+                {
+                    HysteresisTempC = FilteredTempC;
+                }
+                else if ((HysteresisTempC - FilteredTempC) >= cfg.HysteresisC)
+                {
+                    HysteresisTempC = FilteredTempC;
+                }
+                LastEvalTempC = HysteresisTempC;
+            }
+
+            double rawDuty = InterpolateCurve(cfg.Points, HysteresisTempC);
             if (rawDuty < 0.0) rawDuty = 0.0;
             else if (rawDuty > 100.0) rawDuty = 100.0;
 
@@ -90,20 +107,9 @@ namespace HwCharge
             if (!wasInitialized)
             {
                 CurrentDutyPct = targetDuty;
-                LastEvalTempC = FilteredTempC;
             }
             else
             {
-                if (targetDuty < CurrentDutyPct && (LastEvalTempC - FilteredTempC) < cfg.HysteresisC)
-                {
-                    // Hold current duty and keep LastEvalTempC unchanged until temp drops by hysteresis band
-                    targetDuty = CurrentDutyPct;
-                }
-                else
-                {
-                    LastEvalTempC = FilteredTempC;
-                }
-
                 double maxUp = Math.Max(0.0, cfg.MaxStepUpPerSec) * dt;
                 double maxDown = Math.Max(0.0, cfg.MaxStepDownPerSec) * dt;
                 if (targetDuty > CurrentDutyPct + maxUp)

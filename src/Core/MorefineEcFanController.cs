@@ -65,6 +65,8 @@ namespace HwCharge
         private readonly object _lock = new object();
         private bool _canRead;
         private bool _canControl;
+        private bool _hasValidatedGate;
+        private bool _weEnteredManual;
         private bool _disposed;
         private bool _eventsHooked;
         private bool _highTempLatched;
@@ -78,15 +80,20 @@ namespace HwCharge
         {
             _bus = bus;
 
-            // 先挂生命周期事件，确保退出时本控制器先于 WinRing0Bus 的 Shutdown 执行并写回 0x4A。
+            // 先挂生命周期事件与总线退出前回调，确保退出时先写回 0x4A 再卸载驱动。
             HookLifecycleEvents();
+            WinRing0Bus wrBus = _bus as WinRing0Bus;
+            if (wrBus != null)
+            {
+                wrBus.RegisterBeforeShutdown(delegate { OnBeforeBusShutdown(); });
+            }
 
             MorefineEcProbe p = Probe(_bus);
             ApplyProbe(p);
-            if (p.BusOk && p.ReadOk && !p.GateOk && p.Mode == 1)
+            if (p.BusOk && p.ReadOk && p.GateOk && p.Mode == 1)
             {
-                // 上次异常退出遗留手动模式：恢复自动，避免风扇被旧占空比锁住。
-                SafeWriteAuto();
+                // 仅当通过指纹门禁且上次遗留手动模式时才写回自动，避免误写非 M600 设备 EC。
+                SafeWriteAuto(true);
             }
         }
 
@@ -154,6 +161,7 @@ namespace HwCharge
             {
                 _canRead = p.BusOk && p.ReadOk;
                 _canControl = p.GateOk;
+                if (p.GateOk) _hasValidatedGate = true;
                 _gateReason = p.GateReason ?? "";
                 _lastProbeUtc = DateTime.UtcNow;
                 if (p.BusOk && p.ReadOk && p.TempC > 0 && p.TempC < 130) _lastTempC = p.TempC;
@@ -191,7 +199,17 @@ namespace HwCharge
                 byte mode, duty, tempC;
                 int rpm;
                 bool ok = ReadRaw(out mode, out duty, out tempC, out rpm);
-                if (ok) { _canRead = true; if (tempC > 0 && tempC < 130) _lastTempC = tempC; }
+                if (ok)
+                {
+                    _canRead = true;
+                    if (tempC > 0 && tempC < 130) _lastTempC = tempC;
+                    // 高温急停兜底：即便 FanCurveService 因占空比未变跳过 SetDuty，ReadFans 也在 >=92°C 时立刻交还 EC 自动曲线
+                    if (tempC >= EmergencyTempC && (_weEnteredManual || (_hasValidatedGate && mode == 1)))
+                    {
+                        _highTempLatched = true;
+                        SafeWriteAuto(true);
+                    }
+                }
                 else if (_bus == null || !_bus.IsAvailable) _canRead = false;
 
                 list.Add(new FanChannelSample(
@@ -232,7 +250,7 @@ namespace HwCharge
                     ApplyProbe(p);
                     if (!p.GateOk)
                     {
-                        if (p.Mode == 1) SafeWriteAuto();
+                        if (_weEnteredManual) SafeWriteAuto(false);
                         return false;
                     }
                     curTempC = p.TempC;
@@ -258,7 +276,7 @@ namespace HwCharge
                 {
                     // 高温急停：交还 EC 自动曲线（EC 原厂 93 C -> 95%，95 C -> 100%）。
                     _highTempLatched = true;
-                    SafeWriteAuto();
+                    SafeWriteAuto(false);
                     return false;
                 }
 
@@ -266,7 +284,7 @@ namespace HwCharge
                 {
                     if (curTempC > EmergencyReleaseC)
                     {
-                        SafeWriteAuto();
+                        SafeWriteAuto(false);
                         return false;
                     }
                     _highTempLatched = false;
@@ -282,9 +300,10 @@ namespace HwCharge
                     _canControl = false;
                     return false;
                 }
+                _weEnteredManual = true;
                 if (!EcWrite(_bus, 0x4B, (byte)raw))
                 {
-                    SafeWriteAuto();
+                    SafeWriteAuto(false);
                     return false;
                 }
                 _wasActiveBeforeSuspend = true;
@@ -297,15 +316,30 @@ namespace HwCharge
             lock (_lock)
             {
                 _highTempLatched = false;
-                return SafeWriteAuto();
+                return SafeWriteAuto(false);
             }
         }
 
-        private bool SafeWriteAuto()
+        private bool SafeWriteAuto(bool allowIfValidated)
         {
+            if (!_weEnteredManual && !(allowIfValidated && _hasValidatedGate)) return true;
             if (_bus == null || !_bus.IsAvailable) return false;
-            try { return EcWrite(_bus, 0x4A, 0x00); }
+            try
+            {
+                bool ok = EcWrite(_bus, 0x4A, 0x00);
+                if (ok) _weEnteredManual = false;
+                return ok;
+            }
             catch { return false; }
+        }
+
+        private void OnBeforeBusShutdown()
+        {
+            lock (_lock)
+            {
+                if (_disposed) return;
+                SafeWriteAuto(false);
+            }
         }
 
         private void HookLifecycleEvents()
@@ -334,7 +368,7 @@ namespace HwCharge
             lock (_lock)
             {
                 if (_disposed) return;
-                SafeWriteAuto();
+                SafeWriteAuto(false);
             }
         }
 
@@ -343,7 +377,7 @@ namespace HwCharge
             lock (_lock)
             {
                 if (_disposed) return;
-                SafeWriteAuto();
+                SafeWriteAuto(false);
             }
         }
 
@@ -354,9 +388,9 @@ namespace HwCharge
                 lock (_lock)
                 {
                     if (_disposed) return;
-                    _wasActiveBeforeSuspend = _wasActiveBeforeSuspend || _canControl;
+                    _wasActiveBeforeSuspend = _wasActiveBeforeSuspend || _weEnteredManual;
                     _highTempLatched = false;
-                    SafeWriteAuto();
+                    SafeWriteAuto(false);
                 }
             }
             else if (e.Mode == PowerModes.Resume)
@@ -380,7 +414,7 @@ namespace HwCharge
                 // 延迟 3 秒重新确认 EC 指纹；曲线状态由 FanCurveService 的恢复窗口重新下发。
                 MorefineEcProbe p = Probe(_bus);
                 ApplyProbe(p);
-                if (!p.GateOk && p.Mode == 1) SafeWriteAuto();
+                if (!p.GateOk && _weEnteredManual) SafeWriteAuto(false);
             }
         }
 
@@ -394,7 +428,7 @@ namespace HwCharge
                 _highTempLatched = false;
                 if (_resumeTimer != null) { try { _resumeTimer.Dispose(); } catch { } _resumeTimer = null; }
                 UnhookLifecycleEvents();
-                SafeWriteAuto();
+                SafeWriteAuto(false);
             }
         }
 

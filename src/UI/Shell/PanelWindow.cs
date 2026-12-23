@@ -705,7 +705,27 @@ namespace HwCharge
             if (Math.Abs(Height - targetH) > 0.5 || Math.Abs(MinHeight - targetH) > 0.5 || Math.Abs(MaxHeight - targetH) > 0.5)
             {
                 if (IsVisible)
-                    Top += (Height - targetH);
+                {
+                    double nextTop = Top + (Height - targetH);
+                    try
+                    {
+                        double dpi = 1.0;
+                        PresentationSource src = PresentationSource.FromVisual(this);
+                        if (src != null && src.CompositionTarget != null)
+                            dpi = src.CompositionTarget.TransformToDevice.M22;
+                        if (dpi <= 0.1) dpi = 1.0;
+                        System.Drawing.Point center = new System.Drawing.Point(
+                            (int)Math.Round((Left + Width * 0.5) * dpi),
+                            (int)Math.Round((Top + Height * 0.5) * dpi));
+                        System.Drawing.Rectangle wa = Forms.Screen.FromPoint(center).WorkingArea;
+                        double waTop = wa.Top / dpi;
+                        double waBottom = wa.Bottom / dpi;
+                        if (nextTop < waTop + 8.0) nextTop = waTop + 8.0;
+                        if (nextTop + targetH > waBottom - 8.0) nextTop = Math.Max(waTop + 8.0, waBottom - targetH - 8.0);
+                    }
+                    catch { }
+                    Top = nextTop;
+                }
                 Width = 360.0;
                 MinHeight = targetH;
                 MaxHeight = targetH;
@@ -747,8 +767,6 @@ namespace HwCharge
                     }
                 }
             }
-            UpdateHeaderAction(state);
-
             switch (_currentPage)
             {
                 case PanelPage.Control:  _homePage.Render(state); break;
@@ -756,6 +774,7 @@ namespace HwCharge
                 case PanelPage.Settings: _settingsPage.Render(state); break;
             }
 
+            UpdateHeaderAction(state);
             ApplyAdaptiveHeight(state);
             UpdateToast(state);
         }
