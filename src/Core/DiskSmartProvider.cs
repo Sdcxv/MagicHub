@@ -59,6 +59,7 @@ namespace HwCharge
         private const uint OPEN_EXISTING = 3;
         private const uint IOCTL_DISK_PERFORMANCE = 0x00070020;
         private const uint IOCTL_STORAGE_QUERY_PROPERTY = 0x002D1400;
+        private const int StorageDeviceTemperatureProperty = 52;
 
         private const int StorageDeviceProperty = 0;
         private const int StorageAdapterProtocolSpecificProperty = 49;
@@ -275,6 +276,12 @@ namespace HwCharge
                     EnrichFromStorageWmi(list);
                 }
 
+                // SATA SSD/HDD 的完整 SMART 数据可能只出现在 root\wmi 的 FailurePredictData 中
+                EnrichFromFailurePredictData(list);
+
+                // 仍未拿到盘温时，再走 Windows 存储温度属性；部分 SATA SSD 只能从这里拿到温度
+                EnrichFromStorageTemperature(list);
+
                 if (list.Count > 0) _cachedSmarts = list;
                 return CloneSmarts(_cachedSmarts);
             }
@@ -479,6 +486,124 @@ namespace HwCharge
             catch { }
         }
 
+        private static void EnrichFromFailurePredictData(List<PhysicalDiskSmartSample> list)
+        {
+            try
+            {
+                ManagementScope scope = new ManagementScope(@"\\.\root\wmi");
+                scope.Connect();
+                if (list.Count == 0) return;
+                using (ManagementObjectSearcher ds = new ManagementObjectSearcher(scope, new ObjectQuery("SELECT InstanceName, VendorSpecific FROM MSStorageDriver_FailurePredictData")))
+                using (ManagementObjectCollection dc = ds.Get())
+                {
+                    foreach (ManagementBaseObject mo in dc)
+                    {
+                        using (mo)
+                        {
+                            string inst = Convert.ToString(mo["InstanceName"] ?? "");
+                            byte[] data = mo["VendorSpecific"] as byte[];
+                            if (data == null || data.Length < 362) continue;
+                            PhysicalDiskSmartSample s = FindByInstance(list, inst);
+                            if (s == null || s.SmartValid) continue;
+
+                            bool gotAny = false;
+                            for (int i = 0; i < 30; i++)
+                            {
+                                int o = 2 + i * 12;
+                                int id = data[o];
+                                if (id == 0 || id == 255) continue;
+                                if (id == 0xC2)
+                                {
+                                    int tc = data[o + 5];
+                                    if (tc > 0 && tc < 120) { s.TempC = tc; gotAny = true; }
+                                }
+                                else if (id == 0x09)
+                                {
+                                    long poh = (long)data[o + 5] | ((long)data[o + 6] << 8) | ((long)data[o + 7] << 16) | ((long)data[o + 8] << 24);
+                                    if (poh >= 0) { s.PowerOnHours = poh; gotAny = true; }
+                                }
+                                else if (id == 0xE7)
+                                {
+                                    int life = data[o + 3];
+                                    if (life >= 0 && life <= 100) { s.HealthPct = life; gotAny = true; }
+                                }
+                                else if (id == 0xA9)
+                                {
+                                    // 部分 SATA SSD 没有 0xE7 磨损属性，改用 0xA9 的归一化寿命
+                                    if (s.HealthPct < 0 && data[o + 3] >= 0 && data[o + 3] <= 100) s.HealthPct = data[o + 3];
+                                }
+                                else if (id == 0xF1 || id == 0xF2)
+                                {
+                                    ulong units = (ulong)data[o + 5] | ((ulong)data[o + 6] << 8) | ((ulong)data[o + 7] << 16) | ((ulong)data[o + 8] << 24);
+                                    double gb = (units * 512.0) / (1024.0 * 1024.0 * 1024.0);
+                                    if (id == 0xF1) s.DataWrittenGb = Math.Round(gb, 1);
+                                    else s.DataReadGb = Math.Round(gb, 1);
+                                    gotAny = true;
+                                }
+                            }
+                            if (gotAny) s.SmartValid = true;
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static PhysicalDiskSmartSample FindByInstance(List<PhysicalDiskSmartSample> list, string inst)
+        {
+            int p = inst.LastIndexOf('_');
+            int idx;
+            if (p >= 0 && int.TryParse(inst.Substring(p + 1), out idx))
+            {
+                PhysicalDiskSmartSample byIndex = FindByIndex(list, idx);
+                if (byIndex != null) return byIndex;
+            }
+            for (int i = 0; i < list.Count; i++)
+            {
+                string model = list[i].Model ?? "";
+                if (model.Length > 0 && inst.IndexOf(model, StringComparison.OrdinalIgnoreCase) >= 0) return list[i];
+            }
+            return null;
+        }
+
+        private static void EnrichFromStorageTemperature(List<PhysicalDiskSmartSample> list)
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                PhysicalDiskSmartSample s = list[i];
+                if (s == null || s.TempC > 0) continue;
+                try
+                {
+                    IntPtr h = CreateFileW(
+                        @"\\.\PhysicalDrive" + s.DriveIndex.ToString(),
+                        0,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE,
+                        IntPtr.Zero,
+                        OPEN_EXISTING,
+                        0,
+                        IntPtr.Zero);
+                    if (h == IntPtr.Zero || h == INVALID_HANDLE) continue;
+                    try
+                    {
+                        byte[] query = new byte[12];
+                        BitConverter.GetBytes(StorageDeviceTemperatureProperty).CopyTo(query, 0);
+                        byte[] buf = new byte[1024];
+                        uint ret;
+                        bool okT = DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, query, query.Length, buf, buf.Length, out ret, IntPtr.Zero);
+                        if (!okT || ret < 40)
+                            continue;
+                        int infoCount = BitConverter.ToUInt16(buf, 12);
+                        if (infoCount <= 0) continue;
+                        // STORAGE_TEMPERATURE_DATA_DESCRIPTOR 在 24 字节头之后是 TemperatureInfo；温度字段偏移 26
+                        short tc = BitConverter.ToInt16(buf, 26);
+                        if (tc > 0 && tc < 120) s.TempC = tc;
+                    }
+                    finally { CloseHandle(h); }
+                }
+                catch { }
+            }
+        }
+
         private static PhysicalDiskSmartSample FindByIndex(List<PhysicalDiskSmartSample> list, int idx)
         {
             for (int i = 0; i < list.Count; i++)
@@ -507,4 +632,4 @@ namespace HwCharge
             return string.Format("{0:F0} KB", bytes / 1024.0);
         }
     }
-}
+}
