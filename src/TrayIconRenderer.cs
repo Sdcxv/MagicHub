@@ -167,11 +167,11 @@ namespace HwCharge
                 Color lineColor = ResolveTrayAccentColor(fallback, darkTaskbar, hasError, perfTier, pulseKind);
                 Color baseLineColor = darkTaskbar ? Color.FromArgb(92, 255, 255, 255) : Color.FromArgb(80, 24, 27, 34);
 
-                // 严格上下分区：上半区（0..52%）专供无遮挡粗体数字，下半区（54..95%）专供 14 点趋势折线，100% 满载也绝不打架
-                float padL = Math.Max(1.0f, size * 0.04f);
-                float padR = Math.Max(2.5f, size * 0.09f);
-                float padT = size * 0.54f;
-                float padB = Math.Max(1.5f, size * 0.05f);
+                // 全画幅折线区域（16%..94%）：给趋势起伏留足两倍垂直空间，前景数字用渐变暗底 + 外描边保证可读性
+                float padL = Math.Max(1.0f, size * 0.03f);
+                float padR = Math.Max(2.2f, size * 0.08f);
+                float padT = size * 0.16f;
+                float padB = Math.Max(1.5f, size * 0.06f);
                 float plotW = size - padL - padR;
                 float plotH = size - padT - padB;
                 float baseY = size - padB;
@@ -190,7 +190,7 @@ namespace HwCharge
                 for (int i = 0; i < slots; i++)
                 {
                     float x = padL + (plotW * i) / (slots - 1);
-                    float norm = (float)Math.Max(0.10, Math.Min(1.0, vals[i] / 100.0));
+                    float norm = (float)Math.Max(0.08, Math.Min(1.0, vals[i] / 100.0));
                     float y = baseY - norm * plotH;
                     linePts[i] = new PointF(x, y);
                     areaPts[i + 1] = linePts[i];
@@ -198,25 +198,25 @@ namespace HwCharge
                 areaPts[0] = new PointF(linePts[0].X, baseY);
                 areaPts[slots + 1] = new PointF(linePts[slots - 1].X, baseY);
 
-                // 曲线下方竖向渐变填充（持续高负载时按余弦呼吸 26% -> 72%）
+                // 曲线下方竖向渐变填充（持续高负载时按余弦呼吸）
                 int topAlpha = (pulseKind == TrayPulseKind.HighLoad)
-                    ? (int)Math.Round(68 + breath * 116)
-                    : 108;
+                    ? (int)Math.Round(56 + breath * 95)
+                    : 95;
                 int botAlpha = (pulseKind == TrayPulseKind.HighLoad)
-                    ? (int)Math.Round(18 + breath * 34)
-                    : 20;
+                    ? (int)Math.Round(16 + breath * 28)
+                    : 18;
                 using (LinearGradientBrush areaBrush = new LinearGradientBrush(
                     new RectangleF(0, padT, size, plotH + 1f),
-                    Color.FromArgb(Math.Min(210, topAlpha), lineColor),
-                    Color.FromArgb(Math.Min(130, botAlpha), lineColor),
+                    Color.FromArgb(Math.Min(185, topAlpha), lineColor),
+                    Color.FromArgb(Math.Min(110, botAlpha), lineColor),
                     LinearGradientMode.Vertical))
                 {
                     g.FillPolygon(areaBrush, areaPts);
                 }
 
                 // 主折线
-                float stroke = Math.Max(1.6f, size * 0.056f);
-                using (Pen lp = new Pen(Color.FromArgb(240, lineColor), stroke))
+                float stroke = Math.Max(1.5f, size * 0.055f);
+                using (Pen lp = new Pen(Color.FromArgb(pulseKind == TrayPulseKind.HighLoad ? 215 : 225, lineColor), stroke))
                 {
                     lp.LineJoin = LineJoin.Round;
                     lp.StartCap = LineCap.Round;
@@ -229,48 +229,71 @@ namespace HwCharge
                 if (pulseKind == TrayPulseKind.HighLoad)
                 {
                     float haloR = (size * 0.065f) + (float)(breath * size * 0.075f);
-                    int haloAlpha = (int)Math.Round(170 * (1.0 - breath * 0.65));
+                    int haloAlpha = (int)Math.Round(165 * (1.0 - breath * 0.65));
                     using (SolidBrush hb = new SolidBrush(Color.FromArgb(Math.Max(20, haloAlpha), lineColor)))
                     {
                         g.FillEllipse(hb, tip.X - haloR, tip.Y - haloR, haloR * 2f, haloR * 2f);
                     }
                 }
-                float tipR = Math.Max(1.4f, size * 0.048f);
+                float tipR = Math.Max(1.3f, size * 0.045f);
                 using (SolidBrush tb = new SolidBrush(lineColor))
                 {
                     g.FillEllipse(tb, tip.X - tipR, tip.Y - tipR, tipR * 2f, tipR * 2f);
                 }
 
-                // 上半区清晰粗体瞬时 CPU 数字：3 位数（100）保持全字高并做横向紧凑缩放，彻底解决 100% 糊成一团
+                // 局部径向渐变阴影衬底（Scrim）：柔和压暗数字背后的高亮折线，不出硬边黑框
+                using (GraphicsPath gpScrim = new GraphicsPath())
+                {
+                    gpScrim.AddEllipse(size * 0.04f, size * 0.14f, size * 0.92f, size * 0.68f);
+                    using (PathGradientBrush pgb = new PathGradientBrush(gpScrim))
+                    {
+                        Color scrimCenter = darkTaskbar ? Color.FromArgb(145, 10, 12, 16) : Color.FromArgb(145, 245, 247, 250);
+                        Color scrimEdge = darkTaskbar ? Color.FromArgb(0, 10, 12, 16) : Color.FromArgb(0, 245, 247, 250);
+                        pgb.CenterColor = scrimCenter;
+                        pgb.SurroundColors = new Color[] { scrimEdge };
+                        g.FillPath(pgb, gpScrim);
+                    }
+                }
+
+                // 居中大号粗体瞬时 CPU 数字：先圆角外描边再纯色填充，内孔不被描边吃糊；3 位数横向紧凑缩放
                 string txt = fallback.ToString();
                 bool threeDigits = (txt.Length >= 3);
-                float fontRatio = (txt.Length == 1) ? 0.56f : (threeDigits ? 0.50f : 0.53f);
-                float fontPx = Math.Max(10.0f, size * fontRatio);
-                Color textColor = (pulseKind == TrayPulseKind.HighLoad && !darkTaskbar)
-                    ? Color.FromArgb(190, 24, 34)
-                    : (darkTaskbar ? Color.FromArgb(252, 253, 255) : Color.FromArgb(16, 19, 25));
+                float fontRatio = (txt.Length == 1) ? 0.66f : (threeDigits ? 0.56f : 0.62f);
+                float fontPx = Math.Max(10.5f, size * fontRatio);
+                Color textColor = darkTaskbar ? Color.FromArgb(255, 255, 255) : Color.FromArgb(14, 17, 23);
+                Color outlineColor = darkTaskbar ? Color.FromArgb(215, 12, 14, 18) : Color.FromArgb(215, 248, 250, 252);
 
-                using (Font font = new Font("Segoe UI", fontPx, FontStyle.Bold, GraphicsUnit.Pixel))
-                using (SolidBrush sb = new SolidBrush(textColor))
+                using (FontFamily ff = new FontFamily("Segoe UI"))
+                using (GraphicsPath textPath = new GraphicsPath())
                 using (StringFormat sf = new StringFormat(StringFormatFlags.NoClip | StringFormatFlags.NoWrap))
                 {
                     sf.Alignment = StringAlignment.Center;
-                    sf.LineAlignment = StringAlignment.Near;
-                    float ty = -size * 0.06f;
+                    sf.LineAlignment = StringAlignment.Center;
+                    RectangleF rect = threeDigits
+                        ? new RectangleF(-size * 0.16f, size * 0.02f, size * 1.32f, size * 0.92f)
+                        : new RectangleF(0f, size * 0.02f, size, size * 0.92f);
+
+                    GraphicsState gs = g.Save();
                     if (threeDigits)
                     {
-                        GraphicsState gs = g.Save();
-                        float sx = 0.78f;
                         g.TranslateTransform(size * 0.5f, 0f);
-                        g.ScaleTransform(sx, 1.0f);
+                        g.ScaleTransform(0.76f, 1.0f);
                         g.TranslateTransform(-size * 0.5f, 0f);
-                        g.DrawString(txt, font, sb, new RectangleF(-size * 0.15f, ty, size * 1.3f, size * 0.62f), sf);
-                        g.Restore(gs);
                     }
-                    else
+
+                    textPath.AddString(txt, ff, (int)FontStyle.Bold, fontPx, rect, sf);
+
+                    float outlineW = Math.Max(2.0f, size * 0.11f);
+                    using (Pen op = new Pen(outlineColor, outlineW))
                     {
-                        g.DrawString(txt, font, sb, new RectangleF(0f, ty, size, size * 0.62f), sf);
+                        op.LineJoin = LineJoin.Round;
+                        g.DrawPath(op, textPath);
                     }
+                    using (SolidBrush sb = new SolidBrush(textColor))
+                    {
+                        g.FillPath(sb, textPath);
+                    }
+                    g.Restore(gs);
                 }
 
                 // 重点关注呼吸微标（右上角，柔和明暗呼吸不死亮）
