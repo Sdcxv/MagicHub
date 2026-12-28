@@ -167,14 +167,14 @@ namespace HwCharge
             if (points == null || points.Count < 2) return;
 
             double padL = 28.0;
-            double padR = 6.0;
-            double padT = 8.0;
+            double padR = 10.0;
+            double padT = 10.0;
             double padB = 15.0;
             double plotW = Math.Max(40.0, w - padL - padR);
             double plotH = Math.Max(30.0, h - padT - padB);
 
             const double minT = 30.0;
-            const double maxT = 90.0;
+            const double maxT = 100.0;
 
             // Grid lines
             double[] yTicks = new double[] { 0, 50, 100 };
@@ -201,7 +201,7 @@ namespace HwCharge
                 canvas.Children.Add(yl);
             }
 
-            double[] xTicks = new double[] { 30, 50, 70, 90 };
+            double[] xTicks = new double[] { 30, 55, 80, 100 };
             for (int i = 0; i < xTicks.Length; i++)
             {
                 double x = padL + ((xTicks[i] - minT) / (maxT - minT)) * plotW;
@@ -221,7 +221,7 @@ namespace HwCharge
                     Foreground = labelBrush
                 };
                 Typography.SetNumeralAlignment(xl, FontNumeralAlignment.Tabular);
-                double xOff = (i == xTicks.Length - 1) ? (x - 22) : ((i == 0) ? x : (x - 10));
+                double xOff = (i == xTicks.Length - 1) ? (x - 26) : ((i == 0) ? x : (x - 10));
                 Canvas.SetLeft(xl, xOff);
                 Canvas.SetTop(xl, padT + plotH + 2);
                 canvas.Children.Add(xl);
@@ -253,6 +253,14 @@ namespace HwCharge
                 linePts.Add(p);
                 areaPts.Add(p);
                 lastX = x;
+            }
+            if (sorted[sorted.Count - 1].TempC < maxT)
+            {
+                double endY = padT + (1.0 - Math.Max(0.0, Math.Min(100.0, (double)sorted[sorted.Count - 1].DutyPct)) / 100.0) * plotH;
+                Point endP = new Point(padL + plotW, endY);
+                linePts.Add(endP);
+                areaPts.Add(endP);
+                lastX = endP.X;
             }
             areaPts.Add(new Point(lastX, padT + plotH));
 

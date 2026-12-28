@@ -355,8 +355,8 @@
                     </Border>
                 </Grid>
 
-                <Border Height="52" CornerRadius="6" Background="{DynamicResource TrackBg}" Padding="4,3" ClipToBounds="True">
-                    <Canvas x:Name="HomeFanMiniCanvas" Height="46" ClipToBounds="True"/>
+                <Border x:Name="HomeFanMiniBox" Height="78" CornerRadius="6" Background="{DynamicResource TrackBg}" Padding="6,4" ClipToBounds="True">
+                    <Canvas x:Name="HomeFanMiniCanvas" Height="70" ClipToBounds="True"/>
                 </Border>
             </StackPanel>
         </Border>
