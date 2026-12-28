@@ -370,6 +370,20 @@ namespace HwCharge
 
             if (iconChanged)
             {
+                if (!ok)
+                {
+                    // 任务栏刷新或 Explorer 短暂异常后 NIM_MODIFY 可能失败；尝试用新图标重新注册，避免图标永久停留在旧帧
+                    NOTIFYICONDATAW add = CreateBaseData();
+                    add.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+                    add.uCallbackMessage = WM_TRAYICON;
+                    add.hIcon = newHIcon;
+                    add.szTip = cleanTip;
+                    if (Shell_NotifyIconW(NIM_ADD, ref add))
+                    {
+                        _added = true;
+                        ok = true;
+                    }
+                }
                 if (ok)
                 {
                     if (_retiringHIcon != IntPtr.Zero) DestroyIcon(_retiringHIcon);

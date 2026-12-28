@@ -632,15 +632,16 @@ namespace HwCharge
 
         private void OnTrayCpuTick()
         {
-            if (_disposed || !_isScreenOn) return;
-            if (_panelVisible) return;
+            if (_disposed) return;
+            bool panelOpen = _panelVisible || (_flyout != null && _flyout.IsVisible);
+            if (panelOpen) return;
             if (Interlocked.CompareExchange(ref _bgTickBusy, 1, 0) != 0) return;
 
             Task.Run(delegate
             {
                 try
                 {
-                    if (_disposed || !_isScreenOn || _panelVisible) return;
+                    if (_disposed) return;
 
                     DateTime now = DateTime.UtcNow;
                     lock (_sampleLock)
@@ -813,7 +814,10 @@ namespace HwCharge
         public void ToggleFlyout()
         {
             if (_flyout != null && _flyout.IsVisible)
+            {
                 _flyout.HideFlyout();
+                _panelVisible = false;
+            }
             else if (_flyout == null || (DateTime.UtcNow - _flyout.LastDeactivateUtc).TotalMilliseconds > 220)
                 ShowFlyout();
         }
@@ -987,6 +991,8 @@ namespace HwCharge
                 if ((Hw != null && Hw.MorefineFan != null && desktopCpuT > 0) || (tele.CpuTempC <= 0 && desktopCpuT > 0))
                     tele.CpuTempC = desktopCpuT;
                 LastTelemetry = tele;
+                int fastLoad = (int)Math.Round(Math.Max(0.0, Math.Min(100.0, tele.CpuLoadPct)));
+                _lastFastCpuLoad = fastLoad;
                 bool canRefreshLimits = SmuTuner.IsInitialized || (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits);
                 if (canRefreshLimits && (now - _lastSmuRefreshUtc).TotalSeconds >= 4.0)
                 {

@@ -50,6 +50,9 @@ namespace HwCharge
         [DllImport("shcore.dll")]
         private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr hwnd);
+
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
@@ -140,6 +143,8 @@ namespace HwCharge
 
             Title = "MagicHub";
             Width = 360;
+            MinWidth = 360;
+            MaxWidth = 360;
             Height = 520;
             SizeToContent = SizeToContent.Manual;
             WindowStyle = WindowStyle.None;
@@ -596,9 +601,36 @@ namespace HwCharge
             int physW = (int)Math.Round(Width * dpiScale);
             int physH = (int)Math.Round(Height * dpiScale);
             int margin = (int)Math.Round(12.0 * dpiScale);
-            System.Drawing.Rectangle wa = screen.WorkingArea;
-
             int px, py;
+            ComputePanelPosition(screen, physW, physH, margin, out px, out py);
+
+            IntPtr hwnd = new WindowInteropHelper(this).EnsureHandle();
+            SetWindowPos(hwnd, IntPtr.Zero, px, py, physW, physH, SWP_NOZORDER | SWP_NOACTIVATE);
+            Show();
+
+            // 窗口落到目标显示器后再按窗口实际 DPI 校准一次，避免系统 DPI 与窗口 DPI 不一致导致内容上下/左右被裁切
+            uint winDpi = GetDpiForWindow(hwnd);
+            double winScale = (winDpi >= 96) ? (winDpi / 96.0) : dpiScale;
+            int finalW = (int)Math.Round(Width * winScale);
+            int finalH = (int)Math.Round(Height * winScale);
+            if (finalW != physW || finalH != physH)
+            {
+                ComputePanelPosition(screen, finalW, finalH, margin, out px, out py);
+                physW = finalW;
+                physH = finalH;
+            }
+            SetWindowPos(hwnd, IntPtr.Zero, px, py, physW, physH, SWP_NOZORDER);
+            Activate();
+
+            FluentAnim.FlyoutEnter(_pageHost, AnimationsAllowed);
+
+            _liveTimer.Start();
+            _noticeTimer.Start();
+        }
+
+        private static void ComputePanelPosition(Forms.Screen screen, int physW, int physH, int margin, out int px, out int py)
+        {
+            System.Drawing.Rectangle wa = screen.WorkingArea;
             if (wa.Top > screen.Bounds.Top)
             {
                 px = wa.Right - margin - physW;
@@ -614,17 +646,6 @@ namespace HwCharge
                 px = Math.Max(wa.Left + margin, wa.Right - margin - physW);
                 py = Math.Max(wa.Top + margin, wa.Bottom - margin - physH);
             }
-
-            IntPtr hwnd = new WindowInteropHelper(this).EnsureHandle();
-            SetWindowPos(hwnd, IntPtr.Zero, px, py, physW, physH, SWP_NOZORDER | SWP_NOACTIVATE);
-            Show();
-            SetWindowPos(hwnd, IntPtr.Zero, px, py, physW, physH, SWP_NOZORDER);
-            Activate();
-
-            FluentAnim.FlyoutEnter(_pageHost, AnimationsAllowed);
-
-            _liveTimer.Start();
-            _noticeTimer.Start();
         }
 
         private static double GetScreenDpiScale(System.Drawing.Point pt)
@@ -702,6 +723,13 @@ namespace HwCharge
                 targetH = _homePage.PreferredPanelHeight;
 
             _lastTargetHeight = targetH;
+            if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+            if (Math.Abs(Width - 360.0) > 0.5 || Math.Abs(MinWidth - 360.0) > 0.5 || Math.Abs(MaxWidth - 360.0) > 0.5)
+            {
+                MinWidth = 360.0;
+                MaxWidth = 360.0;
+                Width = 360.0;
+            }
             if (Math.Abs(Height - targetH) > 0.5 || Math.Abs(MinHeight - targetH) > 0.5 || Math.Abs(MaxHeight - targetH) > 0.5)
             {
                 if (IsVisible)
