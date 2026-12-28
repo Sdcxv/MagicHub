@@ -85,27 +85,78 @@ namespace HwCharge
             }
         }
 
-        public static int GetBarCountForSize(int iconPx)
+        private struct TrayBarLayout
         {
-            if (iconPx <= 18) return 5;
-            if (iconPx <= 22) return 6;
-            return 7;
+            public int Bars;
+            public int BarW;
+            public int GapX;
+            public int StartX;
+            public int BarMaxH;
+            public int BotY;
+            public int DigitZoneH;
+        }
+
+        /// <summary>
+        /// 基于真实物理画布尺寸（16/20/24/28/32px 等）统一推导所有几何参数：
+        /// - 底部按画布 30% 分配整数像素微柱区，自动计算柱数与柱宽并居中对齐像素网格；
+        /// - 顶部剩余可用高度减去安全间距全部让给数字，由字体实际 cap-height 与 MeasureString 自适应字号与水平紧凑度。
+        /// </summary>
+        private static TrayBarLayout ComputeTrayBarLayout(int size)
+        {
+            int s = Math.Max(16, size);
+            int botMargin = (s <= 18) ? 0 : Math.Max(1, (int)Math.Round(s * 0.04));
+            int barMaxH = Math.Max(5, (int)Math.Round(s * 0.30));
+            int botY = s - botMargin;
+            int barTopY = botY - barMaxH;
+            int gapY = Math.Max(1, (int)Math.Round(s * 0.04));
+            int digitZoneH = Math.Max(8, barTopY - gapY);
+
+            int marginX = Math.Max(1, (int)Math.Round(s * 0.05));
+            int usableW = Math.Max(10, s - marginX * 2);
+            int gapX = (s >= 28) ? 2 : 1;
+            int targetBarW = Math.Max(2, (int)Math.Round(s * 0.11));
+            int bars = (usableW + gapX) / (targetBarW + gapX);
+            if (bars < 5) bars = 5;
+            if (bars > 8) bars = 8;
+            int barW = Math.Max(2, (usableW - gapX * (bars - 1)) / bars);
+            while (bars > 5 && (bars * barW + (bars - 1) * gapX) > usableW)
+            {
+                bars--;
+                barW = Math.Max(2, (usableW - gapX * (bars - 1)) / bars);
+            }
+            int totalW = bars * barW + (bars - 1) * gapX;
+            int startX = (s - totalW) / 2;
+
+            TrayBarLayout layout;
+            layout.Bars = bars;
+            layout.BarW = barW;
+            layout.GapX = gapX;
+            layout.StartX = startX;
+            layout.BarMaxH = barMaxH;
+            layout.BotY = botY;
+            layout.DigitZoneH = digitZoneH;
+            return layout;
+        }
+
+        private static int ComputeBarHeight(double pct, int maxH)
+        {
+            double clamped = Math.Max(0.0, Math.Min(100.0, pct));
+            double scaled = Math.Pow(clamped / 100.0, 0.72);
+            return Math.Max(1, Math.Min(maxH, (int)Math.Ceiling(scaled * maxH)));
         }
 
         public static string BuildSparklineCacheKey(double[] recentCpu, int currentCpu, bool hasError, bool keepAwake, bool darkTb, int iconPx, PerfTier tier, TrayPulseKind pulseKind, int animPhase)
         {
-            int bars = GetBarCountForSize(iconPx);
-            int maxH = Math.Max(4, (int)Math.Round(iconPx * 0.28));
-            char[] q = new char[bars];
+            TrayBarLayout lo = ComputeTrayBarLayout(iconPx);
+            char[] q = new char[lo.Bars];
             int count = (recentCpu != null) ? recentCpu.Length : 0;
             int fallback = Math.Max(0, Math.Min(100, currentCpu));
-            int startIdx = count - bars;
-            for (int i = 0; i < bars; i++)
+            int startIdx = count - lo.Bars;
+            for (int i = 0; i < lo.Bars; i++)
             {
                 int srcIdx = startIdx + i;
                 double v = (srcIdx >= 0 && srcIdx < count && !double.IsNaN(recentCpu[srcIdx])) ? recentCpu[srcIdx] : fallback;
-                v = Math.Max(0.0, Math.Min(100.0, v));
-                int bh = Math.Max(1, (int)Math.Round((v / 100.0) * maxH));
+                int bh = ComputeBarHeight(v, lo.BarMaxH);
                 q[i] = (char)('0' + Math.Min(9, bh));
             }
             int phaseKey = (pulseKind != TrayPulseKind.None) ? (animPhase % 6) : 0;
@@ -155,13 +206,13 @@ namespace HwCharge
         /// </summary>
         public static Bitmap RenderCpuSparklineBitmap(double[] recentCpu, int currentCpu, bool darkTaskbar, bool hasError, bool keepAwake, int size, PerfTier perfTier, TrayPulseKind pulseKind, int animPhase)
         {
-            // 严格取最近 bars 个连续采样点：每次刷新整体稳定左移 1 格，绝不做跨点跳采导致柱子乱跳
-            int bars = GetBarCountForSize(size);
-            double[] vals = new double[bars];
+            TrayBarLayout lo = ComputeTrayBarLayout(size);
+            // 严格取最近 lo.Bars 个连续采样点：每次刷新整体稳定左移 1 格，绝不跳采
+            double[] vals = new double[lo.Bars];
             int count = (recentCpu != null) ? recentCpu.Length : 0;
             int fallback = Math.Max(0, Math.Min(100, currentCpu));
-            int startIdx = count - bars;
-            for (int i = 0; i < bars; i++)
+            int startIdx = count - lo.Bars;
+            for (int i = 0; i < lo.Bars; i++)
             {
                 int srcIdx = startIdx + i;
                 double v = (srcIdx >= 0 && srcIdx < count && !double.IsNaN(recentCpu[srcIdx])) ? recentCpu[srcIdx] : fallback;
@@ -184,26 +235,16 @@ namespace HwCharge
 
                 Color lineColor = ResolveTrayAccentColor(fallback, darkTaskbar, hasError, perfTier, pulseKind);
 
-                // 方案 X：1:1 像素精准自适应布局（16px 5格微柱 / 20px 6格 / 24px+ 7格），严格按时间顺序从右向左平推
-                int gap = (size >= 28) ? 2 : 1;
-                int marginX = (size <= 18) ? 1 : Math.Max(1, size / 14);
-                int availW = size - marginX * 2 - gap * (bars - 1);
-                int barW = Math.Max(2, availW / bars);
-                int totalW = bars * barW + (bars - 1) * gap;
-                int startX = (size - totalW) / 2;
-                int maxH = Math.Max(4, (int)Math.Round(size * 0.28));
-                int botY = size - ((size <= 18) ? 1 : Math.Max(1, size / 18));
-
+                // 底部整数像素对齐微柱：由 ComputeTrayBarLayout 随画布尺寸自适应推导
                 g.SmoothingMode = SmoothingMode.None;
-                for (int i = 0; i < bars; i++)
+                for (int i = 0; i < lo.Bars; i++)
                 {
-                    double v = vals[i];
-                    int bh = Math.Max(1, (int)Math.Round((v / 100.0) * maxH));
-                    int bx = startX + i * (barW + gap);
-                    int by = botY - bh;
+                    int bh = ComputeBarHeight(vals[i], lo.BarMaxH);
+                    int bx = lo.StartX + i * (lo.BarW + lo.GapX);
+                    int by = lo.BotY - bh;
 
-                    // 常态由旧到新稳定渐亮；持续高负载时整排微柱同相位柔和呼吸（绝不逐柱乱闪）
-                    int baseAlpha = (i == bars - 1) ? 255 : (130 + (int)Math.Round(i * (105.0 / Math.Max(1, bars - 1))));
+                    // 常态由旧到新稳定渐亮；持续高负载时整排微柱同相位柔和呼吸
+                    int baseAlpha = (i == lo.Bars - 1) ? 255 : (130 + (int)Math.Round(i * (105.0 / Math.Max(1, lo.Bars - 1))));
                     if (pulseKind == TrayPulseKind.HighLoad)
                     {
                         double dim = 0.58 + 0.42 * breath;
@@ -211,16 +252,14 @@ namespace HwCharge
                     }
                     using (SolidBrush bb = new SolidBrush(Color.FromArgb(Math.Max(75, Math.Min(255, baseAlpha)), lineColor)))
                     {
-                        g.FillRectangle(bb, bx, by, barW, bh);
+                        g.FillRectangle(bb, bx, by, lo.BarW, bh);
                     }
                 }
                 g.SmoothingMode = SmoothingMode.AntiAlias;
 
-                // 顶部满幅锐利数字：GenericTypographic 去掉 GDI+ 隐形左右留白，16px 下清晰度对齐任务栏「英」「79%」
+                // 顶部数字区：按可用高度 lo.DigitZoneH 与实际实测字宽 MeasureString 自适应字号和水平压缩，零裁切零重叠
                 string txt = fallback.ToString();
-                bool threeDigits = (txt.Length >= 3);
-                float fontRatio = threeDigits ? 0.64f : 0.68f;
-                float fontPx = Math.Max(9.5f, size * fontRatio);
+                float fontPx = Math.Max(9.5f, lo.DigitZoneH * 1.12f);
                 Color textColor = darkTaskbar ? Color.FromArgb(250, 251, 253) : Color.FromArgb(14, 17, 23);
 
                 using (Font font = new Font("Segoe UI", fontPx, FontStyle.Bold, GraphicsUnit.Pixel))
@@ -230,15 +269,22 @@ namespace HwCharge
                     sf.FormatFlags |= StringFormatFlags.NoClip | StringFormatFlags.NoWrap;
                     sf.Alignment = StringAlignment.Center;
                     sf.LineAlignment = StringAlignment.Center;
-                    float ty = -Math.Max(1.0f, size * 0.06f);
-                    float boxH = size * 0.72f;
+
+                    SizeF measured = g.MeasureString(txt, font, PointF.Empty, sf);
+                    float maxTextW = size * 0.96f;
+                    float scaleX = (measured.Width > maxTextW && measured.Width > 0.1f)
+                        ? Math.Max(0.68f, maxTextW / measured.Width)
+                        : 1.0f;
+
+                    float ty = -Math.Max(0.5f, lo.DigitZoneH * 0.08f);
+                    float boxH = lo.DigitZoneH + Math.Max(1.0f, size * 0.08f);
                     RectangleF rect = new RectangleF(-size * 0.25f, ty, size * 1.50f, boxH);
 
                     GraphicsState gs = g.Save();
-                    if (threeDigits)
+                    if (scaleX < 0.99f)
                     {
                         g.TranslateTransform(size * 0.5f, 0f);
-                        g.ScaleTransform(0.76f, 1.0f);
+                        g.ScaleTransform(scaleX, 1.0f);
                         g.TranslateTransform(-size * 0.5f, 0f);
                     }
                     g.DrawString(txt, font, sb, rect, sf);

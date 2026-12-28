@@ -766,25 +766,22 @@ namespace HwCharge
                     _lastFastOnAc    = effOnAc;
                     _lastFastTempC   = (tempC > 0) ? tempC : -1;
 
-                    if (_lastRingPushUtc == DateTime.MinValue || (now - _lastRingPushUtc).TotalMilliseconds >= 1500)
-                    {
-                        _lastRingPushUtc = now;
-                        GpuSample g = GetEffectivePrimaryGpu();
-                        bool hasDg = (g != null && g.IsDiscrete);
-                        _ring.Push(
-                            load,
-                            graphW > 0.05 ? graphW : double.NaN,
-                            pkgW > 0.05 ? pkgW : double.NaN,
-                            batRateW,
-                            tempC > 0 ? (double)tempC : double.NaN,
-                            diskR,
-                            diskW,
-                            dnKBs,
-                            upKBs,
-                            hasDg ? (double)g.Load3dPct : double.NaN,
-                            (hasDg && g.PowerWatts >= 0.0) ? g.PowerWatts : double.NaN,
-                            (hasDg && g.TempC > 0) ? (double)g.TempC : double.NaN);
-                    }
+                    _lastRingPushUtc = now;
+                    GpuSample g = GetEffectivePrimaryGpu();
+                    bool hasDg = (g != null && g.IsDiscrete);
+                    _ring.Push(
+                        load,
+                        graphW > 0.05 ? graphW : double.NaN,
+                        pkgW > 0.05 ? pkgW : double.NaN,
+                        batRateW,
+                        tempC > 0 ? (double)tempC : double.NaN,
+                        diskR,
+                        diskW,
+                        dnKBs,
+                        upKBs,
+                        hasDg ? (double)g.Load3dPct : double.NaN,
+                        (hasDg && g.PowerWatts >= 0.0) ? g.PowerWatts : double.NaN,
+                        (hasDg && g.TempC > 0) ? (double)g.TempC : double.NaN);
 
                     EvaluateRules(effOnAc, pwr.IsCharging, pwr.Percent, tempC, batRateW, pkgW, effOnAc ? LastTelemetry.PdContractWatts : 0, true);
                     SampleUsageAndFocus(load, tempC, ramPct >= 0 ? ramPct : LastTelemetry.RamLoadPct, diskR, diskW, now);
@@ -2785,12 +2782,16 @@ namespace HwCharge
             if (_disposed) return;
             bool darkTb = SettingsStore.IsTaskbarDark();
             int iconPx = TrayIconRenderer.GetTaskbarIconSize();
-            int shownCpu = Math.Max(0, Math.Min(100, _lastFastCpuLoad));
+            double[] cpuHist = _ring.CopyCpuLoad();
+            // 单一数据源：托盘数字与趋势图最右一柱严格取自 _ring 同一帧，彻底杜绝数字和柱状图刷新不同步
+            int shownCpu = (cpuHist != null && cpuHist.Length > 0 && !double.IsNaN(cpuHist[cpuHist.Length - 1]))
+                ? Math.Max(0, Math.Min(100, (int)Math.Round(cpuHist[cpuHist.Length - 1])))
+                : Math.Max(0, Math.Min(100, _lastFastCpuLoad));
             PerfTier tier = CurrentPerfTier;
             TrayPulseKind pulse = _currentTrayPulse;
             TrayIconStyle style = _trayIconStyle;
 
-            // 按需启停 2.5 FPS 呼吸动画定时器（常态或息屏/锁屏/RDP断开时彻底停止）
+            // 按需启停 3 秒柔和呼吸动画定时器（常态或息屏/锁屏/RDP断开时彻底停止）
             if (_trayAnimTimer != null)
             {
                 if (pulse != TrayPulseKind.None && IsUiSessionActive())
@@ -2804,7 +2805,6 @@ namespace HwCharge
                 }
             }
 
-            double[] cpuHist = (style == TrayIconStyle.Sparkline) ? _ring.CopyCpuLoad() : null;
             int phaseKey = (pulse != TrayPulseKind.None) ? (_trayAnimPhase % 6) : 0;
             string key = (style == TrayIconStyle.Sparkline)
                 ? TrayIconRenderer.BuildSparklineCacheKey(cpuHist, shownCpu, hasError, KeepAwakeOn, darkTb, iconPx, tier, pulse, phaseKey)
