@@ -165,19 +165,29 @@ namespace HwCharge
                 g.Clear(Color.Transparent);
 
                 Color lineColor = ResolveTrayAccentColor(fallback, darkTaskbar, hasError, perfTier, pulseKind);
-                Color baseLineColor = darkTaskbar ? Color.FromArgb(92, 255, 255, 255) : Color.FromArgb(80, 24, 27, 34);
 
-                // 全画幅折线区域（16%..94%）：给趋势起伏留足两倍垂直空间，前景数字用渐变暗底 + 外描边保证可读性
-                float padL = Math.Max(1.0f, size * 0.03f);
-                float padR = Math.Max(2.2f, size * 0.08f);
-                float padT = size * 0.16f;
-                float padB = Math.Max(1.5f, size * 0.06f);
+                // 3 点移动平滑：消除单点突刺导致的怪异折角，让 24px 折线更顺滑耐看
+                double[] smoothVals = new double[slots];
+                for (int i = 0; i < slots; i++)
+                {
+                    double a = vals[Math.Max(0, i - 1)];
+                    double b = vals[i];
+                    double c = vals[Math.Min(slots - 1, i + 1)];
+                    smoothVals[i] = (a + b * 2.0 + c) / 4.0;
+                }
+
+                // 无框原生布局：数字扣掉字体顶部留白紧贴上沿，下方腾出整整 50% 高度（46%..96%）给平滑折线，零重叠
+                float padL = Math.Max(1.0f, size * 0.04f);
+                float padR = Math.Max(2.0f, size * 0.08f);
+                float padT = size * 0.46f;
+                float padB = Math.Max(1.0f, size * 0.04f);
                 float plotW = size - padL - padR;
                 float plotH = size - padT - padB;
                 float baseY = size - padB;
 
-                // 轻基线
-                using (Pen bp = new Pen(baseLineColor, Math.Max(1.0f, size * 0.03f)))
+                // 极淡底基线
+                Color subtleBase = darkTaskbar ? Color.FromArgb(58, 255, 255, 255) : Color.FromArgb(55, 24, 27, 34);
+                using (Pen bp = new Pen(subtleBase, 1.0f))
                 {
                     bp.StartCap = LineCap.Round;
                     bp.EndCap = LineCap.Round;
@@ -190,7 +200,7 @@ namespace HwCharge
                 for (int i = 0; i < slots; i++)
                 {
                     float x = padL + (plotW * i) / (slots - 1);
-                    float norm = (float)Math.Max(0.08, Math.Min(1.0, vals[i] / 100.0));
+                    float norm = (float)Math.Max(0.08, Math.Min(1.0, smoothVals[i] / 100.0));
                     float y = baseY - norm * plotH;
                     linePts[i] = new PointF(x, y);
                     areaPts[i + 1] = linePts[i];
@@ -200,14 +210,14 @@ namespace HwCharge
 
                 // 曲线下方竖向渐变填充（持续高负载时按余弦呼吸）
                 int topAlpha = (pulseKind == TrayPulseKind.HighLoad)
-                    ? (int)Math.Round(56 + breath * 95)
-                    : 95;
+                    ? (int)Math.Round(72 + breath * 108)
+                    : 110;
                 int botAlpha = (pulseKind == TrayPulseKind.HighLoad)
-                    ? (int)Math.Round(16 + breath * 28)
-                    : 18;
+                    ? (int)Math.Round(16 + breath * 30)
+                    : 14;
                 using (LinearGradientBrush areaBrush = new LinearGradientBrush(
                     new RectangleF(0, padT, size, plotH + 1f),
-                    Color.FromArgb(Math.Min(185, topAlpha), lineColor),
+                    Color.FromArgb(Math.Min(195, topAlpha), lineColor),
                     Color.FromArgb(Math.Min(110, botAlpha), lineColor),
                     LinearGradientMode.Vertical))
                 {
@@ -215,8 +225,8 @@ namespace HwCharge
                 }
 
                 // 主折线
-                float stroke = Math.Max(1.5f, size * 0.055f);
-                using (Pen lp = new Pen(Color.FromArgb(pulseKind == TrayPulseKind.HighLoad ? 215 : 225, lineColor), stroke))
+                float stroke = Math.Max(1.35f, size * 0.052f);
+                using (Pen lp = new Pen(Color.FromArgb(242, lineColor), stroke))
                 {
                     lp.LineJoin = LineJoin.Round;
                     lp.StartCap = LineCap.Round;
@@ -228,50 +238,36 @@ namespace HwCharge
                 PointF tip = linePts[slots - 1];
                 if (pulseKind == TrayPulseKind.HighLoad)
                 {
-                    float haloR = (size * 0.065f) + (float)(breath * size * 0.075f);
-                    int haloAlpha = (int)Math.Round(165 * (1.0 - breath * 0.65));
+                    float haloR = (size * 0.062f) + (float)(breath * size * 0.072f);
+                    int haloAlpha = (int)Math.Round(168 * (1.0 - breath * 0.65));
                     using (SolidBrush hb = new SolidBrush(Color.FromArgb(Math.Max(20, haloAlpha), lineColor)))
                     {
                         g.FillEllipse(hb, tip.X - haloR, tip.Y - haloR, haloR * 2f, haloR * 2f);
                     }
                 }
-                float tipR = Math.Max(1.3f, size * 0.045f);
+                float tipR = Math.Max(1.25f, size * 0.048f);
                 using (SolidBrush tb = new SolidBrush(lineColor))
                 {
                     g.FillEllipse(tb, tip.X - tipR, tip.Y - tipR, tipR * 2f, tipR * 2f);
                 }
 
-                // 局部径向渐变阴影衬底（Scrim）：柔和压暗数字背后的高亮折线，不出硬边黑框
-                using (GraphicsPath gpScrim = new GraphicsPath())
-                {
-                    gpScrim.AddEllipse(size * 0.04f, size * 0.14f, size * 0.92f, size * 0.68f);
-                    using (PathGradientBrush pgb = new PathGradientBrush(gpScrim))
-                    {
-                        Color scrimCenter = darkTaskbar ? Color.FromArgb(145, 10, 12, 16) : Color.FromArgb(145, 245, 247, 250);
-                        Color scrimEdge = darkTaskbar ? Color.FromArgb(0, 10, 12, 16) : Color.FromArgb(0, 245, 247, 250);
-                        pgb.CenterColor = scrimCenter;
-                        pgb.SurroundColors = new Color[] { scrimEdge };
-                        g.FillPath(pgb, gpScrim);
-                    }
-                }
-
-                // 居中大号粗体瞬时 CPU 数字：先圆角外描边再纯色填充，内孔不被描边吃糊；3 位数横向紧凑缩放
+                // 顶部无框锐利数字：扣掉 Segoe UI 顶部内部留白（-0.10*size），保留原生网格对齐锐度；3 位数横向紧凑缩放
                 string txt = fallback.ToString();
                 bool threeDigits = (txt.Length >= 3);
-                float fontRatio = (txt.Length == 1) ? 0.66f : (threeDigits ? 0.56f : 0.62f);
-                float fontPx = Math.Max(10.5f, size * fontRatio);
-                Color textColor = darkTaskbar ? Color.FromArgb(255, 255, 255) : Color.FromArgb(14, 17, 23);
-                Color outlineColor = darkTaskbar ? Color.FromArgb(215, 12, 14, 18) : Color.FromArgb(215, 248, 250, 252);
+                float fontRatio = (txt.Length == 1) ? 0.56f : (threeDigits ? 0.51f : 0.54f);
+                float fontPx = Math.Max(10.0f, size * fontRatio);
+                Color textColor = darkTaskbar ? Color.FromArgb(252, 253, 255) : Color.FromArgb(14, 17, 23);
 
-                using (FontFamily ff = new FontFamily("Segoe UI"))
-                using (GraphicsPath textPath = new GraphicsPath())
+                using (Font font = new Font("Segoe UI", fontPx, FontStyle.Bold, GraphicsUnit.Pixel))
+                using (SolidBrush sb = new SolidBrush(textColor))
                 using (StringFormat sf = new StringFormat(StringFormatFlags.NoClip | StringFormatFlags.NoWrap))
                 {
                     sf.Alignment = StringAlignment.Center;
-                    sf.LineAlignment = StringAlignment.Center;
+                    sf.LineAlignment = StringAlignment.Near;
+                    float ty = -size * 0.10f;
                     RectangleF rect = threeDigits
-                        ? new RectangleF(-size * 0.16f, size * 0.02f, size * 1.32f, size * 0.92f)
-                        : new RectangleF(0f, size * 0.02f, size, size * 0.92f);
+                        ? new RectangleF(-size * 0.16f, ty, size * 1.32f, size * 0.62f)
+                        : new RectangleF(0f, ty, size, size * 0.62f);
 
                     GraphicsState gs = g.Save();
                     if (threeDigits)
@@ -280,19 +276,7 @@ namespace HwCharge
                         g.ScaleTransform(0.76f, 1.0f);
                         g.TranslateTransform(-size * 0.5f, 0f);
                     }
-
-                    textPath.AddString(txt, ff, (int)FontStyle.Bold, fontPx, rect, sf);
-
-                    float outlineW = Math.Max(2.0f, size * 0.11f);
-                    using (Pen op = new Pen(outlineColor, outlineW))
-                    {
-                        op.LineJoin = LineJoin.Round;
-                        g.DrawPath(op, textPath);
-                    }
-                    using (SolidBrush sb = new SolidBrush(textColor))
-                    {
-                        g.FillPath(sb, textPath);
-                    }
+                    g.DrawString(txt, font, sb, rect, sf);
                     g.Restore(gs);
                 }
 
