@@ -275,8 +275,8 @@ namespace HwCharge
 
             _trayIconStyle = (TrayIconStyle)SettingsStore.GetTrayIconStyle();
 
-            // 仅在持续高负载或有重点关注项且会话可见时启动的 2.5 FPS 呼吸动画定时器（常态完全停止、零唤醒）
-            _trayAnimTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+            // 仅在持续高负载或有重点关注项且会话可见时启动的 3 秒柔和呼吸动画定时器（500ms × 6 相位，常态完全停止）
+            _trayAnimTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
             _trayAnimTimer.Tick += delegate
             {
                 if (_disposed || _currentTrayPulse == TrayPulseKind.None || !IsUiSessionActive())
@@ -711,7 +711,8 @@ namespace HwCharge
                     DateTime now = DateTime.UtcNow;
                     lock (_sampleLock)
                     {
-                        if ((now - _lastSampleUtc).TotalMilliseconds < 1800) return;
+                        // 放宽防重入下限到 1500ms，避免上一次 WMI/SMU 耗时 200~300ms 导致 2s 节拍被漏掉变成 4s 卡顿
+                        if ((now - _lastSampleUtc).TotalMilliseconds < 1500) return;
                         _lastSampleUtc = now;
                     }
 
@@ -765,7 +766,7 @@ namespace HwCharge
                     _lastFastOnAc    = effOnAc;
                     _lastFastTempC   = (tempC > 0) ? tempC : -1;
 
-                    if (_lastRingPushUtc == DateTime.MinValue || (now - _lastRingPushUtc).TotalMilliseconds >= 1900)
+                    if (_lastRingPushUtc == DateTime.MinValue || (now - _lastRingPushUtc).TotalMilliseconds >= 1500)
                     {
                         _lastRingPushUtc = now;
                         GpuSample g = GetEffectivePrimaryGpu();

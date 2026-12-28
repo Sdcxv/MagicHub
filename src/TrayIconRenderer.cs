@@ -85,23 +85,32 @@ namespace HwCharge
             }
         }
 
+        public static int GetBarCountForSize(int iconPx)
+        {
+            if (iconPx <= 18) return 5;
+            if (iconPx <= 22) return 6;
+            return 7;
+        }
+
         public static string BuildSparklineCacheKey(double[] recentCpu, int currentCpu, bool hasError, bool keepAwake, bool darkTb, int iconPx, PerfTier tier, TrayPulseKind pulseKind, int animPhase)
         {
-            const int slots = 14;
-            char[] q = new char[slots];
+            int bars = GetBarCountForSize(iconPx);
+            int maxH = Math.Max(4, (int)Math.Round(iconPx * 0.28));
+            char[] q = new char[bars];
             int count = (recentCpu != null) ? recentCpu.Length : 0;
             int fallback = Math.Max(0, Math.Min(100, currentCpu));
-            int startIdx = count - slots;
-            for (int i = 0; i < slots; i++)
+            int startIdx = count - bars;
+            for (int i = 0; i < bars; i++)
             {
                 int srcIdx = startIdx + i;
                 double v = (srcIdx >= 0 && srcIdx < count && !double.IsNaN(recentCpu[srcIdx])) ? recentCpu[srcIdx] : fallback;
-                int bucket = Math.Max(0, Math.Min(11, (int)Math.Round(v * 11.0 / 100.0)));
-                q[i] = (char)('a' + bucket);
+                v = Math.Max(0.0, Math.Min(100.0, v));
+                int bh = Math.Max(1, (int)Math.Round((v / 100.0) * maxH));
+                q[i] = (char)('0' + Math.Min(9, bh));
             }
             int phaseKey = (pulseKind != TrayPulseKind.None) ? (animPhase % 6) : 0;
-            // 把当前瞬时数字纳入 key，保证趋势图上叠加的数字实时准确
-            return string.Format("S|{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}",
+            // 仅按当前实际可见的 bars 柱高 + 数字生成 key，杜绝不可见历史槽变化触发无意义重绘
+            return string.Format("X|{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}",
                 new string(q), fallback, hasError ? 1 : 0, keepAwake ? 1 : 0, darkTb ? 1 : 0, iconPx, (int)tier, (int)pulseKind, phaseKey);
         }
 
@@ -146,12 +155,13 @@ namespace HwCharge
         /// </summary>
         public static Bitmap RenderCpuSparklineBitmap(double[] recentCpu, int currentCpu, bool darkTaskbar, bool hasError, bool keepAwake, int size, PerfTier perfTier, TrayPulseKind pulseKind, int animPhase)
         {
-            const int slots = 14;
-            double[] vals = new double[slots];
+            // 严格取最近 bars 个连续采样点：每次刷新整体稳定左移 1 格，绝不做跨点跳采导致柱子乱跳
+            int bars = GetBarCountForSize(size);
+            double[] vals = new double[bars];
             int count = (recentCpu != null) ? recentCpu.Length : 0;
             int fallback = Math.Max(0, Math.Min(100, currentCpu));
-            int startIdx = count - slots;
-            for (int i = 0; i < slots; i++)
+            int startIdx = count - bars;
+            for (int i = 0; i < bars; i++)
             {
                 int srcIdx = startIdx + i;
                 double v = (srcIdx >= 0 && srcIdx < count && !double.IsNaN(recentCpu[srcIdx])) ? recentCpu[srcIdx] : fallback;
@@ -174,8 +184,7 @@ namespace HwCharge
 
                 Color lineColor = ResolveTrayAccentColor(fallback, darkTaskbar, hasError, perfTier, pulseKind);
 
-                // 方案 X：1:1 像素精准自适应布局（16px 5格微柱 / 20px 6格 / 24px+ 7格），整数像素对齐零模糊
-                int bars = (size <= 18) ? 5 : ((size <= 22) ? 6 : 7);
+                // 方案 X：1:1 像素精准自适应布局（16px 5格微柱 / 20px 6格 / 24px+ 7格），严格按时间顺序从右向左平推
                 int gap = (size >= 28) ? 2 : 1;
                 int marginX = (size <= 18) ? 1 : Math.Max(1, size / 14);
                 int availW = size - marginX * 2 - gap * (bars - 1);
@@ -188,20 +197,19 @@ namespace HwCharge
                 g.SmoothingMode = SmoothingMode.None;
                 for (int i = 0; i < bars; i++)
                 {
-                    int idx = Math.Min(slots - 1, (int)Math.Round(i * (slots - 1.0) / (bars - 1.0)));
-                    double v = vals[idx];
+                    double v = vals[i];
                     int bh = Math.Max(1, (int)Math.Round((v / 100.0) * maxH));
                     int bx = startX + i * (barW + gap);
                     int by = botY - bh;
 
-                    // 常态由旧到新渐亮；持续高负载时按余弦波整体呼吸，避免死红闪烁
-                    int baseAlpha = (i == bars - 1) ? 255 : (135 + (int)Math.Round(i * (100.0 / Math.Max(1, bars - 1))));
+                    // 常态由旧到新稳定渐亮；持续高负载时整排微柱同相位柔和呼吸（绝不逐柱乱闪）
+                    int baseAlpha = (i == bars - 1) ? 255 : (130 + (int)Math.Round(i * (105.0 / Math.Max(1, bars - 1))));
                     if (pulseKind == TrayPulseKind.HighLoad)
                     {
-                        double wave = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * ((animPhase % 6) / 6.0) - i * 0.45);
-                        baseAlpha = (int)Math.Round(130 + wave * 125);
+                        double dim = 0.58 + 0.42 * breath;
+                        baseAlpha = (int)Math.Round(baseAlpha * dim);
                     }
-                    using (SolidBrush bb = new SolidBrush(Color.FromArgb(Math.Max(80, Math.Min(255, baseAlpha)), lineColor)))
+                    using (SolidBrush bb = new SolidBrush(Color.FromArgb(Math.Max(75, Math.Min(255, baseAlpha)), lineColor)))
                     {
                         g.FillRectangle(bb, bx, by, barW, bh);
                     }
