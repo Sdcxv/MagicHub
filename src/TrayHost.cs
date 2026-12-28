@@ -81,6 +81,7 @@ namespace HwCharge
 
         private readonly DispatcherTimer _minuteTimer;
         private readonly DispatcherTimer _trayCpuTimer;
+        private readonly DispatcherTimer _trayAnimTimer;
         private readonly DispatcherTimer _displayDebounceTimer;
         private readonly DispatcherTimer _trimTimer;
         private readonly DispatcherTimer _bootTuneTimer;
@@ -89,10 +90,27 @@ namespace HwCharge
         private DateTime _lastSampleUtc = DateTime.MinValue;
         private DateTime _lastRingPushUtc = DateTime.MinValue;
         private DateTime _lastSmuRefreshUtc = DateTime.MinValue;
+        private DateTime _lastUsageSampleUtc = DateTime.MinValue;
         private readonly TelemetryRingBuffer _ring = new TelemetryRingBuffer(30);
         private readonly RulesEngine _rules = new RulesEngine();
         private readonly AdaptiveChargeEngine _adaptive = new AdaptiveChargeEngine(true);
+        private readonly UsageTracker _usage = new UsageTracker(true);
         private AdaptiveDecision _lastAdaptive = new AdaptiveDecision();
+        private List<LogicalDriveSample> _lastDrives = new List<LogicalDriveSample>();
+        private List<PhysicalDiskSmartSample> _lastSmarts = new List<PhysicalDiskSmartSample>();
+        private UsageSummary _lastUsage = new UsageSummary();
+        private TrayIconStyle _trayIconStyle = TrayIconStyle.Sparkline;
+        private volatile TrayPulseKind _currentTrayPulse = TrayPulseKind.None;
+        private int _trayAnimPhase;
+        private DateTime _highCpuStartUtc = DateTime.MinValue;
+        private DateTime _highMemStartUtc = DateTime.MinValue;
+        private volatile bool _focusHighLoad;
+        private volatile bool _focusHighMem;
+        private volatile bool _focusLowDisk;
+        private volatile bool _focusSmartWarn;
+        private volatile bool _focusHighUsage;
+        private string _ackDiskFocusDay = "";
+        private string _ackUsageFocusDay = "";
         private readonly object _fanOpLock = new object();
         private int _fanOpSeq;
         private volatile bool _panelVisible;
@@ -255,6 +273,22 @@ namespace HwCharge
             _msgWin.SystemResumed += OnSystemResumed;
             _powerNotifyHandle = RegisterPowerSettingNotification(_msgWin.Handle, ref GUID_SESSION_DISPLAY_STATUS, 0);
 
+            _trayIconStyle = (TrayIconStyle)SettingsStore.GetTrayIconStyle();
+
+            // 仅在持续高负载或有重点关注项且会话可见时启动的 2.5 FPS 呼吸动画定时器（常态完全停止、零唤醒）
+            _trayAnimTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+            _trayAnimTimer.Tick += delegate
+            {
+                if (_disposed || _currentTrayPulse == TrayPulseKind.None || !IsUiSessionActive())
+                {
+                    _trayAnimTimer.Stop();
+                    _trayAnimPhase = 0;
+                    return;
+                }
+                _trayAnimPhase = (_trayAnimPhase + 1) % 6;
+                UpdateTrayVisuals(HasTrayError);
+            };
+
             _trayIcon = new NativeTrayIcon();
             _trayIcon.LeftClick += delegate { _dispatcher.BeginInvoke((Action)ToggleFlyout); };
             _trayIcon.RightClick += delegate { _dispatcher.BeginInvoke((Action)ShowFluentContextMenu); };
@@ -364,7 +398,17 @@ namespace HwCharge
                 AfterburnerAvailable     = GetEffectiveAbAvailable(),
                 AfterburnerSlots         = GetEffectiveAbSlots(),
                 ActiveAfterburnerProfile = GetEffectiveAbActiveProfile(),
-                AfterburnerBindings      = GetEffectiveAbBindings()
+                AfterburnerBindings      = GetEffectiveAbBindings(),
+                Drives                   = _lastDrives ?? new List<LogicalDriveSample>(),
+                DiskSmarts               = _lastSmarts ?? new List<PhysicalDiskSmartSample>(),
+                Usage                    = _lastUsage ?? new UsageSummary(),
+                TrayIconStyle            = _trayIconStyle,
+                TrayPulse                = _currentTrayPulse,
+                FocusHighLoad            = _focusHighLoad,
+                FocusHighMem             = _focusHighMem,
+                FocusLowDisk             = _focusLowDisk,
+                FocusSmartWarn           = _focusSmartWarn,
+                FocusHighUsage           = _focusHighUsage
             };
             _ring.CopyTo(s);
             return s;
@@ -742,6 +786,7 @@ namespace HwCharge
                     }
 
                     EvaluateRules(effOnAc, pwr.IsCharging, pwr.Percent, tempC, batRateW, pkgW, effOnAc ? LastTelemetry.PdContractWatts : 0, true);
+                    SampleUsageAndFocus(load, tempC, ramPct >= 0 ? ramPct : LastTelemetry.RamLoadPct, diskR, diskW, now);
                     if (!_disposed)
                     {
                         _dispatcher.BeginInvoke((Action)delegate { UpdateTrayVisuals(HasTrayError); });
@@ -1032,6 +1077,7 @@ namespace HwCharge
                     ReassertSmuIfDrifted();
                 }
                 UpdateTelemetryAndRing(LastTelemetry, false);
+                SampleUsageAndFocus(LastTelemetry.CpuLoadPct, LastTelemetry.CpuTempC, LastTelemetry.RamLoadPct, LastTelemetry.DiskReadMBs, LastTelemetry.DiskWriteMBs, now);
                 NotifyUiUpdated();
             });
         }
@@ -1879,6 +1925,140 @@ namespace HwCharge
             });
         }
 
+        public void SetTrayIconStyle(TrayIconStyle style)
+        {
+            _trayIconStyle = style;
+            SettingsStore.SetTrayIconStyle((int)style);
+            _lastIconKey = "";
+            NotifyUiUpdated();
+        }
+
+        public void AcknowledgeMonitorTabFocus(int tabIdx)
+        {
+            string today = DateTime.Now.ToString("yyyyMMdd");
+            bool changed = false;
+            if (tabIdx == 3) // 磁盘
+            {
+                if (_ackDiskFocusDay != today) { _ackDiskFocusDay = today; changed = true; }
+                if (_ackUsageFocusDay != today) { _ackUsageFocusDay = today; changed = true; }
+            }
+            else if (tabIdx == 4) // 网络
+            {
+                if (_ackUsageFocusDay != today) { _ackUsageFocusDay = today; changed = true; }
+            }
+            if (changed)
+            {
+                RecomputeTrayPulse();
+                NotifyUiUpdated();
+            }
+        }
+
+        public void RefreshDiskSmartAsync(bool forceSmart)
+        {
+            Task.Run(delegate
+            {
+                try
+                {
+                    _lastDrives = DiskSmartProvider.ReadLogicalDrives(true);
+                    _lastSmarts = DiskSmartProvider.ReadPhysicalDiskSmart(forceSmart);
+                    _lastUsage = _usage.GetSummary(DateTime.Now);
+                    EvaluateDiskAndUsageFocus(DateTime.Now);
+                    NotifyUiUpdated();
+                }
+                catch { }
+            });
+        }
+
+        private void SampleUsageAndFocus(int cpuLoad, int cpuTempC, int ramPct, double diskR, double diskW, DateTime nowUtc)
+        {
+            try
+            {
+                DateTime nowLocal = DateTime.Now;
+                double dtSec = (_lastUsageSampleUtc == DateTime.MinValue) ? 2.0 : (nowUtc - _lastUsageSampleUtc).TotalSeconds;
+                _lastUsageSampleUtc = nowUtc;
+
+                long netRx, netTx;
+                if (HardwareControls.GetLastPhysicalNetworkTotals(out netRx, out netTx))
+                    _usage.UpdateNetworkTotals(netRx, netTx, nowLocal, nowUtc);
+
+                long diskReadB, diskWriteB;
+                bool ioctlOk = DiskSmartProvider.ReadPhysicalDiskTotalBytes(out diskReadB, out diskWriteB);
+                _usage.UpdateDiskTotals(ioctlOk, diskReadB, diskWriteB, diskR, diskW, dtSec, nowLocal, nowUtc);
+
+                _lastUsage = _usage.GetSummary(nowLocal);
+                _lastDrives = DiskSmartProvider.ReadLogicalDrives(false);
+                _lastSmarts = DiskSmartProvider.ReadPhysicalDiskSmart(false);
+
+                // 1. 持续高负载：CPU >= 90% 持续 30 秒，或核心温度 >= 90℃
+                if (cpuLoad >= 90)
+                {
+                    if (_highCpuStartUtc == DateTime.MinValue) _highCpuStartUtc = nowUtc;
+                }
+                else if (cpuLoad < 80)
+                {
+                    _highCpuStartUtc = DateTime.MinValue;
+                }
+                bool sustainedCpu = (_highCpuStartUtc != DateTime.MinValue) && (nowUtc - _highCpuStartUtc).TotalSeconds >= 30.0;
+                _focusHighLoad = sustainedCpu || (cpuTempC >= 90);
+
+                // 2. 内存持续告急：>= 92% 持续 30 秒
+                if (ramPct >= 92)
+                {
+                    if (_highMemStartUtc == DateTime.MinValue) _highMemStartUtc = nowUtc;
+                }
+                else if (ramPct < 85)
+                {
+                    _highMemStartUtc = DateTime.MinValue;
+                }
+                _focusHighMem = (_highMemStartUtc != DateTime.MinValue) && (nowUtc - _highMemStartUtc).TotalSeconds >= 30.0;
+
+                EvaluateDiskAndUsageFocus(nowLocal);
+            }
+            catch { }
+        }
+
+        private void EvaluateDiskAndUsageFocus(DateTime nowLocal)
+        {
+            bool lowDisk = false;
+            List<LogicalDriveSample> drives = _lastDrives;
+            if (drives != null)
+            {
+                for (int i = 0; i < drives.Count; i++)
+                {
+                    if (drives[i] != null && drives[i].IsLowSpace) { lowDisk = true; break; }
+                }
+            }
+            _focusLowDisk = lowDisk;
+
+            bool smartWarn = false;
+            List<PhysicalDiskSmartSample> smarts = _lastSmarts;
+            if (smarts != null)
+            {
+                for (int i = 0; i < smarts.Count; i++)
+                {
+                    if (smarts[i] != null && smarts[i].HasWarning) { smartWarn = true; break; }
+                }
+            }
+            _focusSmartWarn = smartWarn;
+
+            UsageSummary u = _lastUsage;
+            const long netDailyThresh = 50L * 1024 * 1024 * 1024;   // 50 GB / 天
+            const long diskDailyThresh = 200L * 1024 * 1024 * 1024; // 200 GB / 天
+            _focusHighUsage = (u != null) && ((u.NetRx1d + u.NetTx1d) >= netDailyThresh || u.DiskW1d >= diskDailyThresh);
+
+            RecomputeTrayPulse();
+        }
+
+        private void RecomputeTrayPulse()
+        {
+            string today = DateTime.Now.ToString("yyyyMMdd");
+            bool unackLowDisk = _focusLowDisk && (_ackDiskFocusDay != today);
+            bool unackUsage = _focusHighUsage && (_ackUsageFocusDay != today);
+            TrayPulseKind next = _focusHighLoad ? TrayPulseKind.HighLoad
+                               : ((_focusHighMem || _focusSmartWarn || unackLowDisk || unackUsage) ? TrayPulseKind.FocusAlert : TrayPulseKind.None);
+            _currentTrayPulse = next;
+        }
+
         public void ToggleKeepAwake()
         {
             bool target = !KeepAwakeOn;
@@ -2073,11 +2253,53 @@ namespace HwCharge
                 if (t.BoardTempC > 0) tz.Add("主板 " + t.BoardTempC + " ℃");
                 if (tz.Count > 0) sb.AppendLine("温区: " + string.Join(" | ", tz.ToArray()));
             }
-            sb.AppendFormat("存储: C 盘可用 {0:F1}/{1:F1} GB | 读 {2:F1} MB/s | 写 {3:F1} MB/s\r\n", t.DiskCFreeGb, t.DiskCTotalGb, t.DiskReadMBs, t.DiskWriteMBs);
+            if (_lastDrives != null && _lastDrives.Count > 0)
+            {
+                List<string> dParts = new List<string>(_lastDrives.Count);
+                for (int i = 0; i < _lastDrives.Count; i++)
+                {
+                    LogicalDriveSample d = _lastDrives[i];
+                    dParts.Add(string.Format("{0} 可用 {1:F1}/{2:F0} GB ({3}%)", d.Letter, d.FreeGb, d.TotalGb, d.UsedPct));
+                }
+                sb.AppendLine("存储: " + string.Join(" | ", dParts.ToArray()));
+            }
+            else
+            {
+                sb.AppendFormat("存储: C 盘可用 {0:F1}/{1:F1} GB | 读 {2:F1} MB/s | 写 {3:F1} MB/s\r\n", t.DiskCFreeGb, t.DiskCTotalGb, t.DiskReadMBs, t.DiskWriteMBs);
+            }
+            if (_lastUsage != null)
+            {
+                sb.AppendFormat("磁盘读写: 今日 读 {0} / 写 {1} | 7天 读 {2} / 写 {3} | 30天 读 {4} / 写 {5}\r\n",
+                    DiskSmartProvider.FormatBytesFromLong(_lastUsage.DiskR1d), DiskSmartProvider.FormatBytesFromLong(_lastUsage.DiskW1d),
+                    DiskSmartProvider.FormatBytesFromLong(_lastUsage.DiskR7d), DiskSmartProvider.FormatBytesFromLong(_lastUsage.DiskW7d),
+                    DiskSmartProvider.FormatBytesFromLong(_lastUsage.DiskR30d), DiskSmartProvider.FormatBytesFromLong(_lastUsage.DiskW30d));
+            }
+            if (_lastSmarts != null && _lastSmarts.Count > 0)
+            {
+                for (int i = 0; i < _lastSmarts.Count; i++)
+                {
+                    PhysicalDiskSmartSample sm = _lastSmarts[i];
+                    if (sm == null || !sm.SmartValid) continue;
+                    sb.AppendFormat("SMART 盘 {0} ({1}): 健康 {2} | 温度 {3} | 累计读 {4} | 累计写 {5}\r\n",
+                        sm.DriveIndex, sm.Model,
+                        sm.HealthPct >= 0 ? (sm.HealthPct + "%") : "--",
+                        sm.TempC > 0 ? (sm.TempC + " ℃") : "--",
+                        DiskSmartProvider.FormatBytesAuto(sm.DataReadGb),
+                        DiskSmartProvider.FormatBytesAuto(sm.DataWrittenGb));
+                }
+            }
             sb.AppendFormat("网络: {0} {1} | 下行 {2:F0} KB/s | 上行 {3:F0} KB/s\r\n",
                 string.IsNullOrEmpty(t.NetKind) ? "离线" : t.NetKind,
                 t.NetConnected && t.NetLinkMbps > 0 ? (t.NetLinkMbps + " Mbps") : "--",
                 t.NetDownKBs, t.NetUpKBs);
+            if (_lastUsage != null)
+            {
+                sb.AppendFormat("网络流量: 今日 下行 {0} / 上行 {1} | 7天 {2} | 30天 {3}\r\n",
+                    DiskSmartProvider.FormatBytesFromLong(_lastUsage.NetRx1d),
+                    DiskSmartProvider.FormatBytesFromLong(_lastUsage.NetTx1d),
+                    DiskSmartProvider.FormatBytesFromLong(_lastUsage.NetRx7d + _lastUsage.NetTx7d),
+                    DiskSmartProvider.FormatBytesFromLong(_lastUsage.NetRx30d + _lastUsage.NetTx30d));
+            }
             return sb.ToString();
         }
 
@@ -2145,9 +2367,11 @@ namespace HwCharge
                 case SessionSwitchReason.RemoteDisconnect:
                 case SessionSwitchReason.ConsoleDisconnect:
                     _isSessionDisconnected = true;
+                    _usage.Flush();
                     break;
                 case SessionSwitchReason.SessionLock:
                     _isSessionLocked = true;
+                    _usage.Flush();
                     break;
                 case SessionSwitchReason.RemoteConnect:
                 case SessionSwitchReason.ConsoleConnect:
@@ -2431,6 +2655,7 @@ namespace HwCharge
                 LastTelemetry = patched2;
             }
             UpdateTelemetryAndRing(LastTelemetry, false);
+            SampleUsageAndFocus(LastTelemetry.CpuLoadPct, LastTelemetry.CpuTempC, LastTelemetry.RamLoadPct, LastTelemetry.DiskReadMBs, LastTelemetry.DiskWriteMBs, DateTime.UtcNow);
         }
 
         private void SyncEcOnly(bool forceCheck)
@@ -2561,13 +2786,34 @@ namespace HwCharge
             int iconPx = TrayIconRenderer.GetTaskbarIconSize();
             int shownCpu = Math.Max(0, Math.Min(100, _lastFastCpuLoad));
             PerfTier tier = CurrentPerfTier;
+            TrayPulseKind pulse = _currentTrayPulse;
+            TrayIconStyle style = _trayIconStyle;
 
-            string key = string.Format("{0}|{1}|{2}|{3}|{4}|{5}", shownCpu, hasError, KeepAwakeOn, darkTb, iconPx, (int)tier);
+            // 按需启停 2.5 FPS 呼吸动画定时器（常态或息屏/锁屏/RDP断开时彻底停止）
+            if (_trayAnimTimer != null)
+            {
+                if (pulse != TrayPulseKind.None && IsUiSessionActive())
+                {
+                    if (!_trayAnimTimer.IsEnabled) _trayAnimTimer.Start();
+                }
+                else if (_trayAnimTimer.IsEnabled)
+                {
+                    _trayAnimTimer.Stop();
+                    _trayAnimPhase = 0;
+                }
+            }
+
+            double[] cpuHist = (style == TrayIconStyle.Sparkline) ? _ring.CopyCpuLoad() : null;
+            int phaseKey = (pulse != TrayPulseKind.None) ? (_trayAnimPhase % 6) : 0;
+            string key = (style == TrayIconStyle.Sparkline)
+                ? TrayIconRenderer.BuildSparklineCacheKey(cpuHist, shownCpu, hasError, KeepAwakeOn, darkTb, iconPx, tier, pulse, phaseKey)
+                : string.Format("R|{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}", shownCpu, hasError ? 1 : 0, KeepAwakeOn ? 1 : 0, darkTb ? 1 : 0, iconPx, (int)tier, (int)pulse, phaseKey);
+
             IntPtr nextHIcon = IntPtr.Zero;
             if (key != _lastIconKey)
             {
                 _lastIconKey = key;
-                nextHIcon = TrayIconRenderer.CreateCpuBadgeHIcon(shownCpu, hasError, KeepAwakeOn, tier);
+                nextHIcon = TrayIconRenderer.CreateTrayHIcon(style, cpuHist, shownCpu, hasError, KeepAwakeOn, tier, pulse, phaseKey);
             }
 
             string modeName = (tier == PerfTier.QuietMeeting) ? "省电"
@@ -2706,8 +2952,10 @@ namespace HwCharge
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             SystemEvents.SessionSwitch -= OnSessionSwitch;
 
+            _usage.Flush();
             _minuteTimer.Stop();
             _trayCpuTimer.Stop();
+            _trayAnimTimer.Stop();
             _displayDebounceTimer.Stop();
             _trimTimer.Stop();
             _bootTuneTimer.Stop();

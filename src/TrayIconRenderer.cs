@@ -7,6 +7,19 @@ using System.Windows.Forms;
 
 namespace HwCharge
 {
+    internal enum TrayIconStyle
+    {
+        Sparkline = 0,
+        Ring = 1
+    }
+
+    internal enum TrayPulseKind
+    {
+        None = 0,
+        HighLoad = 1,
+        FocusAlert = 2
+    }
+
     internal static class TrayIconRenderer
     {
         [DllImport("user32.dll", SetLastError = true)]
@@ -47,15 +60,40 @@ namespace HwCharge
         /// </summary>
         public static IntPtr CreateCpuBadgeHIcon(int cpuPercent, bool hasError, bool keepAwake, PerfTier perfTier = PerfTier.BalancedOffice)
         {
+            return CreateTrayHIcon(TrayIconStyle.Ring, null, cpuPercent, hasError, keepAwake, perfTier, TrayPulseKind.None, 0);
+        }
+
+        public static IntPtr CreateTrayHIcon(TrayIconStyle style, double[] recentCpu, int cpuPercent, bool hasError, bool keepAwake, PerfTier perfTier, TrayPulseKind pulseKind, int animPhase)
+        {
             int targetPx = GetTaskbarIconSize();
-            // 始终用高分辨率（至少 32px）绘制，由系统平滑缩放至实际托盘尺寸，保证弧线与数字锐利
             int renderPx = Math.Max(32, targetPx * 2);
             if (renderPx > 64) renderPx = 64;
             bool darkTaskbar = SettingsStore.IsTaskbarDark();
-            using (Bitmap bmp = RenderCpuBadgeBitmap(cpuPercent, darkTaskbar, hasError, keepAwake, renderPx, perfTier))
+            using (Bitmap bmp = (style == TrayIconStyle.Sparkline)
+                ? RenderCpuSparklineBitmap(recentCpu, cpuPercent, darkTaskbar, hasError, keepAwake, renderPx, perfTier, pulseKind, animPhase)
+                : RenderCpuBadgeBitmap(cpuPercent, darkTaskbar, hasError, keepAwake, renderPx, perfTier, pulseKind, animPhase))
             {
                 return bmp.GetHicon();
             }
+        }
+
+        public static string BuildSparklineCacheKey(double[] recentCpu, int currentCpu, bool hasError, bool keepAwake, bool darkTb, int iconPx, PerfTier tier, TrayPulseKind pulseKind, int animPhase)
+        {
+            const int slots = 14;
+            char[] q = new char[slots];
+            int count = (recentCpu != null) ? recentCpu.Length : 0;
+            int fallback = Math.Max(0, Math.Min(100, currentCpu));
+            int startIdx = count - slots;
+            for (int i = 0; i < slots; i++)
+            {
+                int srcIdx = startIdx + i;
+                double v = (srcIdx >= 0 && srcIdx < count && !double.IsNaN(recentCpu[srcIdx])) ? recentCpu[srcIdx] : fallback;
+                int bucket = Math.Max(0, Math.Min(11, (int)Math.Round(v * 11.0 / 100.0)));
+                q[i] = (char)('a' + bucket);
+            }
+            int phaseKey = (pulseKind != TrayPulseKind.None) ? (animPhase % 6) : 0;
+            return string.Format("S|{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}",
+                new string(q), hasError ? 1 : 0, keepAwake ? 1 : 0, darkTb ? 1 : 0, iconPx, (int)tier, (int)pulseKind, phaseKey);
         }
 
         public static Icon CreateCpuBadgeIcon(int cpuPercent, bool hasError, bool keepAwake, PerfTier perfTier = PerfTier.BalancedOffice)
@@ -74,7 +112,176 @@ namespace HwCharge
             }
         }
 
+        private static Color ResolveTrayAccentColor(int pct, bool darkTaskbar, bool hasError, PerfTier perfTier, TrayPulseKind pulseKind)
+        {
+            byte ar, ag, ab;
+            SettingsStore.GetFluentAccentRgb(darkTaskbar, out ar, out ag, out ab);
+            if (hasError)
+                return Color.FromArgb(235, 78, 78);
+            if (pulseKind == TrayPulseKind.HighLoad || pct >= 88)
+                return darkTaskbar ? Color.FromArgb(245, 78, 96) : Color.FromArgb(220, 38, 38);
+            if (pct >= 70)
+                return darkTaskbar ? Color.FromArgb(242, 168, 46) : Color.FromArgb(217, 119, 6);
+            if (perfTier == PerfTier.QuietMeeting)
+                return darkTaskbar ? Color.FromArgb(46, 206, 176) : Color.FromArgb(13, 148, 136);
+            if (perfTier == PerfTier.FullBoost)
+                return darkTaskbar ? Color.FromArgb(235, 68, 96) : Color.FromArgb(220, 38, 38);
+            return Color.FromArgb(ar, ag, ab);
+        }
+
+        /// <summary>
+        /// 托盘 14 点实时趋势折线图标（28 秒走势 + 余弦呼吸动画 + 右上角重点关注呼吸微标）：
+        /// - 常态：干净折线 + 柔和竖向渐变 + 末端高亮实时点；
+        /// - 持续高负载：折线转琥珀/红，曲线下方渐变按 2.4 秒余弦呼吸，末端向外扩散脉冲光环；
+        /// - 重点关注（内存/磁盘/SSD/大流量）：右上角柔和呼吸琥珀微标，绝不死亮。
+        /// </summary>
+        public static Bitmap RenderCpuSparklineBitmap(double[] recentCpu, int currentCpu, bool darkTaskbar, bool hasError, bool keepAwake, int size, PerfTier perfTier, TrayPulseKind pulseKind, int animPhase)
+        {
+            const int slots = 14;
+            double[] vals = new double[slots];
+            int count = (recentCpu != null) ? recentCpu.Length : 0;
+            int fallback = Math.Max(0, Math.Min(100, currentCpu));
+            int startIdx = count - slots;
+            for (int i = 0; i < slots; i++)
+            {
+                int srcIdx = startIdx + i;
+                double v = (srcIdx >= 0 && srcIdx < count && !double.IsNaN(recentCpu[srcIdx])) ? recentCpu[srcIdx] : fallback;
+                vals[i] = Math.Max(0.0, Math.Min(100.0, v));
+            }
+
+            // 6 相位平滑余弦呼吸系数（0.0 -> 1.0 -> 0.0）
+            double breath = (pulseKind != TrayPulseKind.None)
+                ? (0.5 - 0.5 * Math.Cos(2.0 * Math.PI * (animPhase % 6) / 6.0))
+                : 0.0;
+
+            Bitmap bmp = new Bitmap(size, size);
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.Clear(Color.Transparent);
+
+                Color lineColor = ResolveTrayAccentColor(fallback, darkTaskbar, hasError, perfTier, pulseKind);
+                Color baseLineColor = darkTaskbar ? Color.FromArgb(92, 255, 255, 255) : Color.FromArgb(80, 24, 27, 34);
+
+                float padL = Math.Max(2.0f, size * 0.07f);
+                float padR = Math.Max(4.5f, size * 0.17f); // 右侧留足空间让高负载脉冲光环完整不裁切
+                float padT = Math.Max(4.5f, size * 0.17f);
+                float padB = Math.Max(2.5f, size * 0.11f);
+                float plotW = size - padL - padR;
+                float plotH = size - padT - padB;
+                float baseY = size - padB;
+
+                // 轻基线（低负载时也有清晰锚点，不空洞）
+                using (Pen bp = new Pen(baseLineColor, Math.Max(1.0f, size * 0.032f)))
+                {
+                    bp.StartCap = LineCap.Round;
+                    bp.EndCap = LineCap.Round;
+                    g.DrawLine(bp, padL, baseY, size - padL, baseY);
+                }
+
+                // 构造折线与面积多边形点集
+                PointF[] linePts = new PointF[slots];
+                PointF[] areaPts = new PointF[slots + 2];
+                for (int i = 0; i < slots; i++)
+                {
+                    float x = padL + (plotW * i) / (slots - 1);
+                    // 抬高极低负载 4% 最小可视高度，避免贴死基线
+                    float norm = (float)Math.Max(0.05, Math.Min(1.0, vals[i] / 100.0));
+                    float y = baseY - norm * plotH;
+                    linePts[i] = new PointF(x, y);
+                    areaPts[i + 1] = linePts[i];
+                }
+                areaPts[0] = new PointF(linePts[0].X, baseY);
+                areaPts[slots + 1] = new PointF(linePts[slots - 1].X, baseY);
+
+                // 曲线下方竖向渐变填充（持续高负载时按余弦呼吸 22% -> 64%）
+                int topAlpha = (pulseKind == TrayPulseKind.HighLoad)
+                    ? (int)Math.Round(56 + breath * 108)
+                    : 96;
+                int botAlpha = (pulseKind == TrayPulseKind.HighLoad)
+                    ? (int)Math.Round(12 + breath * 26)
+                    : 14;
+                using (LinearGradientBrush areaBrush = new LinearGradientBrush(
+                    new RectangleF(0, padT, size, plotH + 1f),
+                    Color.FromArgb(Math.Min(200, topAlpha), lineColor),
+                    Color.FromArgb(Math.Min(120, botAlpha), lineColor),
+                    LinearGradientMode.Vertical))
+                {
+                    g.FillPolygon(areaBrush, areaPts);
+                }
+
+                // 主折线
+                float stroke = Math.Max(1.8f, size * 0.068f);
+                using (Pen lp = new Pen(lineColor, stroke))
+                {
+                    lp.LineJoin = LineJoin.Round;
+                    lp.StartCap = LineCap.Round;
+                    lp.EndCap = LineCap.Round;
+                    g.DrawLines(lp, linePts);
+                }
+
+                // 末端实时点（持续高负载时发射柔和扩散脉冲光环）
+                PointF tip = linePts[slots - 1];
+                if (pulseKind == TrayPulseKind.HighLoad)
+                {
+                    float haloR = (size * 0.075f) + (float)(breath * size * 0.09f);
+                    int haloAlpha = (int)Math.Round(165 * (1.0 - breath * 0.68));
+                    using (SolidBrush hb = new SolidBrush(Color.FromArgb(Math.Max(20, haloAlpha), lineColor)))
+                    {
+                        g.FillEllipse(hb, tip.X - haloR, tip.Y - haloR, haloR * 2f, haloR * 2f);
+                    }
+                }
+                float tipR = Math.Max(1.8f, size * 0.065f);
+                using (SolidBrush tb = new SolidBrush(darkTaskbar ? Color.FromArgb(250, 252, 255) : lineColor))
+                {
+                    g.FillEllipse(tb, tip.X - tipR, tip.Y - tipR, tipR * 2f, tipR * 2f);
+                }
+
+                // 重点关注呼吸微标（右上角，柔和明暗呼吸不死亮）
+                if (pulseKind == TrayPulseKind.FocusAlert)
+                {
+                    Color warnC = darkTaskbar ? Color.FromArgb(245, 174, 48) : Color.FromArgb(217, 119, 6);
+                    float bx = size - Math.Max(4.5f, size * 0.16f);
+                    float by = Math.Max(4.5f, size * 0.16f);
+                    float haloR = size * (0.09f + (float)(breath * 0.08f));
+                    int hAlpha = (int)Math.Round(50 + breath * 110);
+                    using (SolidBrush hb = new SolidBrush(Color.FromArgb(hAlpha, warnC)))
+                    {
+                        g.FillEllipse(hb, bx - haloR, by - haloR, haloR * 2f, haloR * 2f);
+                    }
+                    float coreR = Math.Max(2.0f, size * 0.072f);
+                    int cAlpha = (int)Math.Round(140 + breath * 115);
+                    using (SolidBrush cb = new SolidBrush(Color.FromArgb(Math.Min(255, cAlpha), warnC)))
+                    {
+                        g.FillEllipse(cb, bx - coreR, by - coreR, coreR * 2f, coreR * 2f);
+                    }
+                }
+
+                // 保持亮屏微型锚点（左上角，不干扰折线走势）
+                if (keepAwake)
+                {
+                    byte ar, ag, ab;
+                    SettingsStore.GetFluentAccentRgb(darkTaskbar, out ar, out ag, out ab);
+                    float dr = Math.Max(1.6f, size * 0.055f);
+                    float dx = Math.Max(3.5f, size * 0.13f);
+                    float dy = Math.Max(3.5f, size * 0.13f);
+                    using (SolidBrush db = new SolidBrush(Color.FromArgb(ar, ag, ab)))
+                    {
+                        g.FillEllipse(db, dx - dr, dy - dr, dr * 2f, dr * 2f);
+                    }
+                }
+            }
+            return bmp;
+        }
+
         public static Bitmap RenderCpuBadgeBitmap(int cpuPercent, bool darkTaskbar, bool hasError, bool keepAwake, int size, PerfTier perfTier = PerfTier.BalancedOffice)
+        {
+            return RenderCpuBadgeBitmap(cpuPercent, darkTaskbar, hasError, keepAwake, size, perfTier, TrayPulseKind.None, 0);
+        }
+
+        public static Bitmap RenderCpuBadgeBitmap(int cpuPercent, bool darkTaskbar, bool hasError, bool keepAwake, int size, PerfTier perfTier, TrayPulseKind pulseKind, int animPhase)
         {
             int pct = Math.Max(0, Math.Min(100, cpuPercent));
             Bitmap bmp = new Bitmap(size, size);
@@ -92,30 +299,12 @@ namespace HwCharge
 
                 byte ar, ag, ab;
                 SettingsStore.GetFluentAccentRgb(darkTaskbar, out ar, out ag, out ab);
-                Color ringColor;
-                if (hasError)
+                Color ringColor = ResolveTrayAccentColor(pct, darkTaskbar, hasError, perfTier, pulseKind);
+                if (pulseKind == TrayPulseKind.HighLoad)
                 {
-                    ringColor = Color.FromArgb(235, 78, 78);
-                }
-                else if (pct >= 88)
-                {
-                    ringColor = darkTaskbar ? Color.FromArgb(239, 68, 91) : Color.FromArgb(220, 38, 38);
-                }
-                else if (pct >= 70)
-                {
-                    ringColor = darkTaskbar ? Color.FromArgb(238, 162, 42) : Color.FromArgb(217, 119, 6);
-                }
-                else if (perfTier == PerfTier.QuietMeeting)
-                {
-                    ringColor = darkTaskbar ? Color.FromArgb(46, 206, 176) : Color.FromArgb(13, 148, 136);
-                }
-                else if (perfTier == PerfTier.FullBoost)
-                {
-                    ringColor = darkTaskbar ? Color.FromArgb(235, 68, 96) : Color.FromArgb(220, 38, 38);
-                }
-                else
-                {
-                    ringColor = Color.FromArgb(ar, ag, ab);
+                    double breath = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * (animPhase % 6) / 6.0);
+                    int alpha = (int)Math.Round(135 + breath * 120);
+                    ringColor = Color.FromArgb(Math.Min(255, alpha), ringColor);
                 }
 
                 // 270° 开口圆环几何：贴边撑满图标画布，大小与系统托盘图标（中 / Wi-Fi / 音量）视觉对齐
@@ -170,6 +359,21 @@ namespace HwCharge
                     float optOffsetY = -size * 0.01f;
                     RectangleF textRect = new RectangleF(0f, optOffsetY, size, size);
                     g.DrawString(txt, font, sb, textRect, sf);
+                }
+
+                // 数字圆环模式下的重点关注呼吸微标（右上角）
+                if (pulseKind == TrayPulseKind.FocusAlert)
+                {
+                    double breath = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * (animPhase % 6) / 6.0);
+                    Color warnC = darkTaskbar ? Color.FromArgb(245, 174, 48) : Color.FromArgb(217, 119, 6);
+                    float bx = size - Math.Max(4.2f, size * 0.15f);
+                    float by = Math.Max(4.2f, size * 0.15f);
+                    float coreR = Math.Max(2.0f, size * 0.072f);
+                    int cAlpha = (int)Math.Round(120 + breath * 135);
+                    using (SolidBrush cb = new SolidBrush(Color.FromArgb(Math.Min(255, cAlpha), warnC)))
+                    {
+                        g.FillEllipse(cb, bx - coreR, by - coreR, coreR * 2f, coreR * 2f);
+                    }
                 }
             }
             return bmp;

@@ -300,8 +300,51 @@ namespace HwCharge
             // 11. Audio Capture (Mic)
             sb.AppendLine("=== 11. Audio Capture (Mic) ===");
             AppendAudioCaptureReport(sb);
+            sb.AppendLine();
+
+            // 12. Disks & SMART
+            sb.AppendLine("=== 12. Disks & SMART ===");
+            AppendDiskSmartReport(sb);
 
             return sb.ToString();
+        }
+
+        private static void AppendDiskSmartReport(StringBuilder sb)
+        {
+            try
+            {
+                List<LogicalDriveSample> drives = DiskSmartProvider.ReadLogicalDrives(true);
+                for (int i = 0; i < drives.Count; i++)
+                {
+                    LogicalDriveSample d = drives[i];
+                    sb.AppendLine(string.Format("Drive {0} ({1}): Free {2:F1} / {3:F1} GB ({4}% used){5}",
+                        d.Letter, string.IsNullOrEmpty(d.Label) ? "-" : d.Label,
+                        d.FreeGb, d.TotalGb, d.UsedPct, d.IsLowSpace ? " [LOW]" : ""));
+                }
+                long rb, wb;
+                if (DiskSmartProvider.ReadPhysicalDiskTotalBytes(out rb, out wb))
+                {
+                    sb.AppendLine(string.Format("IOCTL_DISK_PERFORMANCE: Read={0} | Write={1}",
+                        DiskSmartProvider.FormatBytesFromLong(rb), DiskSmartProvider.FormatBytesFromLong(wb)));
+                }
+                List<PhysicalDiskSmartSample> smarts = DiskSmartProvider.ReadPhysicalDiskSmart(true);
+                for (int i = 0; i < smarts.Count; i++)
+                {
+                    PhysicalDiskSmartSample s = smarts[i];
+                    sb.AppendLine(string.Format("PhysicalDrive{0} ({1}) [{2}]: valid={3} | health={4} | temp={5} | read={6} | write={7} | poh={8} | crit=0x{9:X2}",
+                        s.DriveIndex, s.Model, s.IsNvme ? "NVMe" : "Other", s.SmartValid,
+                        s.HealthPct >= 0 ? (s.HealthPct + "%") : "--",
+                        s.TempC > 0 ? (s.TempC + " C") : "--",
+                        DiskSmartProvider.FormatBytesAuto(s.DataReadGb),
+                        DiskSmartProvider.FormatBytesAuto(s.DataWrittenGb),
+                        s.PowerOnHours >= 0 ? (s.PowerOnHours + "h") : "--",
+                        s.CriticalWarning));
+                }
+            }
+            catch (Exception ex)
+            {
+                sb.AppendLine("Disk/SMART probe error: " + ex.Message);
+            }
         }
 
         [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]

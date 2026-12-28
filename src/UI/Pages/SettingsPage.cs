@@ -83,6 +83,10 @@ namespace HwCharge
         private readonly StackPanel _rowMeetingAuto, _rowMeetBright, _rowLowBatLock;
         private readonly Button _btnKbd0, _btnKbd1, _btnKbd2, _btnKbdTimeout, _btnElevate;
         private readonly CheckBox _chkFnLock, _chkMeetingAuto, _chkLowBatLock, _chkSmartAlerts, _chkAutoStart;
+        private readonly Grid _trayStyleTrack;
+        private readonly TranslateTransform _trayStylePillTx;
+        private readonly TextBlock _lblTraySpark, _lblTrayRing;
+        private int _lastTrayStyleIdx = -1;
         private readonly Grid _meetBrightRow;
         private readonly TextBlock _txtMeetBright, _txtPrivStatus, _txtVersion, _lblSmartAlerts;
         private readonly Slider _sldMeetBright;
@@ -396,6 +400,16 @@ namespace HwCharge
             _chkSmartAlerts = (CheckBox)Root.FindName("ChkSmartAlerts");
             _lblSmartAlerts = (TextBlock)Root.FindName("LblSmartAlerts");
             _chkAutoStart   = (CheckBox)Root.FindName("ChkAutoStart");
+            _trayStyleTrack = (Grid)Root.FindName("TrayStyleTrack");
+            _trayStylePillTx = (TranslateTransform)Root.FindName("TrayStylePillTx");
+            _lblTraySpark   = (TextBlock)Root.FindName("LblTraySpark");
+            _lblTrayRing    = (TextBlock)Root.FindName("LblTrayRing");
+            _trayStyleTrack.SizeChanged += delegate
+            {
+                if (_lastTrayStyleIdx >= 0) PanelWindow.MoveSegmentedPill(_trayStyleTrack, _trayStylePillTx, 2, _lastTrayStyleIdx, false, 88.0);
+            };
+            ((Button)Root.FindName("BtnTraySpark")).Click += delegate { _host.SetTrayIconStyle(TrayIconStyle.Sparkline); };
+            ((Button)Root.FindName("BtnTrayRing")).Click  += delegate { _host.SetTrayIconStyle(TrayIconStyle.Ring); };
             _txtPrivStatus  = (TextBlock)Root.FindName("TxtPrivStatus");
             _btnElevate     = (Button)Root.FindName("BtnElevate");
             _txtVersion     = (TextBlock)Root.FindName("TxtVersion");
@@ -1056,6 +1070,15 @@ namespace HwCharge
             _suppress = false;
 
             _meetBrightRow.Visibility = (hasBat && meetOn) ? Visibility.Visible : Visibility.Collapsed;
+
+            int tsIdx = (s.TrayIconStyle == TrayIconStyle.Ring) ? 1 : 0;
+            bool animTs = (_lastTrayStyleIdx >= 0 && _lastTrayStyleIdx != tsIdx && _win.IsVisible && PanelWindow.AnimationsAllowed);
+            PanelWindow.MoveSegmentedPill(_trayStyleTrack, _trayStylePillTx, 2, tsIdx, animTs, 88.0);
+            _lastTrayStyleIdx = tsIdx;
+            Brush pri = (Brush)_win.Resources["TextPrimary"];
+            Brush sec = (Brush)_win.Resources["TextSecondary"];
+            SetSegText(_lblTraySpark, tsIdx == 0, pri, sec);
+            SetSegText(_lblTrayRing,  tsIdx == 1, pri, sec);
         }
 
         private void StylePresetCard(Button btn, Ellipse dot, bool selected)

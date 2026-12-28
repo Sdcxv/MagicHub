@@ -465,9 +465,28 @@
                     </StackPanel>
                 </Border>
 
-                <Border Style="{StaticResource CardBorder}" Padding="12,6">
+                <Border Style="{StaticResource CardBorder}" Padding="12,5">
                     <StackPanel>
-                        <TextBlock Text="程序" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,4"/>
+                        <TextBlock Text="程序" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,3"/>
+                        <Grid>
+                            <TextBlock Text="托盘图标" FontSize="12" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                            <Border Style="{StaticResource SegTrack}" Height="22" Padding="2" HorizontalAlignment="Right" Width="92">
+                                <Grid x:Name="TrayStyleTrack">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border x:Name="TrayStylePill" Grid.Column="0" CornerRadius="3" Background="{DynamicResource SegPillBg}">
+                                        <Border.RenderTransform>
+                                            <TranslateTransform x:Name="TrayStylePillTx" X="0"/>
+                                        </Border.RenderTransform>
+                                    </Border>
+                                    <Button x:Name="BtnTraySpark" Grid.Column="0" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblTraySpark" Text="折线" FontSize="10.5"/></Button>
+                                    <Button x:Name="BtnTrayRing"  Grid.Column="1" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblTrayRing"  Text="数字" FontSize="10.5"/></Button>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                        <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,4,0,4"/>
                         <CheckBox x:Name="ChkAutoStart" Style="{StaticResource FluentSwitch}" Content="开机自启动"/>
                         <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,4,0,4"/>
                         <Grid>

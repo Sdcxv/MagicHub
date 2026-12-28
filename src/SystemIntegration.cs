@@ -287,6 +287,10 @@ namespace HwCharge
         public static bool GetFanAutoPaused() { return ReadInt("FanAutoPaused", 0) != 0; }
         public static void SetFanAutoPaused(bool paused) { WriteInt("FanAutoPaused", paused ? 1 : 0); }
 
+        // 托盘图标风格：0 = 趋势折线（默认），1 = 数字圆环
+        public static int GetTrayIconStyle() { return Math.Max(0, Math.Min(1, ReadInt("TrayIconStyle", 0))); }
+        public static void SetTrayIconStyle(int style) { WriteInt("TrayIconStyle", Math.Max(0, Math.Min(1, style))); }
+
         // 真自适应充电习惯持久化
         public static string GetAdaptiveSessionsRaw() { return ReadString("AdaptiveSessions", ""); }
         public static void SetAdaptiveSessionsRaw(string raw) { WriteString("AdaptiveSessions", raw ?? ""); }

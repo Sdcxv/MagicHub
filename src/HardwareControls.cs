@@ -1448,8 +1448,22 @@ namespace HwCharge
             return 0;
         }
 
+        private static long _lastAllNetRx = -1;
+        private static long _lastAllNetTx = -1;
+
+        public static bool GetLastPhysicalNetworkTotals(out long totalRxBytes, out long totalTxBytes)
+        {
+            lock (_netLock)
+            {
+                totalRxBytes = _lastAllNetRx;
+                totalTxBytes = _lastAllNetTx;
+                return _lastAllNetRx >= 0 && _lastAllNetTx >= 0;
+            }
+        }
+
         /// <summary>
-        /// 0.05ms 纯内核快读物理网卡状态与实时下行/上行速度（自动剔除 FlClash/Tailscale/Wintun/vEthernet 等虚拟隧道网卡）。
+        /// 0.05ms 纯内核快读物理网卡状态与实时下行/上行速度（自动剔除 FlClash/Tailscale/Wintun/vEthernet 等虚拟隧道网卡），
+        /// 同时零额外开销汇总全部物理网卡累计字节供 1/7/30 天流量统计使用。
         /// </summary>
         public static void ReadPhysicalNetworkFast(out bool connected, out string kind, out int linkMbps, out double downKBs, out double upKBs)
         {
@@ -1465,6 +1479,9 @@ namespace HwCharge
                 {
                     System.Net.NetworkInformation.NetworkInterface best = null;
                     bool bestHasGw = false;
+                    long sumRx = 0;
+                    long sumTx = 0;
+                    bool anyPhysStats = false;
                     var nics = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces();
                     foreach (var nic in nics)
                     {
@@ -1487,6 +1504,15 @@ namespace HwCharge
                             lower.Contains("rndis"))
                             continue;
 
+                        try
+                        {
+                            var st = nic.GetIPStatistics();
+                            if (st.BytesReceived >= 0) sumRx += st.BytesReceived;
+                            if (st.BytesSent >= 0) sumTx += st.BytesSent;
+                            anyPhysStats = true;
+                        }
+                        catch { }
+
                         bool hasGw = false;
                         try { hasGw = nic.GetIPProperties().GatewayAddresses.Count > 0; } catch { }
 
@@ -1497,6 +1523,12 @@ namespace HwCharge
                             best = nic;
                             bestHasGw = hasGw;
                         }
+                    }
+
+                    if (anyPhysStats)
+                    {
+                        _lastAllNetRx = sumRx;
+                        _lastAllNetTx = sumTx;
                     }
 
                     if (best == null)
@@ -1537,20 +1569,7 @@ namespace HwCharge
 
         private static string ResolveSystemDiskInstance()
         {
-            if (_sysDiskInstance != null) return _sysDiskInstance;
-            try
-            {
-                PerformanceCounterCategory cat = new PerformanceCounterCategory("PhysicalDisk");
-                foreach (string inst in cat.GetInstanceNames())
-                {
-                    if (inst != null && inst.IndexOf("C:", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        _sysDiskInstance = inst;
-                        return inst;
-                    }
-                }
-            }
-            catch { }
+            // 多盘机器上使用 _Total 汇总全盘实时吞吐，不再遗漏 D/E 等数据盘读写
             _sysDiskInstance = "_Total";
             return _sysDiskInstance;
         }

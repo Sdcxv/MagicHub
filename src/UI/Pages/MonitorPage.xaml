@@ -437,61 +437,82 @@
                 </Grid>
             </Grid>
 
-            <!-- Tab 3: 磁盘 -->
+            <!-- Tab 3: 磁盘（多盘空间 + 1/7/30天/SMART + 实时峰值） -->
             <Grid x:Name="PanelDisk" Visibility="Collapsed">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="1.18*"/>
                     <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="1.05*"/>
                     <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="0.77*"/>
                 </Grid.RowDefinitions>
 
-                <StackPanel Grid.Row="0" VerticalAlignment="Center">
-                    <Grid Margin="0,0,0,7">
-                        <TextBlock Text="C 盘空间" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                        <TextBlock x:Name="MDiskPct" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                                   Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Right"/>
+                <!-- 1. 多盘空间区（单盘舒展、2~4盘紧凑、超4盘可滚） -->
+                <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                              VerticalAlignment="Center" MaxHeight="78">
+                    <StackPanel x:Name="DiskDrivesHost"/>
+                </ScrollViewer>
+
+                <Border Grid.Row="1" Height="1" Background="{DynamicResource DividerBrush}" Margin="0,4"/>
+
+                <!-- 2. 1天 / 7天 / 30天 / SMART 累计读写区 -->
+                <StackPanel Grid.Row="2" VerticalAlignment="Center">
+                    <Grid Margin="0,0,0,6">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="LblDiskStatTitle" Text="读写统计" FontSize="11.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                            <Button x:Name="BtnSmartDriveCycle" Style="{StaticResource FlatBtn}" Padding="5,1" Margin="4,0,0,0"
+                                    VerticalAlignment="Center" Visibility="Collapsed">
+                                <TextBlock x:Name="TxtSmartDriveBadge" Text="盘 0" FontSize="10" Foreground="{DynamicResource AccentBrush}"/>
+                            </Button>
+                        </StackPanel>
+                        <Border Style="{StaticResource SegTrack}" Height="22" Padding="2" HorizontalAlignment="Right" Width="164">
+                            <Grid x:Name="DiskPeriodTrack">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="1.25*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="DiskPeriodPill" Grid.Column="0" Grid.ColumnSpan="4" CornerRadius="3" Background="{DynamicResource SegPillBg}">
+                                    <Border.RenderTransform>
+                                        <TranslateTransform x:Name="DiskPeriodPillTx" X="0"/>
+                                    </Border.RenderTransform>
+                                </Border>
+                                <Button x:Name="BtnDiskP1"    Grid.Column="0" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblDiskP1"    Text="1天"   FontSize="9.5"/></Button>
+                                <Button x:Name="BtnDiskP7"    Grid.Column="1" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblDiskP7"    Text="7天"   FontSize="9.5"/></Button>
+                                <Button x:Name="BtnDiskP30"   Grid.Column="2" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblDiskP30"   Text="30天"  FontSize="9.5"/></Button>
+                                <Button x:Name="BtnDiskSmart" Grid.Column="3" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblDiskSmart" Text="SMART" FontSize="9.5"/></Button>
+                            </Grid>
+                        </Border>
                     </Grid>
-                    <Grid Height="6">
-                        <Border CornerRadius="3" Background="{DynamicResource TrackBg}"/>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition x:Name="ColDiskUsed" Width="0*"/>
-                                <ColumnDefinition x:Name="ColDiskFree" Width="1*"/>
-                            </Grid.ColumnDefinitions>
-                            <Border x:Name="BarDiskUsed" Grid.Column="0" CornerRadius="3" Background="{DynamicResource AccentBrush}"/>
-                        </Grid>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock x:Name="LblDiskStat0" Text="累计读取" FontSize="10.5" Foreground="{DynamicResource TextMuted}"/>
+                            <TextBlock x:Name="MDiskStat0" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                       Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock x:Name="LblDiskStat1" Text="累计写入" FontSize="10.5" Foreground="{DynamicResource TextMuted}"/>
+                            <TextBlock x:Name="MDiskStat1" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                       Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock x:Name="LblDiskStat2" Text="合计" FontSize="10.5" Foreground="{DynamicResource TextMuted}"/>
+                            <TextBlock x:Name="MDiskStat2" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                       Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
                     </Grid>
                 </StackPanel>
 
-                <Border Grid.Row="1" Height="1" Background="{DynamicResource DividerBrush}"/>
+                <Border Grid.Row="3" Height="1" Background="{DynamicResource DividerBrush}" Margin="0,4"/>
 
-                <Grid Grid.Row="2" VerticalAlignment="Center">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0">
-                        <TextBlock Text="已用空间" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                        <TextBlock x:Name="MDiskUsed" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                                   Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
-                    </StackPanel>
-                    <StackPanel Grid.Column="1">
-                        <TextBlock Text="可用空间" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                        <TextBlock x:Name="MDiskFree" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                                   Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
-                    </StackPanel>
-                    <StackPanel Grid.Column="2">
-                        <TextBlock Text="总容量" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                        <TextBlock x:Name="MDiskTotal" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                                   Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
-                    </StackPanel>
-                </Grid>
-
-                <Border Grid.Row="3" Height="1" Background="{DynamicResource DividerBrush}"/>
-
+                <!-- 3. 实时活动与峰值 -->
                 <Grid Grid.Row="4" VerticalAlignment="Center">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -499,38 +520,54 @@
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0">
-                        <TextBlock Text="活动时间" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                        <TextBlock Text="活动时间" FontSize="10.5" Foreground="{DynamicResource TextMuted}"/>
                         <TextBlock x:Name="MDiskAct" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                                   Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                                   Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1">
-                        <TextBlock Text="读取峰值" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                        <TextBlock Text="读取峰值" FontSize="10.5" Foreground="{DynamicResource TextMuted}"/>
                         <TextBlock x:Name="MDiskR" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                                   Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                                   Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2">
-                        <TextBlock Text="写入峰值" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                        <TextBlock Text="写入峰值" FontSize="10.5" Foreground="{DynamicResource TextMuted}"/>
                         <TextBlock x:Name="MDiskW" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                                   Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                                   Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0"/>
                     </StackPanel>
                 </Grid>
             </Grid>
 
-            <!-- Tab 4: 网络 -->
+            <!-- Tab 4: 网络（1/7/30天累计流量 + 真实占比 + 连接与峰值） -->
             <Grid x:Name="PanelNet" Visibility="Collapsed">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="1.05*"/>
                     <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="1.0*"/>
                     <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="0.95*"/>
                 </Grid.RowDefinitions>
 
                 <StackPanel Grid.Row="0" VerticalAlignment="Center">
                     <Grid Margin="0,0,0,7">
-                        <TextBlock Text="流量占比" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                        <TextBlock x:Name="MNetShare" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                                   Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Right"/>
+                        <TextBlock x:Name="MNetShare" Text="流量占比" FontSize="11.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                        <Border Style="{StaticResource SegTrack}" Height="22" Padding="2" HorizontalAlignment="Right" Width="120">
+                            <Grid x:Name="NetPeriodTrack">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="NetPeriodPill" Grid.Column="0" CornerRadius="3" Background="{DynamicResource SegPillBg}">
+                                    <Border.RenderTransform>
+                                        <TranslateTransform x:Name="NetPeriodPillTx" X="0"/>
+                                    </Border.RenderTransform>
+                                </Border>
+                                <Button x:Name="BtnNetP1"  Grid.Column="0" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblNetP1"  Text="1天"  FontSize="9.5"/></Button>
+                                <Button x:Name="BtnNetP7"  Grid.Column="1" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblNetP7"  Text="7天"  FontSize="9.5"/></Button>
+                                <Button x:Name="BtnNetP30" Grid.Column="2" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblNetP30" Text="30天" FontSize="9.5"/></Button>
+                            </Grid>
+                        </Border>
                     </Grid>
                     <Grid Height="6">
                         <Border CornerRadius="3" Background="{DynamicResource TrackBg}"/>
@@ -551,15 +588,21 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0">
-                        <TextBlock Text="连接类型" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                        <TextBlock x:Name="MNetKind" Text="--" FontSize="12" FontWeight="SemiBold"
+                        <TextBlock Text="累计下行" FontSize="10.5" Foreground="{DynamicResource TextMuted}"/>
+                        <TextBlock x:Name="MNetRxTotal" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                                    Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1">
-                        <TextBlock Text="连接速度" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                        <TextBlock x:Name="MNetLink" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                        <TextBlock Text="累计上行" FontSize="10.5" Foreground="{DynamicResource TextMuted}"/>
+                        <TextBlock x:Name="MNetTxTotal" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="总流量" FontSize="10.5" Foreground="{DynamicResource TextMuted}"/>
+                        <TextBlock x:Name="MNetSumTotal" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                                    Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
                     </StackPanel>
                 </Grid>
@@ -568,16 +611,22 @@
 
                 <Grid Grid.Row="4" VerticalAlignment="Center">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="1.15*"/>
+                        <ColumnDefinition Width="0.95*"/>
+                        <ColumnDefinition Width="0.95*"/>
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0">
-                        <TextBlock Text="下行峰值" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                        <TextBlock Text="连接" FontSize="10.5" Foreground="{DynamicResource TextMuted}"/>
+                        <TextBlock x:Name="MNetConn" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Text="下行峰值" FontSize="10.5" Foreground="{DynamicResource TextMuted}"/>
                         <TextBlock x:Name="MNetDown" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                                    Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
                     </StackPanel>
-                    <StackPanel Grid.Column="1">
-                        <TextBlock Text="上行峰值" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="上行峰值" FontSize="10.5" Foreground="{DynamicResource TextMuted}"/>
                         <TextBlock x:Name="MNetUp" Text="--" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                                    Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
                     </StackPanel>

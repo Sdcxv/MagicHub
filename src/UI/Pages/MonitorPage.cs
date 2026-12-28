@@ -49,15 +49,27 @@ namespace HwCharge
         private readonly ColumnDefinition _colPwrCpuShare, _colPwrGpuShare;
         private readonly TextBlock _txtShareLeft, _txtShareRight;
 
-        // Tab 3: 磁盘
-        private readonly TextBlock _mDiskPct, _mDiskUsed, _mDiskFree, _mDiskTotal, _mDiskAct, _mDiskR, _mDiskW;
-        private readonly ColumnDefinition _colDiskUsed, _colDiskFree;
-        private readonly Border _barDiskUsed;
+        // Tab 3: 磁盘（多盘 + 1/7/30天/SMART）
+        private readonly StackPanel _diskDrivesHost;
+        private readonly Grid _diskPeriodTrack;
+        private readonly TranslateTransform _diskPeriodPillTx;
+        private readonly TextBlock[] _diskPeriodLabels;
+        private readonly Button _btnSmartDriveCycle;
+        private readonly TextBlock _lblDiskStatTitle, _txtSmartDriveBadge;
+        private readonly TextBlock _lblDiskStat0, _lblDiskStat1, _lblDiskStat2;
+        private readonly TextBlock _mDiskStat0, _mDiskStat1, _mDiskStat2;
+        private readonly TextBlock _mDiskAct, _mDiskR, _mDiskW;
+        private int _diskPeriodIdx = 0; // 0=1天, 1=7天, 2=30天, 3=SMART
+        private int _smartDriveIdx = 0;
 
-        // Tab 4: 网络
-        private readonly TextBlock _mNetShare, _mNetKind, _mNetLink, _mNetDown, _mNetUp;
+        // Tab 4: 网络（1/7/30天累计）
+        private readonly Grid _netPeriodTrack;
+        private readonly TranslateTransform _netPeriodPillTx;
+        private readonly TextBlock[] _netPeriodLabels;
+        private readonly TextBlock _mNetShare, _mNetRxTotal, _mNetTxTotal, _mNetSumTotal, _mNetConn, _mNetDown, _mNetUp;
         private readonly ColumnDefinition _colNetDown, _colNetUp;
         private readonly Grid _barNetRatioGrid;
+        private int _netPeriodIdx = 0; // 0=1天, 1=7天, 2=30天
 
         private int _activeTab = 0;
         private int _lastTab = -1;
@@ -176,25 +188,99 @@ namespace HwCharge
             _txtShareLeft   = (TextBlock)Root.FindName("TxtShareLeft");
             _txtShareRight  = (TextBlock)Root.FindName("TxtShareRight");
 
-            _mDiskPct    = (TextBlock)Root.FindName("MDiskPct");
-            _mDiskUsed   = (TextBlock)Root.FindName("MDiskUsed");
-            _mDiskFree   = (TextBlock)Root.FindName("MDiskFree");
-            _mDiskTotal  = (TextBlock)Root.FindName("MDiskTotal");
-            _mDiskAct    = (TextBlock)Root.FindName("MDiskAct");
-            _mDiskR      = (TextBlock)Root.FindName("MDiskR");
-            _mDiskW      = (TextBlock)Root.FindName("MDiskW");
-            _colDiskUsed = (ColumnDefinition)Root.FindName("ColDiskUsed");
-            _colDiskFree = (ColumnDefinition)Root.FindName("ColDiskFree");
-            _barDiskUsed = (Border)Root.FindName("BarDiskUsed");
+            _diskDrivesHost     = (StackPanel)Root.FindName("DiskDrivesHost");
+            _diskPeriodTrack    = (Grid)Root.FindName("DiskPeriodTrack");
+            _diskPeriodPillTx   = (TranslateTransform)Root.FindName("DiskPeriodPillTx");
+            _diskPeriodLabels   = new[]
+            {
+                (TextBlock)Root.FindName("LblDiskP1"),
+                (TextBlock)Root.FindName("LblDiskP7"),
+                (TextBlock)Root.FindName("LblDiskP30"),
+                (TextBlock)Root.FindName("LblDiskSmart")
+            };
+            _btnSmartDriveCycle = (Button)Root.FindName("BtnSmartDriveCycle");
+            _lblDiskStatTitle   = (TextBlock)Root.FindName("LblDiskStatTitle");
+            _txtSmartDriveBadge = (TextBlock)Root.FindName("TxtSmartDriveBadge");
+            _lblDiskStat0       = (TextBlock)Root.FindName("LblDiskStat0");
+            _lblDiskStat1       = (TextBlock)Root.FindName("LblDiskStat1");
+            _lblDiskStat2       = (TextBlock)Root.FindName("LblDiskStat2");
+            _mDiskStat0         = (TextBlock)Root.FindName("MDiskStat0");
+            _mDiskStat1         = (TextBlock)Root.FindName("MDiskStat1");
+            _mDiskStat2         = (TextBlock)Root.FindName("MDiskStat2");
+            _mDiskAct           = (TextBlock)Root.FindName("MDiskAct");
+            _mDiskR             = (TextBlock)Root.FindName("MDiskR");
+            _mDiskW             = (TextBlock)Root.FindName("MDiskW");
 
+            _diskPeriodTrack.SizeChanged += delegate { PositionDiskPeriodPill(false); };
+            ((Button)Root.FindName("BtnDiskP1")).Click    += delegate { SelectDiskPeriod(0); };
+            ((Button)Root.FindName("BtnDiskP7")).Click    += delegate { SelectDiskPeriod(1); };
+            ((Button)Root.FindName("BtnDiskP30")).Click   += delegate { SelectDiskPeriod(2); };
+            ((Button)Root.FindName("BtnDiskSmart")).Click += delegate { SelectDiskPeriod(3); };
+            _btnSmartDriveCycle.Click += delegate { _smartDriveIdx++; _win.RenderFromHostSnapshot(); };
+
+            _netPeriodTrack  = (Grid)Root.FindName("NetPeriodTrack");
+            _netPeriodPillTx = (TranslateTransform)Root.FindName("NetPeriodPillTx");
+            _netPeriodLabels = new[]
+            {
+                (TextBlock)Root.FindName("LblNetP1"),
+                (TextBlock)Root.FindName("LblNetP7"),
+                (TextBlock)Root.FindName("LblNetP30")
+            };
             _mNetShare       = (TextBlock)Root.FindName("MNetShare");
-            _mNetKind        = (TextBlock)Root.FindName("MNetKind");
-            _mNetLink        = (TextBlock)Root.FindName("MNetLink");
+            _mNetRxTotal     = (TextBlock)Root.FindName("MNetRxTotal");
+            _mNetTxTotal     = (TextBlock)Root.FindName("MNetTxTotal");
+            _mNetSumTotal    = (TextBlock)Root.FindName("MNetSumTotal");
+            _mNetConn        = (TextBlock)Root.FindName("MNetConn");
             _mNetDown        = (TextBlock)Root.FindName("MNetDown");
             _mNetUp          = (TextBlock)Root.FindName("MNetUp");
             _colNetDown      = (ColumnDefinition)Root.FindName("ColNetDown");
             _colNetUp        = (ColumnDefinition)Root.FindName("ColNetUp");
             _barNetRatioGrid = (Grid)Root.FindName("BarNetRatioGrid");
+
+            _netPeriodTrack.SizeChanged += delegate
+            {
+                PanelWindow.MoveSegmentedPill(_netPeriodTrack, _netPeriodPillTx, 3, _netPeriodIdx, false, 116.0);
+            };
+            ((Button)Root.FindName("BtnNetP1")).Click  += delegate { SelectNetPeriod(0); };
+            ((Button)Root.FindName("BtnNetP7")).Click  += delegate { SelectNetPeriod(1); };
+            ((Button)Root.FindName("BtnNetP30")).Click += delegate { SelectNetPeriod(2); };
+        }
+
+        private void PositionDiskPeriodPill(bool animate)
+        {
+            double totalW = _diskPeriodTrack.ActualWidth > 10 ? _diskPeriodTrack.ActualWidth : 160.0;
+            // 列宽权重：1, 1, 1, 1.25（总计 4.25）
+            double[] weights = new[] { 1.0, 1.0, 1.0, 1.25 };
+            double sumW = 4.25;
+            double x = 0.0;
+            for (int i = 0; i < _diskPeriodIdx && i < weights.Length; i++) x += totalW * (weights[i] / sumW);
+            double pillW = totalW * (weights[_diskPeriodIdx] / sumW);
+            Border pill = (Border)Root.FindName("DiskPeriodPill");
+            if (pill != null) { pill.Width = pillW; pill.HorizontalAlignment = HorizontalAlignment.Left; }
+            if (animate && _win.IsVisible && PanelWindow.AnimationsAllowed)
+                _diskPeriodPillTx.BeginAnimation(TranslateTransform.XProperty, new System.Windows.Media.Animation.DoubleAnimation(x, TimeSpan.FromMilliseconds(200)) { EasingFunction = FluentAnim.SoftOut });
+            else
+            {
+                _diskPeriodPillTx.BeginAnimation(TranslateTransform.XProperty, null);
+                _diskPeriodPillTx.X = x;
+            }
+        }
+
+        private void SelectDiskPeriod(int idx)
+        {
+            if (idx == _diskPeriodIdx) return;
+            _diskPeriodIdx = idx;
+            PositionDiskPeriodPill(true);
+            if (idx == 3) _host.RefreshDiskSmartAsync(false);
+            _win.RenderFromHostSnapshot();
+        }
+
+        private void SelectNetPeriod(int idx)
+        {
+            if (idx == _netPeriodIdx) return;
+            _netPeriodIdx = idx;
+            PanelWindow.MoveSegmentedPill(_netPeriodTrack, _netPeriodPillTx, 3, _netPeriodIdx, _win.IsVisible && PanelWindow.AnimationsAllowed, 116.0);
+            _win.RenderFromHostSnapshot();
         }
 
         public void SelectTab(int idx)
@@ -204,6 +290,8 @@ namespace HwCharge
             {
                 _pendingTabIntro = true;
                 _activeTab = next;
+                if (next == 3) _host.RefreshDiskSmartAsync(false);
+                if (next == 3 || next == 4) _host.AcknowledgeMonitorTabFocus(next);
             }
             _win.RenderFromHostSnapshot();
         }
@@ -534,13 +622,16 @@ namespace HwCharge
             else if (_activeTab == 3) // 磁盘
             {
                 double totalMB = t.DiskReadMBs + t.DiskWriteMBs;
-                _txtHeroKind.Text = "系统盘读写";
+                _txtHeroKind.Text = "磁盘读写";
                 _txtHeroVal.Text = string.Format("{0:F1}", totalMB);
                 _txtHeroVal.Foreground = priBrush;
                 _txtHeroUnit.Text = "MB/s";
                 _txtHeroRightTop.Text = string.Format("活动 {0}%", t.DiskActivePct);
                 _txtHeroRightTop.Foreground = priBrush;
-                _txtHeroRightSub.Text = (t.DiskCTotalGb > 1) ? string.Format("C 盘可用 {0:F0} GB", t.DiskCFreeGb) : "--";
+                int drvCnt = (s.Drives != null) ? s.Drives.Count : 0;
+                _txtHeroRightSub.Text = (drvCnt > 1)
+                    ? string.Format("共 {0} 个分区", drvCnt)
+                    : ((t.DiskCTotalGb > 1) ? string.Format("可用 {0:F0} GB", t.DiskCFreeGb) : "--");
                 _txtHeroRightSub.Foreground = mutedBrush;
 
                 _dotLegendPri.Fill = accentBrush;
@@ -550,22 +641,141 @@ namespace HwCharge
 
                 Charts.DrawDualSparkline(_chartCanvas, s.DiskReadHist, accent, s.DiskWriteHist, chg, 15.0, 304, 60, " MB/s", mutedBrush, false);
 
-                if (t.DiskCTotalGb > 1)
+                // 1. 多盘空间渲染
+                _diskDrivesHost.Children.Clear();
+                List<LogicalDriveSample> drives = s.Drives;
+                if (drives != null && drives.Count > 0)
+                {
+                    bool compact = drives.Count >= 2;
+                    for (int i = 0; i < drives.Count; i++)
+                    {
+                        LogicalDriveSample d = drives[i];
+                        if (d == null) continue;
+                        Brush barBrush = d.IsLowSpace ? turboBrush : (d.UsedPct >= 85 ? warnBrush : accentBrush);
+                        Brush valBrush = d.IsLowSpace ? turboBrush : priBrush;
+                        string rightTxt = string.Format("余 {0:F0}/{1:F0} GB · {2}%", d.FreeGb, d.TotalGb, d.UsedPct);
+                        double ratio = Math.Max(0.02, Math.Min(1.0, d.UsedPct / 100.0));
+
+                        StackPanel row = new StackPanel { Margin = new Thickness(0, i == 0 ? 0 : (compact ? 4 : 6), 0, 0) };
+                        Grid hdr = new Grid { Margin = new Thickness(0, 0, 0, compact ? 2.5 : 5) };
+                        hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                        hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                        TextBlock lbl = new TextBlock
+                        {
+                            Text = string.IsNullOrEmpty(d.Label) ? (d.Letter + " 盘") : (d.Letter + " " + d.Label),
+                            FontSize = compact ? 11 : 12,
+                            FontWeight = FontWeights.SemiBold,
+                            Foreground = priBrush,
+                            TextTrimming = TextTrimming.CharacterEllipsis
+                        };
+                        Grid.SetColumn(lbl, 0);
+                        hdr.Children.Add(lbl);
+                        TextBlock val = new TextBlock
+                        {
+                            Text = rightTxt,
+                            FontSize = compact ? 10.5 : 11.5,
+                            FontWeight = FontWeights.SemiBold,
+                            Foreground = valBrush,
+                            Margin = new Thickness(8, 0, 0, 0)
+                        };
+                        Typography.SetNumeralAlignment(val, FontNumeralAlignment.Tabular);
+                        Grid.SetColumn(val, 1);
+                        hdr.Children.Add(val);
+                        row.Children.Add(hdr);
+
+                        Grid bar = new Grid { Height = compact ? 4.5 : 6.0 };
+                        bar.Children.Add(new Border { CornerRadius = new CornerRadius(2.5), Background = trackBg });
+                        Grid fg = new Grid();
+                        fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio, GridUnitType.Star) });
+                        fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.001, 1.0 - ratio), GridUnitType.Star) });
+                        Border fill = new Border { CornerRadius = new CornerRadius(2.5), Background = barBrush };
+                        Grid.SetColumn(fill, 0);
+                        fg.Children.Add(fill);
+                        bar.Children.Add(fg);
+                        row.Children.Add(bar);
+                        if (playIntro) FluentAnim.ScaleBarX(fill, true, 300, i * 30);
+                        _diskDrivesHost.Children.Add(row);
+                    }
+                }
+                else if (t.DiskCTotalGb > 1)
                 {
                     double used = Math.Max(0, t.DiskCTotalGb - t.DiskCFreeGb);
-                    double ratio = Math.Max(0.02, Math.Min(1.0, used / t.DiskCTotalGb));
-                    _mDiskPct.Text   = string.Format("已用 {0}%", (int)Math.Round(ratio * 100.0));
-                    _mDiskUsed.Text  = string.Format("{0:F0} GB", used);
-                    _mDiskFree.Text  = string.Format("{0:F0} GB", t.DiskCFreeGb);
-                    _mDiskTotal.Text = string.Format("{0:F0} GB", t.DiskCTotalGb);
-                    _colDiskUsed.Width = new GridLength(ratio, GridUnitType.Star);
-                    _colDiskFree.Width = new GridLength(Math.Max(0.001, 1.0 - ratio), GridUnitType.Star);
-                    if (playIntro) FluentAnim.ScaleBarX(_barDiskUsed, true, 340, 40);
+                    int pct = Math.Max(0, Math.Min(100, (int)Math.Round(used * 100.0 / t.DiskCTotalGb)));
+                    double ratio = Math.Max(0.02, Math.Min(1.0, pct / 100.0));
+                    StackPanel row = new StackPanel();
+                    Grid hdr = new Grid { Margin = new Thickness(0, 0, 0, 5) };
+                    hdr.Children.Add(new TextBlock { Text = "C 盘", FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = priBrush });
+                    hdr.Children.Add(new TextBlock { Text = string.Format("余 {0:F0}/{1:F0} GB · {2}%", t.DiskCFreeGb, t.DiskCTotalGb, pct), FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = priBrush, HorizontalAlignment = HorizontalAlignment.Right });
+                    row.Children.Add(hdr);
+                    Grid bar = new Grid { Height = 6 };
+                    bar.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = trackBg });
+                    Grid fg = new Grid();
+                    fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio, GridUnitType.Star) });
+                    fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.001, 1.0 - ratio), GridUnitType.Star) });
+                    Border fill = new Border { CornerRadius = new CornerRadius(3), Background = accentBrush };
+                    Grid.SetColumn(fill, 0);
+                    fg.Children.Add(fill);
+                    bar.Children.Add(fg);
+                    row.Children.Add(bar);
+                    _diskDrivesHost.Children.Add(row);
+                }
+
+                // 2. 1天 / 7天 / 30天 / SMART 统计区
+                PositionDiskPeriodPill(false);
+                for (int i = 0; i < _diskPeriodLabels.Length; i++)
+                {
+                    _diskPeriodLabels[i].Foreground = (i == _diskPeriodIdx) ? priBrush : secBrush;
+                    _diskPeriodLabels[i].FontWeight = (i == _diskPeriodIdx) ? FontWeights.SemiBold : FontWeights.Normal;
+                }
+
+                if (_diskPeriodIdx == 3)
+                {
+                    _lblDiskStatTitle.Text = "SMART";
+                    _lblDiskStat0.Text = "硬件累计读";
+                    _lblDiskStat1.Text = "硬件累计写";
+                    _lblDiskStat2.Text = "健康 · 盘温";
+                    List<PhysicalDiskSmartSample> smarts = s.DiskSmarts;
+                    if (smarts != null && smarts.Count > 0)
+                    {
+                        int sel = _smartDriveIdx % smarts.Count;
+                        PhysicalDiskSmartSample sm = smarts[sel];
+                        _btnSmartDriveCycle.Visibility = (smarts.Count > 1) ? Visibility.Visible : Visibility.Collapsed;
+                        _txtSmartDriveBadge.Text = string.Format("盘 {0}/{1}", sel + 1, smarts.Count);
+                        _mDiskStat0.Text = DiskSmartProvider.FormatBytesAuto(sm.DataReadGb);
+                        _mDiskStat1.Text = DiskSmartProvider.FormatBytesAuto(sm.DataWrittenGb);
+                        string hStr = (sm.HealthPct >= 0) ? (sm.HealthPct + "%") : "--";
+                        string tStr = (sm.TempC > 0) ? (sm.TempC + "℃") : "--";
+                        _mDiskStat2.Text = hStr + " · " + tStr;
+                        _mDiskStat0.Foreground = priBrush;
+                        _mDiskStat1.Foreground = priBrush;
+                        _mDiskStat2.Foreground = sm.HasWarning ? turboBrush : priBrush;
+                    }
+                    else
+                    {
+                        _btnSmartDriveCycle.Visibility = Visibility.Collapsed;
+                        _mDiskStat0.Text = _mDiskStat1.Text = _mDiskStat2.Text = "--";
+                        _mDiskStat0.Foreground = _mDiskStat1.Foreground = _mDiskStat2.Foreground = mutedBrush;
+                    }
                 }
                 else
                 {
-                    _mDiskPct.Text = _mDiskUsed.Text = _mDiskFree.Text = _mDiskTotal.Text = "--";
+                    _btnSmartDriveCycle.Visibility = Visibility.Collapsed;
+                    _lblDiskStatTitle.Text = "读写统计";
+                    _lblDiskStat0.Text = "累计读取";
+                    _lblDiskStat1.Text = "累计写入";
+                    _lblDiskStat2.Text = "合计";
+                    UsageSummary u = s.Usage ?? new UsageSummary();
+                    long rb = (_diskPeriodIdx == 0) ? u.DiskR1d : ((_diskPeriodIdx == 1) ? u.DiskR7d : u.DiskR30d);
+                    long wb = (_diskPeriodIdx == 0) ? u.DiskW1d : ((_diskPeriodIdx == 1) ? u.DiskW7d : u.DiskW30d);
+                    _mDiskStat0.Text = DiskSmartProvider.FormatBytesFromLong(rb);
+                    _mDiskStat1.Text = DiskSmartProvider.FormatBytesFromLong(wb);
+                    _mDiskStat2.Text = DiskSmartProvider.FormatBytesFromLong(rb + wb);
+                    _mDiskStat0.Foreground = priBrush;
+                    bool hiWrite = (_diskPeriodIdx == 0 && wb >= 200L * 1024 * 1024 * 1024);
+                    _mDiskStat1.Foreground = hiWrite ? warnBrush : priBrush;
+                    _mDiskStat2.Foreground = priBrush;
                 }
+
                 _mDiskAct.Text = t.DiskActivePct + "%";
                 _mDiskR.Text   = string.Format("{0:F1} MB/s", Math.Max(t.DiskReadMBs, GetPeak(s.DiskReadHist)));
                 _mDiskW.Text   = string.Format("{0:F1} MB/s", Math.Max(t.DiskWriteMBs, GetPeak(s.DiskWriteHist)));
@@ -597,27 +807,56 @@ namespace HwCharge
 
                 Charts.DrawDualSparkline(_chartCanvas, s.NetDownHist, accent, s.NetUpHist, eco, 200.0, 304, 60, " KB/s", mutedBrush, false);
 
-                double sumDn = SumPositive(s.NetDownHist);
-                double sumUp = SumPositive(s.NetUpHist);
-                double sumAll = sumDn + sumUp;
-                if (sumAll > 1.0)
+                PanelWindow.MoveSegmentedPill(_netPeriodTrack, _netPeriodPillTx, 3, _netPeriodIdx, false, 116.0);
+                for (int i = 0; i < _netPeriodLabels.Length; i++)
                 {
-                    double dnRatio = Math.Max(0.05, Math.Min(0.95, sumDn / sumAll));
-                    int dnPct = (int)Math.Round(sumDn * 100.0 / sumAll);
+                    _netPeriodLabels[i].Foreground = (i == _netPeriodIdx) ? priBrush : secBrush;
+                    _netPeriodLabels[i].FontWeight = (i == _netPeriodIdx) ? FontWeights.SemiBold : FontWeights.Normal;
+                }
+
+                UsageSummary nu = s.Usage ?? new UsageSummary();
+                long rxB = (_netPeriodIdx == 0) ? nu.NetRx1d : ((_netPeriodIdx == 1) ? nu.NetRx7d : nu.NetRx30d);
+                long txB = (_netPeriodIdx == 0) ? nu.NetTx1d : ((_netPeriodIdx == 1) ? nu.NetTx7d : nu.NetTx30d);
+                long sumB = rxB + txB;
+
+                if (sumB > 1024)
+                {
+                    double dnRatio = Math.Max(0.05, Math.Min(0.95, (double)rxB / sumB));
+                    int dnPct = (int)Math.Round(rxB * 100.0 / sumB);
                     _mNetShare.Text = string.Format("下行 {0}% · 上行 {1}%", dnPct, 100 - dnPct);
                     _colNetDown.Width = new GridLength(dnRatio, GridUnitType.Star);
                     _colNetUp.Width   = new GridLength(Math.Max(0.001, 1.0 - dnRatio), GridUnitType.Star);
                 }
                 else
                 {
-                    _mNetShare.Text = "等待流量";
-                    _colNetDown.Width = new GridLength(0.5, GridUnitType.Star);
-                    _colNetUp.Width   = new GridLength(0.5, GridUnitType.Star);
+                    double sumDn = SumPositive(s.NetDownHist);
+                    double sumUp = SumPositive(s.NetUpHist);
+                    double sumAll = sumDn + sumUp;
+                    if (sumAll > 1.0)
+                    {
+                        double dnRatio = Math.Max(0.05, Math.Min(0.95, sumDn / sumAll));
+                        int dnPct = (int)Math.Round(sumDn * 100.0 / sumAll);
+                        _mNetShare.Text = string.Format("下行 {0}% · 上行 {1}%", dnPct, 100 - dnPct);
+                        _colNetDown.Width = new GridLength(dnRatio, GridUnitType.Star);
+                        _colNetUp.Width   = new GridLength(Math.Max(0.001, 1.0 - dnRatio), GridUnitType.Star);
+                    }
+                    else
+                    {
+                        _mNetShare.Text = "流量占比";
+                        _colNetDown.Width = new GridLength(0.5, GridUnitType.Star);
+                        _colNetUp.Width   = new GridLength(0.5, GridUnitType.Star);
+                    }
                 }
                 if (playIntro) FluentAnim.ScaleBarX(_barNetRatioGrid, true, 340, 40);
 
-                _mNetKind.Text = string.IsNullOrEmpty(t.NetKind) ? "离线" : t.NetKind;
-                _mNetLink.Text = (t.NetConnected && t.NetLinkMbps > 0) ? (t.NetLinkMbps + " Mbps") : "--";
+                _mNetRxTotal.Text  = DiskSmartProvider.FormatBytesFromLong(rxB);
+                _mNetTxTotal.Text  = DiskSmartProvider.FormatBytesFromLong(txB);
+                _mNetSumTotal.Text = DiskSmartProvider.FormatBytesFromLong(sumB);
+                bool hiNet = (_netPeriodIdx == 0 && sumB >= 50L * 1024 * 1024 * 1024);
+                _mNetSumTotal.Foreground = hiNet ? warnBrush : priBrush;
+
+                string kindTxt = string.IsNullOrEmpty(t.NetKind) ? "离线" : t.NetKind;
+                _mNetConn.Text = (t.NetConnected && t.NetLinkMbps > 0) ? string.Format("{0} · {1}M", kindTxt, t.NetLinkMbps) : kindTxt;
                 _mNetDown.Text = FormatRate(Math.Max(t.NetDownKBs, GetPeak(s.NetDownHist)));
                 _mNetUp.Text   = FormatRate(Math.Max(t.NetUpKBs, GetPeak(s.NetUpHist)));
             }

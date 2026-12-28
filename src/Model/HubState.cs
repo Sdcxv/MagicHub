@@ -56,6 +56,17 @@ namespace HwCharge
         public int ActiveAfterburnerProfile;
         public int[] AfterburnerBindings;
 
+        public List<LogicalDriveSample> Drives;
+        public List<PhysicalDiskSmartSample> DiskSmarts;
+        public UsageSummary Usage;
+        public TrayIconStyle TrayIconStyle;
+        public TrayPulseKind TrayPulse;
+        public bool FocusHighLoad;
+        public bool FocusHighMem;
+        public bool FocusLowDisk;
+        public bool FocusSmartWarn;
+        public bool FocusHighUsage;
+
         public double[] CpuLoadHist;
         public double[] PowerHist;
         public double[] CpuPkgHist;
@@ -133,6 +144,14 @@ namespace HwCharge
         {
             list.Add(val);
             if (list.Count > _cap) list.RemoveAt(0);
+        }
+
+        public double[] CopyCpuLoad()
+        {
+            lock (_lock)
+            {
+                return _cpuLoad.ToArray();
+            }
         }
 
         public void CopyTo(HubState s)
