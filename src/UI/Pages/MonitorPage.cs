@@ -43,6 +43,8 @@ namespace HwCharge
         private readonly TextBlock _txtBatPctInfo, _txtBatHealth, _txtBatCap, _txtBatCycles;
         private readonly TextBlock _mDeskCpuPkg, _lblDeskPl1, _mDeskPl1, _lblDeskPl2, _mDeskPl2;
         private readonly StackPanel _blockDeskGpuPower;
+        private readonly StackPanel _blockDeskPowerExtra;
+        private readonly TextBlock _mDeskExtraFreq, _mDeskExtraTemp, _mDeskExtraRam;
         private readonly Border _divDeskPower;
         private readonly RowDefinition _rowDeskGpuPower;
         private readonly TextBlock _lblDeskGpuTitle, _mDeskGpuPwr, _lblDeskGpuMid, _mDeskGpuMid, _mDeskGpuShare;
@@ -176,6 +178,10 @@ namespace HwCharge
             _lblDeskPl2     = (TextBlock)Root.FindName("LblDeskPl2");
             _mDeskPl2       = (TextBlock)Root.FindName("MDeskPl2");
             _blockDeskGpuPower = (StackPanel)Root.FindName("BlockDeskGpuPower");
+            _blockDeskPowerExtra = (StackPanel)Root.FindName("BlockDeskPowerExtra");
+            _mDeskExtraFreq = (TextBlock)Root.FindName("MDeskExtraFreq");
+            _mDeskExtraTemp = (TextBlock)Root.FindName("MDeskExtraTemp");
+            _mDeskExtraRam  = (TextBlock)Root.FindName("MDeskExtraRam");
             _divDeskPower      = (Border)Root.FindName("DivDeskPower");
             _rowDeskGpuPower   = (RowDefinition)Root.FindName("RowDeskGpuPower");
             _lblDeskGpuTitle = (TextBlock)Root.FindName("LblDeskGpuTitle");
@@ -913,6 +919,14 @@ namespace HwCharge
             if (dg != null && dg.HotspotTempC > 0) temps.Add(new KeyValuePair<string, int>("显卡热点", dg.HotspotTempC));
             if (dg != null && dg.TempC > 0)        temps.Add(new KeyValuePair<string, int>(HomePageController.FormatShortGpuName(dg.Name), dg.TempC));
             if (t.CpuTempC > 0)                    temps.Add(new KeyValuePair<string, int>("处理器", t.CpuTempC));
+            if (s.DiskSmarts != null)
+            {
+                for (int i = 0; i < s.DiskSmarts.Count; i++)
+                {
+                    PhysicalDiskSmartSample ds = s.DiskSmarts[i];
+                    if (ds != null && ds.TempC > 0) temps.Add(new KeyValuePair<string, int>(ShortDiskName(ds.Model), ds.TempC));
+                }
+            }
             if (t.SocTempC > 0)                    temps.Add(new KeyValuePair<string, int>("供电模块", t.SocTempC));
             if (t.BoardTempC > 0)                  temps.Add(new KeyValuePair<string, int>("主板", t.BoardTempC));
             temps.Sort(delegate(KeyValuePair<string, int> a, KeyValuePair<string, int> b) { return b.Value.CompareTo(a.Value); });
@@ -972,6 +986,7 @@ namespace HwCharge
 
             if (dg != null)
             {
+                _blockDeskPowerExtra.Visibility = Visibility.Collapsed;
                 string shortName = HomePageController.FormatShortGpuName(dg.Name);
                 _txtHeroKind.Text = "核心功耗";
                 _txtHeroVal.Text = (totalW > 0.05) ? string.Format("{0:F1}", totalW) : "--";
@@ -1050,9 +1065,13 @@ namespace HwCharge
                 _lblDeskPl2.Text = "瞬时";
                 _mDeskPl1.Text = (s.Smu != null && s.Smu.Ok && s.Smu.EffectiveSustainedLimitW > 0.5) ? string.Format("{0:F0} W", s.Smu.EffectiveSustainedLimitW) : "--";
                 _mDeskPl2.Text = (s.Smu != null && s.Smu.Ok && s.Smu.FastLimit > 0.5) ? string.Format("{0:F0} W", s.Smu.FastLimit) : "--";
-                _divDeskPower.Visibility      = Visibility.Collapsed;
-                _rowDeskGpuPower.Height       = new GridLength(0);
+                _divDeskPower.Visibility      = Visibility.Visible;
+                _rowDeskGpuPower.Height       = new GridLength(1.15, GridUnitType.Star);
                 _blockDeskGpuPower.Visibility = Visibility.Collapsed;
+                _blockDeskPowerExtra.Visibility = Visibility.Visible;
+                _mDeskExtraFreq.Text = (t.CpuFreqGhz > 0.1) ? string.Format("{0:F2} GHz", t.CpuFreqGhz) : "--";
+                _mDeskExtraTemp.Text = (t.CpuTempC > 0) ? (t.CpuTempC + " ℃") : "--";
+                _mDeskExtraRam.Text  = (t.RamUsedGb > 0.1) ? (t.RamUsedGb.ToString("F1") + " GB") : "--";
             }
         }
 
@@ -1153,6 +1172,13 @@ namespace HwCharge
             if (f.Rpm == 0) return "停转";
             if (f.DutyPct >= 0) return f.DutyPct + "%";
             return "--";
+        }
+
+        private static string ShortDiskName(string model)
+        {
+            if (string.IsNullOrEmpty(model)) return "磁盘";
+            string s = model.Replace("TOSHIBA-", "").Trim();
+            return s.Length > 16 ? s.Substring(0, 16) : s;
         }
 
         private static string FormatRate(double kbs)

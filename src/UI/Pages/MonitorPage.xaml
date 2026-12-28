@@ -434,6 +434,29 @@
                                        Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Right"/>
                         </Grid>
                     </StackPanel>
+
+                    <StackPanel x:Name="BlockDeskPowerExtra" Grid.Row="2" VerticalAlignment="Center" Visibility="Collapsed">
+                        <TextBlock Text="平台状态" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,7"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="频率" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="MDeskExtraFreq" Text="--" FontSize="13" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="温度" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="MDeskExtraTemp" Text="--" FontSize="13" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="内存" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="MDeskExtraRam" Text="--" FontSize="13" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
                 </Grid>
             </Grid>
 

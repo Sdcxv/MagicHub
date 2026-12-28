@@ -74,6 +74,7 @@ namespace HwCharge
         private string _gateReason = "";
         private Timer _resumeTimer;
         private int _lastTempC = -1;
+        private int _lastTemp2C = -1;
         private DateTime _lastProbeUtc = DateTime.MinValue;
 
         public MorefineEcFanController(IRing0Bus bus)
@@ -103,6 +104,7 @@ namespace HwCharge
         public bool CanControl { get { lock (_lock) { return _canControl; } } }
         public string GateReason { get { lock (_lock) { return _gateReason; } } }
         public int LastTempC { get { lock (_lock) { return _lastTempC; } } }
+        public int LastTemp2C { get { lock (_lock) { return _lastTemp2C; } } }
 
         public static MorefineEcProbe Probe(IRing0Bus bus)
         {
@@ -165,18 +167,20 @@ namespace HwCharge
                 _gateReason = p.GateReason ?? "";
                 _lastProbeUtc = DateTime.UtcNow;
                 if (p.BusOk && p.ReadOk && p.TempC > 0 && p.TempC < 130) _lastTempC = p.TempC;
+                if (p.BusOk && p.ReadOk && p.Temp2C > 0 && p.Temp2C < 130) _lastTemp2C = p.Temp2C;
             }
         }
 
-        private bool ReadRaw(out byte mode, out byte duty, out byte tempC, out int rpm)
+        private bool ReadRaw(out byte mode, out byte duty, out byte tempC, out byte temp2C, out int rpm)
         {
-            mode = 0; duty = 0; tempC = 0; rpm = -1;
+            mode = 0; duty = 0; tempC = 0; temp2C = 0; rpm = -1;
             if (_bus == null || !_bus.IsAvailable) return false;
 
             byte lo, hi;
             if (!EcRead(_bus, 0x4A, out mode)) return false;
             if (!EcRead(_bus, 0x4B, out duty)) return false;
             if (!EcRead(_bus, 0x62, out tempC)) return false;
+            if (!EcRead(_bus, 0x72, out temp2C)) return false;
             if (!EcRead(_bus, 0x76, out lo)) return false;
             if (!EcRead(_bus, 0x77, out hi)) return false;
 
@@ -196,13 +200,15 @@ namespace HwCharge
                     return list;
                 }
 
-                byte mode, duty, tempC;
+                byte mode, duty, tempC, temp2C;
                 int rpm;
-                bool ok = ReadRaw(out mode, out duty, out tempC, out rpm);
+                bool ok = ReadRaw(out mode, out duty, out tempC, out temp2C, out rpm);
                 if (ok)
                 {
                     _canRead = true;
                     if (tempC > 0 && tempC < 130) _lastTempC = tempC;
+                    if (temp2C > 0 && temp2C < 130) _lastTemp2C = temp2C;
+                    if (temp2C > 0 && temp2C < 130) _lastTemp2C = temp2C;
                     // 高温急停兜底：即便 FanCurveService 因占空比未变跳过 SetDuty，ReadFans 也在 >=92°C 时立刻交还 EC 自动曲线
                     if (tempC >= EmergencyTempC && (_weEnteredManual || (_hasValidatedGate && mode == 1)))
                     {

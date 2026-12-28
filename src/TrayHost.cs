@@ -1066,6 +1066,11 @@ namespace HwCharge
                 if (tele.CpuPackageWatts <= 0.05 && desktopCpuW > 0.05) tele.CpuPackageWatts = desktopCpuW;
                 if ((Hw != null && Hw.MorefineFan != null && desktopCpuT > 0) || (tele.CpuTempC <= 0 && desktopCpuT > 0))
                     tele.CpuTempC = desktopCpuT;
+                if (Hw != null && Hw.MorefineFan != null)
+                {
+                    int m600T2 = Hw.MorefineFan.LastTemp2C;
+                    if (m600T2 > 0 && m600T2 < 130) tele.BoardTempC = m600T2;
+                }
                 LastTelemetry = tele;
                 bool canRefreshLimits = SmuTuner.IsInitialized || (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits);
                 if (canRefreshLimits && (now - _lastSmuRefreshUtc).TotalSeconds >= 4.0)
