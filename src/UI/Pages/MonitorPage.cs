@@ -41,10 +41,8 @@ namespace HwCharge
         private readonly Grid _panelLaptopPowerDetail, _panelDesktopPowerDetail;
         private readonly TextBlock _mPdPort, _mPdSpec, _mPdCap, _mBatElec;
         private readonly TextBlock _txtBatPctInfo, _txtBatHealth, _txtBatCap, _txtBatCycles;
-        private readonly TextBlock _mDeskCpuPkg, _lblDeskPl1, _mDeskPl1, _lblDeskPl2, _mDeskPl2;
+        private readonly TextBlock _lblDeskPl1, _mDeskPl1, _lblDeskPl2, _mDeskPl2, _mDeskPl3, _mDeskPl4;
         private readonly StackPanel _blockDeskGpuPower;
-        private readonly StackPanel _blockDeskPowerExtra;
-        private readonly TextBlock _mDeskExtraFreq, _mDeskExtraTemp, _mDeskExtraRam;
         private readonly Border _divDeskPower;
         private readonly RowDefinition _rowDeskGpuPower;
         private readonly TextBlock _lblDeskGpuTitle, _mDeskGpuPwr, _lblDeskGpuMid, _mDeskGpuMid, _mDeskGpuShare;
@@ -172,16 +170,13 @@ namespace HwCharge
             _txtBatHealth   = (TextBlock)Root.FindName("TxtBatHealth");
             _txtBatCap      = (TextBlock)Root.FindName("TxtBatCap");
             _txtBatCycles   = (TextBlock)Root.FindName("TxtBatCycles");
-            _mDeskCpuPkg    = (TextBlock)Root.FindName("MDeskCpuPkg");
             _lblDeskPl1     = (TextBlock)Root.FindName("LblDeskPl1");
             _mDeskPl1       = (TextBlock)Root.FindName("MDeskPl1");
             _lblDeskPl2     = (TextBlock)Root.FindName("LblDeskPl2");
             _mDeskPl2       = (TextBlock)Root.FindName("MDeskPl2");
+            _mDeskPl3       = (TextBlock)Root.FindName("MDeskPl3");
+            _mDeskPl4       = (TextBlock)Root.FindName("MDeskPl4");
             _blockDeskGpuPower = (StackPanel)Root.FindName("BlockDeskGpuPower");
-            _blockDeskPowerExtra = (StackPanel)Root.FindName("BlockDeskPowerExtra");
-            _mDeskExtraFreq = (TextBlock)Root.FindName("MDeskExtraFreq");
-            _mDeskExtraTemp = (TextBlock)Root.FindName("MDeskExtraTemp");
-            _mDeskExtraRam  = (TextBlock)Root.FindName("MDeskExtraRam");
             _divDeskPower      = (Border)Root.FindName("DivDeskPower");
             _rowDeskGpuPower   = (RowDefinition)Root.FindName("RowDeskGpuPower");
             _lblDeskGpuTitle = (TextBlock)Root.FindName("LblDeskGpuTitle");
@@ -986,7 +981,6 @@ namespace HwCharge
 
             if (dg != null)
             {
-                _blockDeskPowerExtra.Visibility = Visibility.Collapsed;
                 string shortName = HomePageController.FormatShortGpuName(dg.Name);
                 _txtHeroKind.Text = "核心功耗";
                 _txtHeroVal.Text = (totalW > 0.05) ? string.Format("{0:F1}", totalW) : "--";
@@ -1003,11 +997,12 @@ namespace HwCharge
 
                 Charts.DrawDualSeries(_chartCanvas, s.GpuPowerHist, gpuCol, s.CpuPkgHist, cpuCol, 0, 320.0, true, 304, 60, " W", muted, false);
 
-                _mDeskCpuPkg.Text = (cpuW > 0.05) ? string.Format("{0:F1} W", cpuW) : "--";
-                _lblDeskPl1.Text = (s.Smu != null && s.Smu.Ok) ? "PL1" : "持续";
-                _lblDeskPl2.Text = (s.Smu != null && s.Smu.Ok) ? "PL2" : "瞬时";
+                _lblDeskPl1.Text = "持续";
+                _lblDeskPl2.Text = "瞬时";
                 _mDeskPl1.Text = (s.Smu != null && s.Smu.Ok && s.Smu.EffectiveSustainedLimitW > 0.5) ? string.Format("{0:F0} W", s.Smu.EffectiveSustainedLimitW) : "--";
                 _mDeskPl2.Text = (s.Smu != null && s.Smu.Ok && s.Smu.FastLimit > 0.5)  ? string.Format("{0:F0} W", s.Smu.FastLimit) : "--";
+                _mDeskPl3.Text = (s.Smu != null && s.Smu.Ok && s.Smu.SlowLimit > 0.5) ? string.Format("{0:F0} W", s.Smu.SlowLimit) : "--";
+                _mDeskPl4.Text = (s.Smu != null && s.Smu.Ok && s.Smu.TctlTemp > 0.5) ? string.Format("{0:F0} ℃", s.Smu.TctlTemp) : "--";
 
                 _divDeskPower.Visibility      = Visibility.Visible;
                 _rowDeskGpuPower.Height       = new GridLength(1.15, GridUnitType.Star);
@@ -1060,18 +1055,15 @@ namespace HwCharge
 
                 Charts.DrawSparkline(_chartCanvas, s.CpuPkgHist, cpuCol, 0, 10.0, true, 304, 60, " W", muted);
 
-                _mDeskCpuPkg.Text = (cpuW > 0.05) ? string.Format("{0:F1} W", cpuW) : "--";
                 _lblDeskPl1.Text = "持续";
                 _lblDeskPl2.Text = "瞬时";
                 _mDeskPl1.Text = (s.Smu != null && s.Smu.Ok && s.Smu.EffectiveSustainedLimitW > 0.5) ? string.Format("{0:F0} W", s.Smu.EffectiveSustainedLimitW) : "--";
                 _mDeskPl2.Text = (s.Smu != null && s.Smu.Ok && s.Smu.FastLimit > 0.5) ? string.Format("{0:F0} W", s.Smu.FastLimit) : "--";
-                _divDeskPower.Visibility      = Visibility.Visible;
-                _rowDeskGpuPower.Height       = new GridLength(1.15, GridUnitType.Star);
+                _mDeskPl3.Text = (s.Smu != null && s.Smu.Ok && s.Smu.SlowLimit > 0.5) ? string.Format("{0:F0} W", s.Smu.SlowLimit) : "--";
+                _mDeskPl4.Text = (s.Smu != null && s.Smu.Ok && s.Smu.TctlTemp > 0.5) ? string.Format("{0:F0} ℃", s.Smu.TctlTemp) : "--";
+                _divDeskPower.Visibility      = Visibility.Collapsed;
+                _rowDeskGpuPower.Height       = new GridLength(0);
                 _blockDeskGpuPower.Visibility = Visibility.Collapsed;
-                _blockDeskPowerExtra.Visibility = Visibility.Visible;
-                _mDeskExtraFreq.Text = (t.CpuFreqGhz > 0.1) ? string.Format("{0:F2} GHz", t.CpuFreqGhz) : "--";
-                _mDeskExtraTemp.Text = (t.CpuTempC > 0) ? (t.CpuTempC + " ℃") : "--";
-                _mDeskExtraRam.Text  = (t.RamUsedGb > 0.1) ? (t.RamUsedGb.ToString("F1") + " GB") : "--";
             }
         }
 
