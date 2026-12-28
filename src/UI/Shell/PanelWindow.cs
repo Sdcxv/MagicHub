@@ -609,13 +609,19 @@ namespace HwCharge
             Show();
 
             // 窗口落到目标显示器后再按窗口实际 DPI 校准一次，避免系统 DPI 与窗口 DPI 不一致导致内容上下/左右被裁切
-            uint winDpi = GetDpiForWindow(hwnd);
-            double winScale = (winDpi >= 96) ? (winDpi / 96.0) : dpiScale;
+            double winScale = dpiScale;
+            try
+            {
+                uint winDpi = GetDpiForWindow(hwnd);
+                if (winDpi >= 96) winScale = winDpi / 96.0;
+            }
+            catch { }
             int finalW = (int)Math.Round(Width * winScale);
             int finalH = (int)Math.Round(Height * winScale);
-            if (finalW != physW || finalH != physH)
+            int finalMargin = (int)Math.Round(12.0 * winScale);
+            if (finalW != physW || finalH != physH || finalMargin != margin)
             {
-                ComputePanelPosition(screen, finalW, finalH, margin, out px, out py);
+                ComputePanelPosition(screen, finalW, finalH, finalMargin, out px, out py);
                 physW = finalW;
                 physH = finalH;
             }

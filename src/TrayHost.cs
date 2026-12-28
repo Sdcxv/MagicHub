@@ -17,7 +17,8 @@ namespace HwCharge
         private const int WM_POWERBROADCAST = 0x0218;
         private const int PBT_POWERSETTINGCHANGE = 0x8013;
         private const int PBT_APMRESUMEAUTOMATIC = 0x0012;
-        private static Guid GUID_CONSOLE_DISPLAY_STATE = new Guid("6fe69556-704a-47a0-8f24-c28d936fda47");
+        // 监听当前会话显示状态（支持本地与 RDP），不再用仅限物理主屏的 GUID_CONSOLE_DISPLAY_STATE
+        private static Guid GUID_SESSION_DISPLAY_STATUS = new Guid("2b84c20e-ad23-4ddf-93db-05ffbd7efca5");
 
         [StructLayout(LayoutKind.Sequential)]
         private struct POWERBROADCAST_SETTING
@@ -51,7 +52,7 @@ namespace HwCharge
                     if (wparam == PBT_POWERSETTINGCHANGE && m.LParam != IntPtr.Zero)
                     {
                         POWERBROADCAST_SETTING ps = (POWERBROADCAST_SETTING)Marshal.PtrToStructure(m.LParam, typeof(POWERBROADCAST_SETTING));
-                        if (ps.PowerSetting == GUID_CONSOLE_DISPLAY_STATE)
+                        if (ps.PowerSetting == GUID_SESSION_DISPLAY_STATUS)
                         {
                             if (ScreenStateChanged != null) ScreenStateChanged(ps.Data != 0);
                         }
@@ -188,7 +189,9 @@ namespace HwCharge
 
         public event Action StateUpdated;
 
-        private bool _isScreenOn = true;
+        private volatile bool _isScreenOn = true;
+        private volatile bool _isSessionDisconnected;
+        private volatile bool _isSessionLocked;
         private DateTime? _screenOffUtc;
         private int _screenOffMwh = -1;
         private bool _screenOffOnAc = true;
@@ -250,7 +253,7 @@ namespace HwCharge
             _msgWin = new PowerMessageWindow();
             _msgWin.ScreenStateChanged += OnScreenStateChanged;
             _msgWin.SystemResumed += OnSystemResumed;
-            _powerNotifyHandle = RegisterPowerSettingNotification(_msgWin.Handle, ref GUID_CONSOLE_DISPLAY_STATE, 0);
+            _powerNotifyHandle = RegisterPowerSettingNotification(_msgWin.Handle, ref GUID_SESSION_DISPLAY_STATUS, 0);
 
             _trayIcon = new NativeTrayIcon();
             _trayIcon.LeftClick += delegate { _dispatcher.BeginInvoke((Action)ToggleFlyout); };
@@ -304,6 +307,7 @@ namespace HwCharge
             SystemEvents.PowerModeChanged += OnPowerModeChanged;
             SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+            SystemEvents.SessionSwitch += OnSessionSwitch;
 
             StartShowListenerThread();
 
@@ -630,11 +634,28 @@ namespace HwCharge
             }
         }
 
+        private bool IsUiSessionActive()
+        {
+            if (_isSessionDisconnected || _isSessionLocked) return false;
+            // RDP 会话下物理显卡常报显示器关闭，只要远程会话已连接且未锁屏，任务栏就处于可见态
+            if (Forms.SystemInformation.TerminalServerSession) return true;
+            return _isScreenOn;
+        }
+
         private void OnTrayCpuTick()
         {
             if (_disposed) return;
             bool panelOpen = _panelVisible || (_flyout != null && _flyout.IsVisible);
             if (panelOpen) return;
+
+            bool uiActive = IsUiSessionActive();
+            bool needHeadlessFan = !uiActive
+                && Hw != null
+                && Hw.FanService != null
+                && !_fanAutoPaused
+                && EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl);
+            if (!uiActive && !needHeadlessFan) return;
+
             if (Interlocked.CompareExchange(ref _bgTickBusy, 1, 0) != 0) return;
 
             Task.Run(delegate
@@ -648,6 +669,18 @@ namespace HwCharge
                     {
                         if ((now - _lastSampleUtc).TotalMilliseconds < 1800) return;
                         _lastSampleUtc = now;
+                    }
+
+                    // 息屏/锁屏/RDP 断开时：跳过托盘绘图与磁盘/网络/电池轮询省电；仅在主动接管风扇时极轻量维持温控
+                    if (!uiActive)
+                    {
+                        if (needHeadlessFan)
+                        {
+                            double dummyW = 0.0;
+                            int dummyT = 0;
+                            RefreshDesktopSensorsAndTickFans(ref dummyW, ref dummyT, now);
+                        }
+                        return;
                     }
 
                     int load = HardwareControls.ReadCpuLoadFast();
@@ -991,8 +1024,6 @@ namespace HwCharge
                 if ((Hw != null && Hw.MorefineFan != null && desktopCpuT > 0) || (tele.CpuTempC <= 0 && desktopCpuT > 0))
                     tele.CpuTempC = desktopCpuT;
                 LastTelemetry = tele;
-                int fastLoad = (int)Math.Round(Math.Max(0.0, Math.Min(100.0, tele.CpuLoadPct)));
-                _lastFastCpuLoad = fastLoad;
                 bool canRefreshLimits = SmuTuner.IsInitialized || (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits);
                 if (canRefreshLimits && (now - _lastSmuRefreshUtc).TotalSeconds >= 4.0)
                 {
@@ -2106,6 +2137,44 @@ namespace HwCharge
             }
         }
 
+        private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
+        {
+            if (_disposed) return;
+            switch (e.Reason)
+            {
+                case SessionSwitchReason.RemoteDisconnect:
+                case SessionSwitchReason.ConsoleDisconnect:
+                    _isSessionDisconnected = true;
+                    break;
+                case SessionSwitchReason.SessionLock:
+                    _isSessionLocked = true;
+                    break;
+                case SessionSwitchReason.RemoteConnect:
+                case SessionSwitchReason.ConsoleConnect:
+                    _isSessionDisconnected = false;
+                    _isSessionLocked = false;
+                    _isScreenOn = true;
+                    // RDP/本地会话重连后任务栏表面和 DPI 可能重建，强制刷新托盘图标
+                    _dispatcher.BeginInvoke((Action)delegate
+                    {
+                        if (_disposed) return;
+                        _lastIconKey = "";
+                        UpdateTrayVisuals(HasTrayError);
+                    });
+                    break;
+                case SessionSwitchReason.SessionUnlock:
+                    _isSessionLocked = false;
+                    _isScreenOn = true;
+                    _dispatcher.BeginInvoke((Action)delegate
+                    {
+                        if (_disposed) return;
+                        _lastIconKey = "";
+                        UpdateTrayVisuals(HasTrayError);
+                    });
+                    break;
+            }
+        }
+
         private void OnSystemResumed()
         {
             if ((DateTime.UtcNow - _lastWakeSyncUtc).TotalSeconds < 3) return;
@@ -2635,6 +2704,7 @@ namespace HwCharge
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
             SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+            SystemEvents.SessionSwitch -= OnSessionSwitch;
 
             _minuteTimer.Stop();
             _trayCpuTimer.Stop();

@@ -368,22 +368,35 @@ namespace HwCharge
             mod.uFlags = flags;
             bool ok = Shell_NotifyIconW(NIM_MODIFY, ref mod);
 
-            if (iconChanged)
+            if (!ok)
             {
-                if (!ok)
+                // 任务栏刷新、RDP 重连或 Explorer 短暂异常后 NIM_MODIFY 可能失败；无论图标还是文案更新都立刻尝试重注册
+                IntPtr hFallback = iconChanged ? newHIcon : _currentHIcon;
+                if (hFallback != IntPtr.Zero)
                 {
-                    // 任务栏刷新或 Explorer 短暂异常后 NIM_MODIFY 可能失败；尝试用新图标重新注册，避免图标永久停留在旧帧
                     NOTIFYICONDATAW add = CreateBaseData();
                     add.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
                     add.uCallbackMessage = WM_TRAYICON;
-                    add.hIcon = newHIcon;
+                    add.hIcon = hFallback;
                     add.szTip = cleanTip;
                     if (Shell_NotifyIconW(NIM_ADD, ref add))
                     {
                         _added = true;
                         ok = true;
                     }
+                    else
+                    {
+                        _added = false;
+                    }
                 }
+                else
+                {
+                    _added = false;
+                }
+            }
+
+            if (iconChanged)
+            {
                 if (ok)
                 {
                     if (_retiringHIcon != IntPtr.Zero) DestroyIcon(_retiringHIcon);
