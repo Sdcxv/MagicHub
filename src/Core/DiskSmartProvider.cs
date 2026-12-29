@@ -532,15 +532,17 @@ namespace HwCharge
                                     int life = data[o + 3];
                                     if (life >= 0 && life <= 100) { s.HealthPct = life; gotAny = true; }
                                 }
-                                else if (id == 0xA9)
+                                else if (id == 0xAD)
                                 {
-                                    // 部分 SATA SSD 没有 0xE7 磨损属性，改用 0xA9 的归一化寿命
-                                    if (s.HealthPct < 0 && data[o + 3] >= 0 && data[o + 3] <= 100) s.HealthPct = data[o + 3];
+                                    // 东芝/铠侠 SATA SSD 用 0xAD 的归一化擦除计数表示寿命：100=0%，200=100%
+                                    int eraseVal = data[o + 3];
+                                    if (eraseVal >= 100 && eraseVal <= 200) { s.HealthPct = Math.Min(100, eraseVal - 100); gotAny = true; }
                                 }
                                 else if (id == 0xF1 || id == 0xF2)
                                 {
                                     ulong units = (ulong)data[o + 5] | ((ulong)data[o + 6] << 8) | ((ulong)data[o + 7] << 16) | ((ulong)data[o + 8] << 24);
-                                    double gb = (units * 512.0) / (1024.0 * 1024.0 * 1024.0);
+                                    // 东芝 TR200 的 0xF1/0xF2 原始值以 32 MB 为单位
+                                    double gb = (units * 32.0) / 1024.0;
                                     if (id == 0xF1) s.DataWrittenGb = Math.Round(gb, 1);
                                     else s.DataReadGb = Math.Round(gb, 1);
                                     gotAny = true;
@@ -576,7 +578,7 @@ namespace HwCharge
             for (int i = 0; i < list.Count; i++)
             {
                 PhysicalDiskSmartSample s = list[i];
-                if (s == null || (s.DataReadGb >= 0 && s.DataWrittenGb >= 0)) continue;
+                if (s == null || s.DataReadGb >= 0 || s.DataWrittenGb >= 0) continue;
                 try
                 {
                     IntPtr h = CreateFileW(
