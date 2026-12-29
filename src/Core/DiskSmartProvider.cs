@@ -32,6 +32,7 @@ namespace HwCharge
         public double DataWrittenGb;   // < 0 表示不可用
         public long PowerOnHours;      // < 0 表示不可用
         public byte CriticalWarning;
+        public bool DataFromHost;      // 读写累计来自系统性能计数器而非硬盘 SMART
 
         public bool HasWarning
         {
@@ -279,6 +280,9 @@ namespace HwCharge
                 // SATA SSD/HDD 的完整 SMART 数据可能只出现在 root\wmi 的 FailurePredictData 中
                 EnrichFromFailurePredictData(list);
 
+                // 仍缺累计读写时，用物理盘性能计数器补齐（标记为系统累计，不冒充硬盘 SMART）
+                EnrichFromDiskPerformance(list);
+
                 // 仍未拿到盘温时，再走 Windows 存储温度属性；部分 SATA SSD 只能从这里拿到温度
                 EnrichFromStorageTemperature(list);
 
@@ -304,7 +308,8 @@ namespace HwCharge
                     DataReadGb = s.DataReadGb,
                     DataWrittenGb = s.DataWrittenGb,
                     PowerOnHours = s.PowerOnHours,
-                    CriticalWarning = s.CriticalWarning
+                    CriticalWarning = s.CriticalWarning,
+                    DataFromHost = s.DataFromHost
                 });
             }
             return copy;
@@ -564,6 +569,43 @@ namespace HwCharge
                 if (model.Length > 0 && inst.IndexOf(model, StringComparison.OrdinalIgnoreCase) >= 0) return list[i];
             }
             return null;
+        }
+
+        private static void EnrichFromDiskPerformance(List<PhysicalDiskSmartSample> list)
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                PhysicalDiskSmartSample s = list[i];
+                if (s == null || (s.DataReadGb >= 0 && s.DataWrittenGb >= 0)) continue;
+                try
+                {
+                    IntPtr h = CreateFileW(
+                        @"\\.\PhysicalDrive" + s.DriveIndex.ToString(),
+                        0,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE,
+                        IntPtr.Zero,
+                        OPEN_EXISTING,
+                        0,
+                        IntPtr.Zero);
+                    if (h == IntPtr.Zero || h == INVALID_HANDLE) continue;
+                    try
+                    {
+                        byte[] outBuf = new byte[128];
+                        uint ret;
+                        if (!DeviceIoControl(h, IOCTL_DISK_PERFORMANCE, null, 0, outBuf, outBuf.Length, out ret, IntPtr.Zero) || ret < 16)
+                            continue;
+                        long rb = BitConverter.ToInt64(outBuf, 0);
+                        long wb = BitConverter.ToInt64(outBuf, 8);
+                        if (rb < 0 || wb < 0) continue;
+                        double gb = 1024.0 * 1024.0 * 1024.0;
+                        s.DataReadGb = Math.Round(rb / gb, 1);
+                        s.DataWrittenGb = Math.Round(wb / gb, 1);
+                        s.DataFromHost = true;
+                    }
+                    finally { CloseHandle(h); }
+                }
+                catch { }
+            }
         }
 
         private static void EnrichFromStorageTemperature(List<PhysicalDiskSmartSample> list)

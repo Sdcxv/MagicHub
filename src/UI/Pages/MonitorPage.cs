@@ -740,6 +740,8 @@ namespace HwCharge
                     {
                         int sel = _smartDriveIdx % smarts.Count;
                         PhysicalDiskSmartSample sm = smarts[sel];
+                        _lblDiskStat0.Text = sm.DataFromHost ? "系统累计读" : "硬件累计读";
+                        _lblDiskStat1.Text = sm.DataFromHost ? "系统累计写" : "硬件累计写";
                         _btnSmartDriveCycle.Visibility = (smarts.Count > 1) ? Visibility.Visible : Visibility.Collapsed;
                         _txtSmartDriveBadge.Text = string.Format("盘 {0}/{1}", sel + 1, smarts.Count);
                         _mDiskStat0.Text = DiskSmartProvider.FormatBytesAuto(sm.DataReadGb);
