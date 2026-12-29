@@ -1980,13 +1980,23 @@ namespace HwCharge
                 double dtSec = (_lastUsageSampleUtc == DateTime.MinValue) ? 2.0 : (nowUtc - _lastUsageSampleUtc).TotalSeconds;
                 _lastUsageSampleUtc = nowUtc;
 
-                long netRx, netTx;
-                if (HardwareControls.GetLastPhysicalNetworkTotals(out netRx, out netTx))
-                    _usage.UpdateNetworkTotals(netRx, netTx, nowLocal, nowUtc);
+                long netDeltaRx, netDeltaTx;
+                if (HardwareControls.ConsumePhysicalNetworkDeltas(out netDeltaRx, out netDeltaTx))
+                    _usage.AddNetworkDelta(netDeltaRx, netDeltaTx, nowLocal, nowUtc);
 
-                long diskReadB, diskWriteB;
-                bool ioctlOk = DiskSmartProvider.ReadPhysicalDiskTotalBytes(out diskReadB, out diskWriteB);
-                _usage.UpdateDiskTotals(ioctlOk, diskReadB, diskWriteB, diskR, diskW, dtSec, nowLocal, nowUtc);
+                long diskDeltaR, diskDeltaW;
+                if (HardwareControls.ConsumePhysicalDiskDeltas(out diskDeltaR, out diskDeltaW))
+                {
+                    _usage.AddDiskDelta(diskDeltaR, diskDeltaW, nowLocal, nowUtc);
+                }
+                else
+                {
+                    // 当 IOCTL 未产生增量（或仅走了 PerformanceCounter 兜底）时，仅在有速率时平滑记账
+                    long diskReadB, diskWriteB;
+                    bool ioctlOk = DiskSmartProvider.ReadPhysicalDiskTotalBytes(out diskReadB, out diskWriteB);
+                    if (!ioctlOk)
+                        _usage.UpdateDiskTotals(false, 0, 0, diskR, diskW, dtSec, nowLocal, nowUtc);
+                }
 
                 _lastUsage = _usage.GetSummary(nowLocal);
                 _lastDrives = DiskSmartProvider.ReadLogicalDrives(false);

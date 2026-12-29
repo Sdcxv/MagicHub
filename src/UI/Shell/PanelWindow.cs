@@ -44,21 +44,10 @@ namespace HwCharge
         [DllImport("dwmapi.dll", PreserveSig = true)]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
-        [DllImport("user32.dll")]
-        private static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
-
-        [DllImport("shcore.dll")]
-        private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
-
-        [DllImport("user32.dll")]
-        private static extern uint GetDpiForWindow(IntPtr hwnd);
-
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
-        [StructLayout(LayoutKind.Sequential)]
-        private struct POINT { public int X; public int Y; }
-
+        private const int WM_DPICHANGED = 0x02E0;
         private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
         private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
         private const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
@@ -318,9 +307,49 @@ namespace HwCharge
         {
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
             HwndSource src = HwndSource.FromHwnd(hwnd);
-            if (src != null && src.CompositionTarget != null)
-                src.CompositionTarget.BackgroundColor = Colors.Transparent;
+            if (src != null)
+            {
+                if (src.CompositionTarget != null)
+                    src.CompositionTarget.BackgroundColor = Colors.Transparent;
+                src.AddHook(WndProcHook);
+            }
             ApplyDwmBackdrop(hwnd);
+        }
+
+        private IntPtr WndProcHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg == WM_DPICHANGED && IsVisible)
+            {
+                Dispatcher.BeginInvoke((Action)delegate
+                {
+                    if (!IsVisible) return;
+                    RecalibrateWindowAfterDpiChange();
+                });
+            }
+            return IntPtr.Zero;
+        }
+
+        private void RecalibrateWindowAfterDpiChange()
+        {
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            MonitorAnchorInfo anchor = TaskbarAnchorHelper.GetAnchorForWindow(hwnd);
+            double winScale = TaskbarAnchorHelper.GetWindowDpiScale(hwnd, anchor.DpiScale);
+            double clampedH = TaskbarAnchorHelper.ClampPanelDipHeight(anchor, _lastTargetHeight, winScale);
+
+            MinWidth = 360.0; MaxWidth = 360.0; Width = 360.0;
+            MinHeight = clampedH; MaxHeight = clampedH; Height = clampedH;
+            if (_shellRoot != null) _shellRoot.Height = clampedH;
+
+            int physW = (int)Math.Round(360.0 * winScale);
+            int physH = (int)Math.Round(clampedH * winScale);
+            TaskbarAnchorHelper.RECT cur;
+            int px, py;
+            if (TaskbarAnchorHelper.TryGetWindowRect(hwnd, out cur))
+                TaskbarAnchorHelper.ComputeResizedPhysicalPos(anchor, cur, physW, physH, winScale, out px, out py);
+            else
+                TaskbarAnchorHelper.ComputePanelPhysicalPos(anchor, physW, physH, winScale, out px, out py);
+            SetWindowPos(hwnd, IntPtr.Zero, px, py, physW, physH, SWP_NOZORDER | SWP_NOACTIVATE);
         }
 
         private void ApplyDwmBackdrop(IntPtr hwnd)
@@ -594,36 +623,32 @@ namespace HwCharge
             if (_currentPage == PanelPage.Settings) _settingsPage.OnNavigatedTo();
             RenderFromHostSnapshot();
 
-            System.Drawing.Point mouse = Forms.Control.MousePosition;
-            Forms.Screen screen = Forms.Screen.FromPoint(mouse);
-            double dpiScale = GetScreenDpiScale(mouse);
+            TaskbarAnchorHelper.POINT cursor = TaskbarAnchorHelper.GetPhysicalCursorPos();
+            MonitorAnchorInfo anchor = TaskbarAnchorHelper.GetAnchorForPoint(cursor);
+            double dpiScale = anchor.DpiScale;
+            double clampedH = TaskbarAnchorHelper.ClampPanelDipHeight(anchor, _lastTargetHeight, dpiScale);
+            ApplyDipDimensions(clampedH);
 
-            int physW = (int)Math.Round(Width * dpiScale);
-            int physH = (int)Math.Round(Height * dpiScale);
-            int margin = (int)Math.Round(12.0 * dpiScale);
+            int physW = (int)Math.Round(360.0 * dpiScale);
+            int physH = (int)Math.Round(clampedH * dpiScale);
             int px, py;
-            ComputePanelPosition(screen, physW, physH, margin, out px, out py);
+            TaskbarAnchorHelper.ComputePanelPhysicalPos(anchor, physW, physH, dpiScale, out px, out py);
 
             IntPtr hwnd = new WindowInteropHelper(this).EnsureHandle();
             SetWindowPos(hwnd, IntPtr.Zero, px, py, physW, physH, SWP_NOZORDER | SWP_NOACTIVATE);
             Show();
 
-            // 窗口落到目标显示器后再按窗口实际 DPI 校准一次，避免系统 DPI 与窗口 DPI 不一致导致内容上下/左右被裁切
-            double winScale = dpiScale;
-            try
+            // 窗口落到目标显示器后再按窗口实际 DPI 校准一次，彻底杜绝跨屏/RDP 缩放裁切
+            double winScale = TaskbarAnchorHelper.GetWindowDpiScale(hwnd, dpiScale);
+            double finalH = TaskbarAnchorHelper.ClampPanelDipHeight(anchor, _lastTargetHeight, winScale);
+            if (Math.Abs(finalH - clampedH) > 0.5) ApplyDipDimensions(finalH);
+            int finalW = (int)Math.Round(360.0 * winScale);
+            int finalPhysH = (int)Math.Round(finalH * winScale);
+            if (finalW != physW || finalPhysH != physH)
             {
-                uint winDpi = GetDpiForWindow(hwnd);
-                if (winDpi >= 96) winScale = winDpi / 96.0;
-            }
-            catch { }
-            int finalW = (int)Math.Round(Width * winScale);
-            int finalH = (int)Math.Round(Height * winScale);
-            int finalMargin = (int)Math.Round(12.0 * winScale);
-            if (finalW != physW || finalH != physH || finalMargin != margin)
-            {
-                ComputePanelPosition(screen, finalW, finalH, finalMargin, out px, out py);
+                TaskbarAnchorHelper.ComputePanelPhysicalPos(anchor, finalW, finalPhysH, winScale, out px, out py);
                 physW = finalW;
-                physH = finalH;
+                physH = finalPhysH;
             }
             SetWindowPos(hwnd, IntPtr.Zero, px, py, physW, physH, SWP_NOZORDER);
             Activate();
@@ -634,37 +659,19 @@ namespace HwCharge
             _noticeTimer.Start();
         }
 
-        private static void ComputePanelPosition(Forms.Screen screen, int physW, int physH, int margin, out int px, out int py)
+        private void ApplyDipDimensions(double dipH)
         {
-            System.Drawing.Rectangle wa = screen.WorkingArea;
-            if (wa.Top > screen.Bounds.Top)
+            if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+            if (Math.Abs(Width - 360.0) > 0.5 || Math.Abs(MinWidth - 360.0) > 0.5 || Math.Abs(MaxWidth - 360.0) > 0.5)
             {
-                px = wa.Right - margin - physW;
-                py = wa.Top + margin;
+                MinWidth = 360.0; MaxWidth = 360.0; Width = 360.0;
             }
-            else if (wa.Left > screen.Bounds.Left)
+            if (Math.Abs(Height - dipH) > 0.5 || Math.Abs(MinHeight - dipH) > 0.5 || Math.Abs(MaxHeight - dipH) > 0.5)
             {
-                px = wa.Left + margin;
-                py = Math.Max(wa.Top + margin, wa.Bottom - margin - physH);
+                MinHeight = dipH; MaxHeight = dipH; Height = dipH;
             }
-            else
-            {
-                px = Math.Max(wa.Left + margin, wa.Right - margin - physW);
-                py = Math.Max(wa.Top + margin, wa.Bottom - margin - physH);
-            }
-        }
-
-        private static double GetScreenDpiScale(System.Drawing.Point pt)
-        {
-            try
-            {
-                IntPtr hMon = MonitorFromPoint(new POINT { X = pt.X, Y = pt.Y }, 2);
-                uint dx, dy;
-                if (hMon != IntPtr.Zero && GetDpiForMonitor(hMon, 0, out dx, out dy) == 0 && dx >= 96)
-                    return dx / 96.0;
-            }
-            catch { }
-            return 1.0;
+            if (_shellRoot != null && Math.Abs(_shellRoot.Height - dipH) > 0.5)
+                _shellRoot.Height = dipH;
         }
 
         public void HideFlyout()
@@ -724,49 +731,38 @@ namespace HwCharge
 
         private void ApplyAdaptiveHeight(HubState s)
         {
-            double targetH = 520.0;
+            double desiredH = 520.0;
             if (_currentPage == PanelPage.Control && _homePage != null)
-                targetH = _homePage.PreferredPanelHeight;
+                desiredH = _homePage.PreferredPanelHeight;
 
-            _lastTargetHeight = targetH;
-            if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
-            if (Math.Abs(Width - 360.0) > 0.5 || Math.Abs(MinWidth - 360.0) > 0.5 || Math.Abs(MaxWidth - 360.0) > 0.5)
+            _lastTargetHeight = desiredH;
+            IntPtr hwnd = new WindowInteropHelper(this).Handle;
+            double targetH = desiredH;
+            if (IsVisible && hwnd != IntPtr.Zero)
             {
-                MinWidth = 360.0;
-                MaxWidth = 360.0;
-                Width = 360.0;
-            }
-            if (Math.Abs(Height - targetH) > 0.5 || Math.Abs(MinHeight - targetH) > 0.5 || Math.Abs(MaxHeight - targetH) > 0.5)
-            {
-                if (IsVisible)
+                MonitorAnchorInfo anchor = TaskbarAnchorHelper.GetAnchorForWindow(hwnd);
+                double winScale = TaskbarAnchorHelper.GetWindowDpiScale(hwnd, anchor.DpiScale);
+                targetH = TaskbarAnchorHelper.ClampPanelDipHeight(anchor, desiredH, winScale);
+
+                bool heightChanged = Math.Abs(Height - targetH) > 0.5 || Math.Abs(MinHeight - targetH) > 0.5 || Math.Abs(MaxHeight - targetH) > 0.5;
+                ApplyDipDimensions(targetH);
+                if (heightChanged)
                 {
-                    double nextTop = Top + (Height - targetH);
-                    try
-                    {
-                        double dpi = 1.0;
-                        PresentationSource src = PresentationSource.FromVisual(this);
-                        if (src != null && src.CompositionTarget != null)
-                            dpi = src.CompositionTarget.TransformToDevice.M22;
-                        if (dpi <= 0.1) dpi = 1.0;
-                        System.Drawing.Point center = new System.Drawing.Point(
-                            (int)Math.Round((Left + Width * 0.5) * dpi),
-                            (int)Math.Round((Top + Height * 0.5) * dpi));
-                        System.Drawing.Rectangle wa = Forms.Screen.FromPoint(center).WorkingArea;
-                        double waTop = wa.Top / dpi;
-                        double waBottom = wa.Bottom / dpi;
-                        if (nextTop < waTop + 8.0) nextTop = waTop + 8.0;
-                        if (nextTop + targetH > waBottom - 8.0) nextTop = Math.Max(waTop + 8.0, waBottom - targetH - 8.0);
-                    }
-                    catch { }
-                    Top = nextTop;
+                    int physW = (int)Math.Round(360.0 * winScale);
+                    int physH = (int)Math.Round(targetH * winScale);
+                    TaskbarAnchorHelper.RECT cur;
+                    int px, py;
+                    if (TaskbarAnchorHelper.TryGetWindowRect(hwnd, out cur))
+                        TaskbarAnchorHelper.ComputeResizedPhysicalPos(anchor, cur, physW, physH, winScale, out px, out py);
+                    else
+                        TaskbarAnchorHelper.ComputePanelPhysicalPos(anchor, physW, physH, winScale, out px, out py);
+                    SetWindowPos(hwnd, IntPtr.Zero, px, py, physW, physH, SWP_NOZORDER | SWP_NOACTIVATE);
                 }
-                Width = 360.0;
-                MinHeight = targetH;
-                MaxHeight = targetH;
-                Height = targetH;
             }
-            if (_shellRoot != null && Math.Abs(_shellRoot.Height - targetH) > 0.5)
-                _shellRoot.Height = targetH;
+            else
+            {
+                ApplyDipDimensions(targetH);
+            }
         }
 
         public void RenderFromHostSnapshot()

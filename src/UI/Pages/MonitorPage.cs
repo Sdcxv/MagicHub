@@ -1171,7 +1171,16 @@ namespace HwCharge
         private static string ShortDiskName(string model)
         {
             if (string.IsNullOrEmpty(model)) return "磁盘";
-            string s = model.Replace("TOSHIBA-", "").Trim();
+            string s = model.Trim();
+            string[] prefixes = new string[] { "TOSHIBA-", "TOSHIBA ", "KIOXIA-", "KIOXIA ", "Samsung SSD ", "SAMSUNG ", "Crucial_", "CRUCIAL ", "WDC ", "WD ", "KINGSTON " };
+            for (int i = 0; i < prefixes.Length; i++)
+            {
+                if (s.StartsWith(prefixes[i], StringComparison.OrdinalIgnoreCase) && s.Length > prefixes[i].Length + 2)
+                {
+                    s = s.Substring(prefixes[i].Length).Trim();
+                    break;
+                }
+            }
             return s.Length > 16 ? s.Substring(0, 16) : s;
         }
 

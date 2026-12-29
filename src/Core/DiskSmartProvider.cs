@@ -19,6 +19,13 @@ namespace HwCharge
         public bool IsLowSpace;    // < 10% 且 < 15 GB
     }
 
+    /// <summary>单块物理磁盘的内核 64 位累计字节快照（IOCTL_DISK_PERFORMANCE）。</summary>
+    internal struct DiskByteTotals
+    {
+        public long ReadBytes;
+        public long WriteBytes;
+    }
+
     /// <summary>物理磁盘 SMART 生涯与健康快照。</summary>
     internal sealed class PhysicalDiskSmartSample
     {
@@ -33,6 +40,8 @@ namespace HwCharge
         public long PowerOnHours;      // < 0 表示不可用
         public byte CriticalWarning;
         public bool DataFromHost;      // 读写累计来自系统性能计数器而非硬盘 SMART
+        public string SourceTag;       // 诊断标签：NVMe-IOCTL / ATA-SMART / ATA-PT / WMI / HostPerf
+        public string RawWriteDebug;   // 诊断用：如 "0xF1=0x001234(32MiB)"
 
         public bool HasWarning
         {
@@ -49,25 +58,58 @@ namespace HwCharge
 
     /// <summary>
     /// 零第三方驱动多盘空间、物理盘累计字节（IOCTL_DISK_PERFORMANCE）与 NVMe/SATA SMART 读取器。
-    /// - 逻辑分区 30 秒缓存；
-    /// - 物理盘 SMART 5 分钟缓存（0.3 ms/盘），避免高频唤醒磁盘或 WMI。
+    /// 参考 CrystalDiskInfo 与 LibreHardwareMonitor (DiskInfoToolkit) 四级通道 + 字段级补齐：
+    ///   L1: NVMe 原生 IOCTL_STORAGE_QUERY_PROPERTY (Health Info Log Page 0x02)
+    ///   L2: SATA 直连 SMART_RCV_DRIVE_DATA (0x0007C088)
+    ///   L3: SATA 直连 IOCTL_ATA_PASS_THROUGH (0x0004D02C)
+    ///   L4: Windows 原生 MSFT_StorageReliabilityCounter + StorageDeviceTemperatureProperty + PNP 精确关联的 FailurePredictData
+    ///   兜底: 仅当全部硬件 SMART 均缺累计写入时用 IOCTL_DISK_PERFORMANCE 并标记 DataFromHost=true。
     /// </summary>
     internal static class DiskSmartProvider
     {
+        private const int MaxPhysicalDrives = 16;
+
         private const uint GENERIC_READ = 0x80000000;
+        private const uint GENERIC_WRITE = 0x40000000;
         private const uint FILE_SHARE_READ = 0x00000001;
         private const uint FILE_SHARE_WRITE = 0x00000002;
         private const uint OPEN_EXISTING = 3;
+
         private const uint IOCTL_DISK_PERFORMANCE = 0x00070020;
+        private const uint SMART_RCV_DRIVE_DATA = 0x0007C088;
+        private const uint IOCTL_ATA_PASS_THROUGH = 0x0004D02C;
         private const uint IOCTL_STORAGE_QUERY_PROPERTY = 0x002D1400;
-        private const int StorageDeviceTemperatureProperty = 52;
 
         private const int StorageDeviceProperty = 0;
         private const int StorageAdapterProtocolSpecificProperty = 49;
+        private const int StorageDeviceTemperatureProperty = 52;
         private const int PropertyStandardQuery = 0;
         private const int ProtocolTypeNvme = 3;
         private const int NVMeDataTypeLogPage = 2;
         private const int NVMeLogPageHealthInfo = 0x02;
+
+        private const ushort ATA_FLAGS_DATA_IN = 0x0002;
+        private const byte ATA_SMART_CMD = 0xB0;
+        private const byte SMART_READ_DATA = 0xD0;
+        private const byte SMART_CYL_LOW = 0x4F;
+        private const byte SMART_CYL_HIGH = 0xC2;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ATA_PASS_THROUGH_EX
+        {
+            public ushort Length;
+            public ushort AtaFlags;
+            public byte PathId;
+            public byte TargetId;
+            public byte Lun;
+            public byte ReservedAsUchar;
+            public uint DataTransferLength;
+            public uint TimeOutValue;
+            public uint ReservedAsUlong;
+            public IntPtr DataBufferOffset;
+            public ulong PreviousTaskFile;
+            public ulong CurrentTaskFile;
+        }
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern IntPtr CreateFileW(
@@ -104,6 +146,23 @@ namespace HwCharge
         private static readonly object _smartLock = new object();
         private static DateTime _lastSmartUtc = DateTime.MinValue;
         private static List<PhysicalDiskSmartSample> _cachedSmarts = new List<PhysicalDiskSmartSample>();
+
+        private static IntPtr OpenPhysicalDrive(int idx, uint access)
+        {
+            return CreateFileW(
+                @"\\.\PhysicalDrive" + idx.ToString(),
+                access,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                IntPtr.Zero,
+                OPEN_EXISTING,
+                0,
+                IntPtr.Zero);
+        }
+
+        private static bool IsValidHandle(IntPtr h)
+        {
+            return h != IntPtr.Zero && h != INVALID_HANDLE;
+        }
 
         /// <summary>枚举所有本地固定逻辑分区（30 秒缓存）。</summary>
         public static List<LogicalDriveSample> ReadLogicalDrives(bool forceRefresh)
@@ -154,38 +213,19 @@ namespace HwCharge
         }
 
         /// <summary>
-        /// 读取所有物理磁盘的内核 64 位单调累计读写字节（IOCTL_DISK_PERFORMANCE，零第三方驱动）。
+        /// 按物理盘编号分别读取内核 64 位单调累计读写字节（IOCTL_DISK_PERFORMANCE），
+        /// 供 Per-Disk 差值记账与实时吞吐同源使用，避免热插拔引起总和回绕误记。
         /// </summary>
-        public static bool ReadPhysicalDiskTotalBytes(out long totalReadBytes, out long totalWriteBytes)
+        public static Dictionary<int, DiskByteTotals> ReadPhysicalDiskPerDriveBytes()
         {
-            totalReadBytes = 0;
-            totalWriteBytes = 0;
-            bool anyOk = false;
+            Dictionary<int, DiskByteTotals> result = new Dictionary<int, DiskByteTotals>();
             byte[] outBuf = new byte[128];
 
-            for (int idx = 0; idx < 8; idx++)
+            for (int idx = 0; idx < MaxPhysicalDrives; idx++)
             {
-                IntPtr h = CreateFileW(
-                    @"\\.\PhysicalDrive" + idx.ToString(),
-                    0, // 元数据/性能查询无需写权限，普通或管理员句柄均可尝试
-                    FILE_SHARE_READ | FILE_SHARE_WRITE,
-                    IntPtr.Zero,
-                    OPEN_EXISTING,
-                    0,
-                    IntPtr.Zero);
-                if (h == IntPtr.Zero || h == INVALID_HANDLE)
-                {
-                    // 再尝试只读权限打开
-                    h = CreateFileW(
-                        @"\\.\PhysicalDrive" + idx.ToString(),
-                        GENERIC_READ,
-                        FILE_SHARE_READ | FILE_SHARE_WRITE,
-                        IntPtr.Zero,
-                        OPEN_EXISTING,
-                        0,
-                        IntPtr.Zero);
-                }
-                if (h == IntPtr.Zero || h == INVALID_HANDLE) continue;
+                IntPtr h = OpenPhysicalDrive(idx, 0);
+                if (!IsValidHandle(h)) h = OpenPhysicalDrive(idx, GENERIC_READ);
+                if (!IsValidHandle(h)) continue;
                 try
                 {
                     uint ret;
@@ -193,19 +233,38 @@ namespace HwCharge
                     {
                         long rb = BitConverter.ToInt64(outBuf, 0);
                         long wb = BitConverter.ToInt64(outBuf, 8);
-                        if (rb >= 0) totalReadBytes += rb;
-                        if (wb >= 0) totalWriteBytes += wb;
-                        anyOk = true;
+                        if (rb >= 0 && wb >= 0)
+                        {
+                            DiskByteTotals dt;
+                            dt.ReadBytes = rb;
+                            dt.WriteBytes = wb;
+                            result[idx] = dt;
+                        }
                     }
                 }
                 catch { }
                 finally { CloseHandle(h); }
             }
-            return anyOk;
+            return result;
+        }
+
+        /// <summary>读取全部物理盘累计读写总字节（兼容旧调用）。</summary>
+        public static bool ReadPhysicalDiskTotalBytes(out long totalReadBytes, out long totalWriteBytes)
+        {
+            totalReadBytes = 0;
+            totalWriteBytes = 0;
+            Dictionary<int, DiskByteTotals> map = ReadPhysicalDiskPerDriveBytes();
+            if (map.Count == 0) return false;
+            foreach (KeyValuePair<int, DiskByteTotals> kv in map)
+            {
+                totalReadBytes += kv.Value.ReadBytes;
+                totalWriteBytes += kv.Value.WriteBytes;
+            }
+            return true;
         }
 
         /// <summary>
-        /// 读取全部物理盘 SMART（NVMe 原生 Health Log 优先，SATA/其他走 MSFT_StorageReliabilityCounter 兜底）。
+        /// 读取全部物理盘 SMART（5 分钟缓存；L1 NVMe -> L2 ATA SMART -> L3 ATA Pass-Through -> L4 Windows 原生字段级补齐）。
         /// </summary>
         public static List<PhysicalDiskSmartSample> ReadPhysicalDiskSmart(bool forceRefresh)
         {
@@ -218,32 +277,24 @@ namespace HwCharge
                 _lastSmartUtc = now;
                 List<PhysicalDiskSmartSample> list = new List<PhysicalDiskSmartSample>();
 
-                for (int idx = 0; idx < 8; idx++)
+                for (int idx = 0; idx < MaxPhysicalDrives; idx++)
                 {
-                    IntPtr h = CreateFileW(
-                        @"\\.\PhysicalDrive" + idx.ToString(),
-                        GENERIC_READ,
-                        FILE_SHARE_READ | FILE_SHARE_WRITE,
-                        IntPtr.Zero,
-                        OPEN_EXISTING,
-                        0,
-                        IntPtr.Zero);
-                    if (h == IntPtr.Zero || h == INVALID_HANDLE)
+                    // ATA Pass-Through / SMART_RCV_DRIVE_DATA 需要 GENERIC_READ | GENERIC_WRITE，失败时逐级降权打开
+                    IntPtr h = OpenPhysicalDrive(idx, GENERIC_READ | GENERIC_WRITE);
+                    bool hasRw = IsValidHandle(h);
+                    if (!hasRw)
                     {
-                        h = CreateFileW(
-                            @"\\.\PhysicalDrive" + idx.ToString(),
-                            0,
-                            FILE_SHARE_READ | FILE_SHARE_WRITE,
-                            IntPtr.Zero,
-                            OPEN_EXISTING,
-                            0,
-                            IntPtr.Zero);
+                        h = OpenPhysicalDrive(idx, GENERIC_READ);
+                        if (!IsValidHandle(h)) h = OpenPhysicalDrive(idx, 0);
                     }
-                    if (h == IntPtr.Zero || h == INVALID_HANDLE) continue;
+                    if (!IsValidHandle(h)) continue;
 
                     try
                     {
-                        string model = QueryStorageDeviceModel(h);
+                        string model;
+                        byte busType;
+                        QueryStorageDeviceDescriptor(h, out model, out busType);
+
                         PhysicalDiskSmartSample sample = new PhysicalDiskSmartSample
                         {
                             DriveIndex = idx,
@@ -252,43 +303,91 @@ namespace HwCharge
                             HealthPct = -1,
                             DataReadGb = -1.0,
                             DataWrittenGb = -1.0,
-                            PowerOnHours = -1
+                            PowerOnHours = -1,
+                            SourceTag = ""
                         };
 
+                        // L1: NVMe 原生 Health Info Log Page (0x02)
                         if (TryQueryNvmeHealthLog(h, sample))
                         {
                             sample.IsNvme = true;
                             sample.SmartValid = true;
+                            sample.SourceTag = "NVMe-IOCTL";
                         }
+                        else if (hasRw)
+                        {
+                            // L2: SATA 直连 SMART_RCV_DRIVE_DATA (0x0007C088)
+                            byte[] smartTable;
+                            if (TryQueryAtaSmartRcvData(h, idx, out smartTable))
+                            {
+                                if (ParseAtaSmartTable(smartTable, 0, sample))
+                                {
+                                    sample.SmartValid = true;
+                                    sample.SourceTag = "ATA-SMART";
+                                }
+                            }
+                            // L3: SATA 直连 IOCTL_ATA_PASS_THROUGH (0x0004D02C)
+                            if (NeedsHardwareEnrichment(sample) && TryQueryAtaPassThrough(h, out smartTable))
+                            {
+                                if (ParseAtaSmartTable(smartTable, 0, sample))
+                                {
+                                    sample.SmartValid = true;
+                                    AppendTag(sample, "ATA-PT");
+                                }
+                            }
+                        }
+
+                        // 若温度仍缺失，直接用当前句柄查 Windows 存储温度属性（免二次开句柄）
+                        if (sample.TempC <= 0)
+                        {
+                            int tc = QueryStorageTemperature(h);
+                            if (tc > 0 && tc < 120) sample.TempC = tc;
+                        }
+
                         list.Add(sample);
                     }
                     catch { }
                     finally { CloseHandle(h); }
                 }
 
-                // 对未能通过 NVMe IOCTL 拿到数据的物理盘（SATA SSD/HDD 等），用 Windows 原生 Storage WMI 补齐
-                bool needFallback = false;
-                for (int i = 0; i < list.Count; i++)
-                {
-                    if (!list[i].SmartValid) { needFallback = true; break; }
-                }
-                if (needFallback || list.Count == 0)
+                // L4a: MSFT_StorageReliabilityCounter（字段级补齐，不再因 SmartValid 短路）
+                if (AnyNeedsEnrichment(list) || list.Count == 0)
                 {
                     EnrichFromStorageWmi(list);
                 }
 
-                // SATA SSD/HDD 的完整 SMART 数据可能只出现在 root\wmi 的 FailurePredictData 中
-                EnrichFromFailurePredictData(list);
+                // L4b: root\wmi FailurePredictData（严格通过 Win32_DiskDrive.PNPDeviceID 精确匹配，彻底杜绝 _0 错配）
+                if (AnyNeedsEnrichment(list))
+                {
+                    EnrichFromFailurePredictData(list);
+                }
 
-                // 仍缺累计读写时，用物理盘性能计数器补齐（标记为系统累计，不冒充硬盘 SMART）
+                // 最终兜底：仅当所有硬件 SMART 通道都拿不到写入量时，才用系统性能计数器补齐并标记 DataFromHost
                 EnrichFromDiskPerformance(list);
-
-                // 仍未拿到盘温时，再走 Windows 存储温度属性；部分 SATA SSD 只能从这里拿到温度
-                EnrichFromStorageTemperature(list);
 
                 if (list.Count > 0) _cachedSmarts = list;
                 return CloneSmarts(_cachedSmarts);
             }
+        }
+
+        private static bool NeedsHardwareEnrichment(PhysicalDiskSmartSample s)
+        {
+            if (s == null) return false;
+            return s.TempC <= 0 || s.HealthPct < 0 || s.DataWrittenGb < 0 || s.PowerOnHours < 0;
+        }
+
+        private static bool AnyNeedsEnrichment(List<PhysicalDiskSmartSample> list)
+        {
+            for (int i = 0; i < list.Count; i++)
+                if (NeedsHardwareEnrichment(list[i])) return true;
+            return false;
+        }
+
+        private static void AppendTag(PhysicalDiskSmartSample s, string tag)
+        {
+            if (string.IsNullOrEmpty(tag)) return;
+            if (string.IsNullOrEmpty(s.SourceTag)) s.SourceTag = tag;
+            else if (s.SourceTag.IndexOf(tag, StringComparison.Ordinal) < 0) s.SourceTag = s.SourceTag + "+" + tag;
         }
 
         private static List<PhysicalDiskSmartSample> CloneSmarts(List<PhysicalDiskSmartSample> src)
@@ -309,79 +408,80 @@ namespace HwCharge
                     DataWrittenGb = s.DataWrittenGb,
                     PowerOnHours = s.PowerOnHours,
                     CriticalWarning = s.CriticalWarning,
-                    DataFromHost = s.DataFromHost
+                    DataFromHost = s.DataFromHost,
+                    SourceTag = s.SourceTag,
+                    RawWriteDebug = s.RawWriteDebug
                 });
             }
             return copy;
         }
 
-        private static string QueryStorageDeviceModel(IntPtr hDevice)
+        private static void QueryStorageDeviceDescriptor(IntPtr hDevice, out string model, out byte busType)
         {
+            model = "";
+            busType = 0;
             try
             {
-                // STORAGE_PROPERTY_QUERY: PropertyId(4) + QueryType(4) + AdditionalParameters(4)
                 byte[] query = new byte[12];
                 BitConverter.GetBytes(StorageDeviceProperty).CopyTo(query, 0);
                 BitConverter.GetBytes(PropertyStandardQuery).CopyTo(query, 4);
                 byte[] buf = new byte[1024];
                 uint ret;
                 if (!DeviceIoControl(hDevice, IOCTL_STORAGE_QUERY_PROPERTY, query, query.Length, buf, buf.Length, out ret, IntPtr.Zero) || ret < 36)
-                    return "";
+                    return;
 
-                // STORAGE_DEVICE_DESCRIPTOR: ProductIdOffset at offset 16 (uint)
-                uint prodOff = BitConverter.ToUInt32(buf, 16);
-                if (prodOff == 0 || prodOff >= ret) return "";
-                int end = (int)prodOff;
-                while (end < ret && buf[end] != 0) end++;
-                if (end <= (int)prodOff) return "";
-                return Encoding.ASCII.GetString(buf, (int)prodOff, end - (int)prodOff).Trim();
+                busType = buf[28]; // STORAGE_DEVICE_DESCRIPTOR.BusType
+                string vendor = ReadAsciiZ(buf, BitConverter.ToUInt32(buf, 12), ret);
+                string prod = ReadAsciiZ(buf, BitConverter.ToUInt32(buf, 16), ret);
+                if (!string.IsNullOrEmpty(prod))
+                {
+                    if (!string.IsNullOrEmpty(vendor) && prod.IndexOf(vendor, StringComparison.OrdinalIgnoreCase) < 0)
+                        model = (vendor + " " + prod).Trim();
+                    else
+                        model = prod;
+                }
             }
-            catch { return ""; }
+            catch { }
         }
 
-        /// <summary>
-        /// 直调 Windows 10/11 原生 IOCTL_STORAGE_QUERY_PROPERTY 读取 NVMe Health Info Log Page (0x02)。
-        /// 缓冲区布局：STORAGE_PROPERTY_QUERY(8) + STORAGE_PROTOCOL_SPECIFIC_DATA(40) + 512 字节 NVMe Log Page。
-        /// </summary>
+        private static string ReadAsciiZ(byte[] buf, uint offset, uint limit)
+        {
+            if (offset == 0 || offset >= limit) return "";
+            int end = (int)offset;
+            while (end < limit && buf[end] != 0) end++;
+            if (end <= (int)offset) return "";
+            return Encoding.ASCII.GetString(buf, (int)offset, end - (int)offset).Trim();
+        }
+
+        /// <summary>L1: Windows 原生 NVMe Health Info Log Page (0x02)。</summary>
         private static bool TryQueryNvmeHealthLog(IntPtr hDevice, PhysicalDiskSmartSample target)
         {
             try
             {
-                const int headerOffset = 8;      // PropertyId(4) + QueryType(4)
-                const int protoDataSize = 40;    // sizeof(STORAGE_PROTOCOL_SPECIFIC_DATA)
+                const int headerOffset = 8;
+                const int protoDataSize = 40;
                 const int logLen = 512;
-                int totalLen = headerOffset + protoDataSize + logLen;
-                byte[] buf = new byte[totalLen];
+                byte[] buf = new byte[headerOffset + protoDataSize + logLen];
 
-                // STORAGE_PROPERTY_QUERY
                 BitConverter.GetBytes(StorageAdapterProtocolSpecificProperty).CopyTo(buf, 0);
                 BitConverter.GetBytes(PropertyStandardQuery).CopyTo(buf, 4);
 
-                // STORAGE_PROTOCOL_SPECIFIC_DATA (at offset 8)
-                BitConverter.GetBytes(ProtocolTypeNvme).CopyTo(buf, headerOffset + 0);       // ProtocolType
-                BitConverter.GetBytes(NVMeDataTypeLogPage).CopyTo(buf, headerOffset + 4);    // DataType
-                BitConverter.GetBytes(NVMeLogPageHealthInfo).CopyTo(buf, headerOffset + 8);  // ProtocolDataRequestValue = 0x02
-                BitConverter.GetBytes(0).CopyTo(buf, headerOffset + 12);                     // ProtocolDataRequestSubValue
-                BitConverter.GetBytes(protoDataSize).CopyTo(buf, headerOffset + 16);         // ProtocolDataOffset (from start of STORAGE_PROTOCOL_SPECIFIC_DATA)
-                BitConverter.GetBytes(logLen).CopyTo(buf, headerOffset + 20);                // ProtocolDataLength
+                BitConverter.GetBytes(ProtocolTypeNvme).CopyTo(buf, headerOffset + 0);
+                BitConverter.GetBytes(NVMeDataTypeLogPage).CopyTo(buf, headerOffset + 4);
+                BitConverter.GetBytes(NVMeLogPageHealthInfo).CopyTo(buf, headerOffset + 8);
+                BitConverter.GetBytes(0).CopyTo(buf, headerOffset + 12);
+                BitConverter.GetBytes(protoDataSize).CopyTo(buf, headerOffset + 16);
+                BitConverter.GetBytes(logLen).CopyTo(buf, headerOffset + 20);
 
                 uint ret;
                 if (!DeviceIoControl(hDevice, IOCTL_STORAGE_QUERY_PROPERTY, buf, buf.Length, buf, buf.Length, out ret, IntPtr.Zero))
                     return false;
 
-                // 输出结构体：STORAGE_PROTOCOL_DATA_DESCRIPTOR = Version(4) + Size(4) + STORAGE_PROTOCOL_SPECIFIC_DATA(40) + LogData(512)
                 int dataOff = headerOffset + BitConverter.ToInt32(buf, headerOffset + 16);
                 int dataLen = BitConverter.ToInt32(buf, headerOffset + 20);
                 if (dataOff < headerOffset + protoDataSize || dataLen < 160 || dataOff + 160 > ret)
                     return false;
 
-                // NVMe Spec 1.4 SMART / Health Information Log (Log Identifier 0x02):
-                // [0]     Critical Warning (1 byte)
-                // [1..2]  Composite Temperature (Kelvin, uint16 LE)
-                // [5]     Percentage Used (0..255, 1 byte)
-                // [32..47] Data Units Read (128-bit LE, unit = 1000 * 512 bytes = 512,000 bytes)
-                // [48..63] Data Units Written (128-bit LE, unit = 512,000 bytes)
-                // [128..143] Power On Hours (128-bit LE)
                 byte crit = buf[dataOff + 0];
                 ushort tempK = BitConverter.ToUInt16(buf, dataOff + 1);
                 byte pctUsed = buf[dataOff + 5];
@@ -392,7 +492,6 @@ namespace HwCharge
                 int tempC = (tempK >= 220 && tempK <= 420) ? (tempK - 273) : -1;
                 int health = Math.Max(0, Math.Min(100, 100 - pctUsed));
 
-                // 1 Data Unit = 512,000 bytes; 转换为 GiB (1024^3)
                 const double bytesPerUnit = 512000.0;
                 const double bytesPerGb = 1024.0 * 1024.0 * 1024.0;
                 double readGb = (duReadLo * bytesPerUnit) / bytesPerGb;
@@ -409,6 +508,314 @@ namespace HwCharge
             catch { return false; }
         }
 
+        /// <summary>L2: 直连 SMART_RCV_DRIVE_DATA (0x0007C088) 读取 512 字节 ATA SMART 表。</summary>
+        private static bool TryQueryAtaSmartRcvData(IntPtr hDevice, int driveIndex, out byte[] smart512)
+        {
+            smart512 = null;
+            try
+            {
+                // SENDCMDINPARAMS (Pack=1, 32 bytes header):
+                // [0..3] cBufferSize=512
+                // [4..11] IDEREGS: Features=0xD0, SectorCount=1, SectorNumber=1, CylLow=0x4F, CylHigh=0xC2, DriveHead=0xA0, Command=0xB0, Reserved=0
+                // [12] bDriveNumber
+                byte[] inBuf = new byte[32];
+                BitConverter.GetBytes(512u).CopyTo(inBuf, 0);
+                inBuf[4] = SMART_READ_DATA;
+                inBuf[5] = 1;
+                inBuf[6] = 1;
+                inBuf[7] = SMART_CYL_LOW;
+                inBuf[8] = SMART_CYL_HIGH;
+                inBuf[9] = 0xA0;
+                inBuf[10] = ATA_SMART_CMD;
+                inBuf[12] = (byte)(driveIndex & 0xFF);
+
+                // SENDCMDOUTPARAMS (Pack=1): cBufferSize(4) + DRIVERSTATUS(12) + bBuffer(512) = 528 bytes
+                byte[] outBuf = new byte[528];
+                uint ret;
+                if (!DeviceIoControl(hDevice, SMART_RCV_DRIVE_DATA, inBuf, inBuf.Length, outBuf, outBuf.Length, out ret, IntPtr.Zero))
+                    return false;
+                if (ret < 16 + 362) return false;
+                if (outBuf[4] != 0) return false; // DRIVERSTATUS.bDriverError != 0
+
+                smart512 = new byte[512];
+                int copyLen = Math.Min(512, (int)ret - 16);
+                Buffer.BlockCopy(outBuf, 16, smart512, 0, copyLen);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>L3: 直连 IOCTL_ATA_PASS_THROUGH (0x0004D02C) 发送 ATA SMART READ DATA。</summary>
+        private static bool TryQueryAtaPassThrough(IntPtr hDevice, out byte[] smart512)
+        {
+            smart512 = null;
+            try
+            {
+                int hdrSize = Marshal.SizeOf(typeof(ATA_PASS_THROUGH_EX));
+                int totalSize = hdrSize + 512;
+                byte[] buf = new byte[totalSize];
+
+                ATA_PASS_THROUGH_EX apt = new ATA_PASS_THROUGH_EX();
+                apt.Length = (ushort)hdrSize;
+                apt.AtaFlags = ATA_FLAGS_DATA_IN;
+                apt.DataTransferLength = 512;
+                apt.TimeOutValue = 5;
+                apt.DataBufferOffset = new IntPtr(hdrSize);
+                // CurrentTaskFile 8 bytes (LE packed into ulong):
+                // [0]=Features(0xD0), [1]=Count(1), [2]=LbaLow(1), [3]=CylLow(0x4F), [4]=CylHigh(0xC2), [5]=Dev(0xA0), [6]=Cmd(0xB0), [7]=0
+                apt.CurrentTaskFile =
+                    ((ulong)SMART_READ_DATA) |
+                    ((ulong)1 << 8) |
+                    ((ulong)1 << 16) |
+                    ((ulong)SMART_CYL_LOW << 24) |
+                    ((ulong)SMART_CYL_HIGH << 32) |
+                    ((ulong)0xA0 << 40) |
+                    ((ulong)ATA_SMART_CMD << 48);
+
+                IntPtr ptr = Marshal.AllocHGlobal(hdrSize);
+                try
+                {
+                    Marshal.StructureToPtr(apt, ptr, false);
+                    Marshal.Copy(ptr, buf, 0, hdrSize);
+                }
+                finally { Marshal.FreeHGlobal(ptr); }
+
+                uint ret;
+                if (!DeviceIoControl(hDevice, IOCTL_ATA_PASS_THROUGH, buf, buf.Length, buf, buf.Length, out ret, IntPtr.Zero))
+                    return false;
+                if (ret < (uint)(hdrSize + 362)) return false;
+
+                smart512 = new byte[512];
+                int copyLen = Math.Min(512, (int)ret - hdrSize);
+                Buffer.BlockCopy(buf, hdrSize, smart512, 0, copyLen);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private enum AtaWriteUnitKind
+        {
+            Lba512B = 0,
+            Units32MiB = 1,
+            Units1GiB = 2
+        }
+
+        /// <summary>
+        /// 参考 CrystalDiskInfo / DiskInfoToolkit 的主流 SATA SSD 0xF1/0xF2 单位识别表。
+        /// </summary>
+        private static AtaWriteUnitKind ResolveAtaWriteUnit(string model)
+        {
+            string m = (model ?? "").ToUpperInvariant();
+            // Toshiba / Kioxia SATA SSD (TR200 / Q300 / OCZ / Exceria SATA) 使用 32 MiB 单位
+            if (m.Contains("TR200") || m.Contains("TOSHIBA") || m.Contains("KIOXIA") || m.Contains("OCZ"))
+                return AtaWriteUnitKind.Units32MiB;
+            // Intel SATA SSD (530/535/540s/545s/S3500/S4500 等) 0xE1/0xF1 使用 32 MiB 单位
+            if (m.Contains("INTEL") && (m.Contains("SSDSC") || m.Contains("SSDSA") || m.Contains("SSD")))
+                return AtaWriteUnitKind.Units32MiB;
+            // Silicon Motion / ADATA / Transcend / TeamGroup 等常见 SMI 2258/2259 SATA SSD 使用 32 MiB 单位
+            if (m.Contains("ADATA") || m.Contains("SU650") || m.Contains("SU800") || m.Contains("SMI") || m.Contains("TRANSCEND"))
+                return AtaWriteUnitKind.Units32MiB;
+            // Kingston / SandForce / 部分 Phison SATA SSD (SA400/A400/UV400/UV500/KC600) 多用 1 GiB 单位
+            if (m.Contains("KINGSTON") || m.Contains("SA400") || m.Contains("SUV400") || m.Contains("SUV500") || m.Contains("SHSS"))
+                return AtaWriteUnitKind.Units1GiB;
+            // 默认标准 ATA (Samsung 850/860/870, WD Blue/Green, SanDisk, Crucial, Seagate 等)：512B LBA
+            return AtaWriteUnitKind.Lba512B;
+        }
+
+        private static double ConvertAtaUnitsToGb(ulong raw48, AtaWriteUnitKind unit, out string unitLabel)
+        {
+            if (unit == AtaWriteUnitKind.Units32MiB)
+            {
+                unitLabel = "32MiB";
+                return (raw48 * 32.0) / 1024.0;
+            }
+            if (unit == AtaWriteUnitKind.Units1GiB)
+            {
+                unitLabel = "1GiB";
+                return (double)raw48;
+            }
+            unitLabel = "512B";
+            return (raw48 * 512.0) / (1024.0 * 1024.0 * 1024.0);
+        }
+
+        /// <summary>
+        /// 解析 512 字节 ATA SMART 表（字段级补齐，仅填充仍缺失的字段，完整读取 48-bit 原始值）。
+        /// </summary>
+        private static bool ParseAtaSmartTable(byte[] data, int tableBaseOffset, PhysicalDiskSmartSample s)
+        {
+            if (data == null || data.Length < tableBaseOffset + 362) return false;
+
+            int tempC2 = -1, tempBE = -1;
+            int hE7 = -1, hCA = -1, hB1 = -1, hE9 = -1, hA9 = -1, hAD = -1;
+            ulong rawF1 = 0, rawF2 = 0, rawF6 = 0, rawE1 = 0;
+            bool hasF1 = false, hasF2 = false, hasF6 = false, hasE1 = false;
+            long poh = -1;
+            bool anyAttr = false;
+
+            for (int i = 0; i < 30; i++)
+            {
+                int o = tableBaseOffset + 2 + i * 12;
+                byte id = data[o];
+                if (id == 0 || id == 0xFF) continue;
+                anyAttr = true;
+
+                byte current = data[o + 3];
+                ulong raw48 =
+                    ((ulong)data[o + 5]) |
+                    ((ulong)data[o + 6] << 8) |
+                    ((ulong)data[o + 7] << 16) |
+                    ((ulong)data[o + 8] << 24) |
+                    ((ulong)data[o + 9] << 32) |
+                    ((ulong)data[o + 10] << 40);
+
+                switch (id)
+                {
+                    case 0x09: // Power-On Hours (通常低 32 位为小时数)
+                        ulong pohVal = raw48 & 0xFFFFFFFFUL;
+                        if (pohVal < 1000000UL) poh = (long)pohVal;
+                        break;
+                    case 0xC2: // Temperature Celsius
+                        int t1 = (int)(raw48 & 0xFF);
+                        if (t1 > 0 && t1 < 120) tempC2 = t1;
+                        break;
+                    case 0xBE: // Airflow Temperature
+                        int t2 = (int)(raw48 & 0xFF);
+                        if (t2 > 0 && t2 < 120) tempBE = t2;
+                        break;
+                    case 0xE7: // SSD Life Left
+                        if (current <= 100) hE7 = current;
+                        break;
+                    case 0xCA: // Crucial/Micron Percent Lifetime Remaining
+                        if (current <= 100) hCA = current;
+                        else if (raw48 <= 100) hCA = 100 - (int)raw48;
+                        break;
+                    case 0xB1: // Samsung Wear Leveling Count
+                        if (current >= 1 && current <= 100) hB1 = current;
+                        break;
+                    case 0xE9: // Intel/WD/SanDisk Media Wearout Indicator
+                        if (current >= 1 && current <= 100) hE9 = current;
+                        break;
+                    case 0xA9: // Realtek/YMTC/Phison Remaining Life
+                        if (current <= 100) hA9 = current;
+                        break;
+                    case 0xAD: // Wear Leveling / Erase Count (东芝 TR200: 100..200 => 0..100%)
+                        if (current >= 100 && current <= 200) hAD = Math.Min(100, current - 100);
+                        else if (current >= 1 && current < 100) hAD = current;
+                        break;
+                    case 0xF1: // Total LBAs / Host Writes
+                        rawF1 = raw48;
+                        hasF1 = true;
+                        break;
+                    case 0xF2: // Total LBAs / Host Reads
+                        rawF2 = raw48;
+                        hasF2 = true;
+                        break;
+                    case 0xF6: // Crucial/Micron Total Host Sector Writes (512B)
+                        rawF6 = raw48;
+                        hasF6 = true;
+                        break;
+                    case 0xE1: // Intel Host Writes (32 MiB)
+                        rawE1 = raw48;
+                        hasE1 = true;
+                        break;
+                }
+            }
+
+            if (!anyAttr) return false;
+
+            bool filled = false;
+            if (s.TempC <= 0)
+            {
+                int tc = (tempC2 > 0) ? tempC2 : tempBE;
+                if (tc > 0) { s.TempC = tc; filled = true; }
+            }
+            if (s.PowerOnHours < 0 && poh >= 0)
+            {
+                s.PowerOnHours = poh;
+                filled = true;
+            }
+            if (s.HealthPct < 0)
+            {
+                int h = (hE7 >= 0) ? hE7
+                      : (hCA >= 0) ? hCA
+                      : (hB1 >= 0) ? hB1
+                      : (hE9 >= 0) ? hE9
+                      : (hA9 >= 0) ? hA9
+                      : hAD;
+                if (h >= 0) { s.HealthPct = h; filled = true; }
+            }
+
+            AtaWriteUnitKind unit = ResolveAtaWriteUnit(s.Model);
+            string mUpper = (s.Model ?? "").ToUpperInvariant();
+            bool isCrucial = mUpper.Contains("CRUCIAL") || mUpper.Contains("MICRON") || mUpper.Contains("CT");
+
+            if (s.DataWrittenGb < 0)
+            {
+                if (isCrucial && hasF6 && rawF6 > 0)
+                {
+                    double gb = (rawF6 * 512.0) / (1024.0 * 1024.0 * 1024.0);
+                    if (gb >= 0.0 && gb < 50000000.0)
+                    {
+                        s.DataWrittenGb = Math.Round(gb, 1);
+                        s.RawWriteDebug = string.Format("0xF6=0x{0:X}(512B)", rawF6);
+                        filled = true;
+                    }
+                }
+                else if (hasF1 && rawF1 > 0)
+                {
+                    string uLbl;
+                    double gb = ConvertAtaUnitsToGb(rawF1, unit, out uLbl);
+                    if (gb >= 0.0 && gb < 50000000.0)
+                    {
+                        s.DataWrittenGb = Math.Round(gb, 1);
+                        s.RawWriteDebug = string.Format("0xF1=0x{0:X}({1})", rawF1, uLbl);
+                        filled = true;
+                    }
+                }
+                else if (hasE1 && rawE1 > 0)
+                {
+                    double gb = (rawE1 * 32.0) / 1024.0;
+                    if (gb >= 0.0 && gb < 50000000.0)
+                    {
+                        s.DataWrittenGb = Math.Round(gb, 1);
+                        s.RawWriteDebug = string.Format("0xE1=0x{0:X}(32MiB)", rawE1);
+                        filled = true;
+                    }
+                }
+            }
+
+            if (s.DataReadGb < 0 && hasF2 && rawF2 > 0)
+            {
+                string uLbl;
+                double gb = ConvertAtaUnitsToGb(rawF2, unit, out uLbl);
+                if (gb >= 0.0 && gb < 50000000.0)
+                {
+                    s.DataReadGb = Math.Round(gb, 1);
+                    filled = true;
+                }
+            }
+
+            return filled;
+        }
+
+        private static int QueryStorageTemperature(IntPtr hDevice)
+        {
+            try
+            {
+                byte[] query = new byte[12];
+                BitConverter.GetBytes(StorageDeviceTemperatureProperty).CopyTo(query, 0);
+                byte[] buf = new byte[1024];
+                uint ret;
+                if (!DeviceIoControl(hDevice, IOCTL_STORAGE_QUERY_PROPERTY, query, query.Length, buf, buf.Length, out ret, IntPtr.Zero) || ret < 40)
+                    return -1;
+                int infoCount = BitConverter.ToUInt16(buf, 12);
+                if (infoCount <= 0) return -1;
+                short tc = BitConverter.ToInt16(buf, 26);
+                return (tc > 0 && tc < 120) ? tc : -1;
+            }
+            catch { return -1; }
+        }
+
         private static void EnrichFromStorageWmi(List<PhysicalDiskSmartSample> list)
         {
             try
@@ -416,7 +823,6 @@ namespace HwCharge
                 ManagementScope scope = new ManagementScope(@"\\.\root\Microsoft\Windows\Storage");
                 scope.Connect();
 
-                Dictionary<string, int> deviceIdToIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
                 using (ManagementObjectSearcher ps = new ManagementObjectSearcher(scope, new ObjectQuery("SELECT DeviceId, FriendlyName FROM MSFT_PhysicalDisk")))
                 using (ManagementObjectCollection pc = ps.Get())
                 {
@@ -428,7 +834,6 @@ namespace HwCharge
                             string name = Convert.ToString(mo["FriendlyName"] ?? "").Trim();
                             int idx;
                             if (!int.TryParse(devId, out idx)) continue;
-                            deviceIdToIndex[devId] = idx;
                             PhysicalDiskSmartSample existing = FindByIndex(list, idx);
                             if (existing == null)
                             {
@@ -440,7 +845,8 @@ namespace HwCharge
                                     HealthPct = -1,
                                     DataReadGb = -1.0,
                                     DataWrittenGb = -1.0,
-                                    PowerOnHours = -1
+                                    PowerOnHours = -1,
+                                    SourceTag = ""
                                 });
                             }
                             else if (!string.IsNullOrEmpty(name) && existing.Model.StartsWith("磁盘 "))
@@ -462,28 +868,32 @@ namespace HwCharge
                             int idx;
                             if (!int.TryParse(devId, out idx)) continue;
                             PhysicalDiskSmartSample s = FindByIndex(list, idx);
-                            if (s == null || s.SmartValid) continue;
+                            if (s == null) continue;
 
                             bool gotAny = false;
                             object tObj = mo["Temperature"];
-                            if (tObj != null)
+                            if (s.TempC <= 0 && tObj != null)
                             {
                                 int tc = Convert.ToInt32(tObj);
                                 if (tc > 0 && tc < 120) { s.TempC = tc; gotAny = true; }
                             }
                             object wObj = mo["Wear"];
-                            if (wObj != null)
+                            if (s.HealthPct < 0 && wObj != null)
                             {
                                 int wear = Convert.ToInt32(wObj);
                                 if (wear >= 0 && wear <= 100) { s.HealthPct = 100 - wear; gotAny = true; }
                             }
                             object pObj = mo["PowerOnHours"];
-                            if (pObj != null)
+                            if (s.PowerOnHours < 0 && pObj != null)
                             {
                                 long poh = Convert.ToInt64(pObj);
                                 if (poh >= 0) { s.PowerOnHours = poh; gotAny = true; }
                             }
-                            if (gotAny) s.SmartValid = true;
+                            if (gotAny)
+                            {
+                                s.SmartValid = true;
+                                AppendTag(s, "StorageWMI");
+                            }
                         }
                     }
                 }
@@ -491,13 +901,37 @@ namespace HwCharge
             catch { }
         }
 
+        /// <summary>
+        /// L4b: 通过 Win32_DiskDrive.PNPDeviceID 精确建立 PhysicalDriveIndex 映射，再字段级补齐 FailurePredictData。
+        /// 彻底修复之前截取 InstanceName 末尾 "_0" 导致所有 SATA 盘错配到 PhysicalDrive0 的缺陷。
+        /// </summary>
         private static void EnrichFromFailurePredictData(List<PhysicalDiskSmartSample> list)
         {
+            if (list.Count == 0) return;
             try
             {
+                Dictionary<string, int> pnpToIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                try
+                {
+                    using (ManagementObjectSearcher sDrive = new ManagementObjectSearcher(@"\\.\root\cimv2", "SELECT Index, PNPDeviceID FROM Win32_DiskDrive"))
+                    using (ManagementObjectCollection cDrive = sDrive.Get())
+                    {
+                        foreach (ManagementBaseObject mo in cDrive)
+                        {
+                            using (mo)
+                            {
+                                if (mo["Index"] == null) continue;
+                                int idx = Convert.ToInt32(mo["Index"]);
+                                string pnp = Convert.ToString(mo["PNPDeviceID"] ?? "").Trim();
+                                if (!string.IsNullOrEmpty(pnp)) pnpToIndex[pnp] = idx;
+                            }
+                        }
+                    }
+                }
+                catch { }
+
                 ManagementScope scope = new ManagementScope(@"\\.\root\wmi");
                 scope.Connect();
-                if (list.Count == 0) return;
                 using (ManagementObjectSearcher ds = new ManagementObjectSearcher(scope, new ObjectQuery("SELECT InstanceName, VendorSpecific FROM MSStorageDriver_FailurePredictData")))
                 using (ManagementObjectCollection dc = ds.Get())
                 {
@@ -505,50 +939,18 @@ namespace HwCharge
                     {
                         using (mo)
                         {
-                            string inst = Convert.ToString(mo["InstanceName"] ?? "");
+                            string inst = Convert.ToString(mo["InstanceName"] ?? "").Trim();
                             byte[] data = mo["VendorSpecific"] as byte[];
                             if (data == null || data.Length < 362) continue;
-                            PhysicalDiskSmartSample s = FindByInstance(list, inst);
-                            if (s == null || s.SmartValid) continue;
 
-                            bool gotAny = false;
-                            for (int i = 0; i < 30; i++)
+                            PhysicalDiskSmartSample s = MatchSampleByPnpInstance(list, pnpToIndex, inst);
+                            if (s == null || !NeedsHardwareEnrichment(s)) continue;
+
+                            if (ParseAtaSmartTable(data, 0, s))
                             {
-                                int o = 2 + i * 12;
-                                int id = data[o];
-                                if (id == 0 || id == 255) continue;
-                                if (id == 0xC2)
-                                {
-                                    int tc = data[o + 5];
-                                    if (tc > 0 && tc < 120) { s.TempC = tc; gotAny = true; }
-                                }
-                                else if (id == 0x09)
-                                {
-                                    long poh = (long)data[o + 5] | ((long)data[o + 6] << 8) | ((long)data[o + 7] << 16) | ((long)data[o + 8] << 24);
-                                    if (poh >= 0) { s.PowerOnHours = poh; gotAny = true; }
-                                }
-                                else if (id == 0xE7)
-                                {
-                                    int life = data[o + 3];
-                                    if (life >= 0 && life <= 100) { s.HealthPct = life; gotAny = true; }
-                                }
-                                else if (id == 0xAD)
-                                {
-                                    // 东芝/铠侠 SATA SSD 用 0xAD 的归一化擦除计数表示寿命：100=0%，200=100%
-                                    int eraseVal = data[o + 3];
-                                    if (eraseVal >= 100 && eraseVal <= 200) { s.HealthPct = Math.Min(100, eraseVal - 100); gotAny = true; }
-                                }
-                                else if (id == 0xF1 || id == 0xF2)
-                                {
-                                    ulong units = (ulong)data[o + 5] | ((ulong)data[o + 6] << 8) | ((ulong)data[o + 7] << 16) | ((ulong)data[o + 8] << 24);
-                                    // 东芝 TR200 的 0xF1/0xF2 原始值以 32 MB 为单位
-                                    double gb = (units * 32.0) / 1024.0;
-                                    if (id == 0xF1) s.DataWrittenGb = Math.Round(gb, 1);
-                                    else s.DataReadGb = Math.Round(gb, 1);
-                                    gotAny = true;
-                                }
+                                s.SmartValid = true;
+                                AppendTag(s, "WMI-SMART");
                             }
-                            if (gotAny) s.SmartValid = true;
                         }
                     }
                 }
@@ -556,95 +958,68 @@ namespace HwCharge
             catch { }
         }
 
-        private static PhysicalDiskSmartSample FindByInstance(List<PhysicalDiskSmartSample> list, string inst)
+        private static PhysicalDiskSmartSample MatchSampleByPnpInstance(
+            List<PhysicalDiskSmartSample> list,
+            Dictionary<string, int> pnpToIndex,
+            string inst)
         {
-            int p = inst.LastIndexOf('_');
-            int idx;
-            if (p >= 0 && int.TryParse(inst.Substring(p + 1), out idx))
+            if (string.IsNullOrEmpty(inst)) return null;
+            // 去掉 WMI 末尾的 "_0" 实例后缀，与 Win32_DiskDrive.PNPDeviceID 精确比对
+            string norm = inst;
+            int lastUs = norm.LastIndexOf('_');
+            if (lastUs > 0) norm = norm.Substring(0, lastUs);
+
+            int matchedIdx;
+            if (pnpToIndex.TryGetValue(norm, out matchedIdx))
+                return FindByIndex(list, matchedIdx);
+
+            foreach (KeyValuePair<string, int> kv in pnpToIndex)
             {
-                PhysicalDiskSmartSample byIndex = FindByIndex(list, idx);
-                if (byIndex != null) return byIndex;
+                if (inst.StartsWith(kv.Key, StringComparison.OrdinalIgnoreCase) ||
+                    kv.Key.StartsWith(norm, StringComparison.OrdinalIgnoreCase))
+                {
+                    return FindByIndex(list, kv.Value);
+                }
             }
+
+            // 最后退化到型号子串匹配（仅作无 PNP 映射时兜底）
             for (int i = 0; i < list.Count; i++)
             {
-                string model = list[i].Model ?? "";
-                if (model.Length > 0 && inst.IndexOf(model, StringComparison.OrdinalIgnoreCase) >= 0) return list[i];
+                string model = (list[i].Model ?? "").Trim();
+                if (model.Length >= 4 && inst.IndexOf(model.Replace(' ', '_'), StringComparison.OrdinalIgnoreCase) >= 0)
+                    return list[i];
             }
             return null;
         }
 
         private static void EnrichFromDiskPerformance(List<PhysicalDiskSmartSample> list)
         {
+            Dictionary<int, DiskByteTotals> perf = null;
             for (int i = 0; i < list.Count; i++)
             {
                 PhysicalDiskSmartSample s = list[i];
-                if (s == null || s.DataReadGb >= 0 || s.DataWrittenGb >= 0) continue;
-                try
-                {
-                    IntPtr h = CreateFileW(
-                        @"\\.\PhysicalDrive" + s.DriveIndex.ToString(),
-                        0,
-                        FILE_SHARE_READ | FILE_SHARE_WRITE,
-                        IntPtr.Zero,
-                        OPEN_EXISTING,
-                        0,
-                        IntPtr.Zero);
-                    if (h == IntPtr.Zero || h == INVALID_HANDLE) continue;
-                    try
-                    {
-                        byte[] outBuf = new byte[128];
-                        uint ret;
-                        if (!DeviceIoControl(h, IOCTL_DISK_PERFORMANCE, null, 0, outBuf, outBuf.Length, out ret, IntPtr.Zero) || ret < 16)
-                            continue;
-                        long rb = BitConverter.ToInt64(outBuf, 0);
-                        long wb = BitConverter.ToInt64(outBuf, 8);
-                        if (rb < 0 || wb < 0) continue;
-                        double gb = 1024.0 * 1024.0 * 1024.0;
-                        s.DataReadGb = Math.Round(rb / gb, 1);
-                        s.DataWrittenGb = Math.Round(wb / gb, 1);
-                        s.DataFromHost = true;
-                    }
-                    finally { CloseHandle(h); }
-                }
-                catch { }
-            }
-        }
+                if (s == null || (s.DataReadGb >= 0 && s.DataWrittenGb >= 0)) continue;
+                if (perf == null) perf = ReadPhysicalDiskPerDriveBytes();
+                DiskByteTotals dt;
+                if (!perf.TryGetValue(s.DriveIndex, out dt)) continue;
 
-        private static void EnrichFromStorageTemperature(List<PhysicalDiskSmartSample> list)
-        {
-            for (int i = 0; i < list.Count; i++)
-            {
-                PhysicalDiskSmartSample s = list[i];
-                if (s == null || s.TempC > 0) continue;
-                try
+                double gb = 1024.0 * 1024.0 * 1024.0;
+                bool usedHost = false;
+                if (s.DataReadGb < 0)
                 {
-                    IntPtr h = CreateFileW(
-                        @"\\.\PhysicalDrive" + s.DriveIndex.ToString(),
-                        0,
-                        FILE_SHARE_READ | FILE_SHARE_WRITE,
-                        IntPtr.Zero,
-                        OPEN_EXISTING,
-                        0,
-                        IntPtr.Zero);
-                    if (h == IntPtr.Zero || h == INVALID_HANDLE) continue;
-                    try
-                    {
-                        byte[] query = new byte[12];
-                        BitConverter.GetBytes(StorageDeviceTemperatureProperty).CopyTo(query, 0);
-                        byte[] buf = new byte[1024];
-                        uint ret;
-                        bool okT = DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, query, query.Length, buf, buf.Length, out ret, IntPtr.Zero);
-                        if (!okT || ret < 40)
-                            continue;
-                        int infoCount = BitConverter.ToUInt16(buf, 12);
-                        if (infoCount <= 0) continue;
-                        // STORAGE_TEMPERATURE_DATA_DESCRIPTOR 在 24 字节头之后是 TemperatureInfo；温度字段偏移 26
-                        short tc = BitConverter.ToInt16(buf, 26);
-                        if (tc > 0 && tc < 120) s.TempC = tc;
-                    }
-                    finally { CloseHandle(h); }
+                    s.DataReadGb = Math.Round(dt.ReadBytes / gb, 1);
+                    usedHost = true;
                 }
-                catch { }
+                if (s.DataWrittenGb < 0)
+                {
+                    s.DataWrittenGb = Math.Round(dt.WriteBytes / gb, 1);
+                    usedHost = true;
+                }
+                if (usedHost)
+                {
+                    s.DataFromHost = true;
+                    AppendTag(s, "HostPerf");
+                }
             }
         }
 
@@ -676,4 +1051,4 @@ namespace HwCharge
             return string.Format("{0:F0} KB", bytes / 1024.0);
         }
     }
-}
+}

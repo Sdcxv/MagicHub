@@ -74,21 +74,12 @@ namespace HwCharge
         [DllImport("dwmapi.dll", PreserveSig = true)]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
-        [DllImport("user32.dll")]
-        private static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
-
-        [DllImport("shcore.dll")]
-        private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
-
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
         private const uint SWP_NOSIZE = 0x0001;
         private const uint SWP_NOZORDER = 0x0004;
         private const uint SWP_NOACTIVATE = 0x0010;
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct POINT { public int X; public int Y; }
 
         private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
         private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
@@ -731,48 +722,28 @@ namespace HwCharge
                 FluentAnim.AnimateOpacity(_rows[_selectedIndex].HoverLayer, 1.0, 90, PanelWindow.AnimationsAllowed);
         }
 
-        private static double GetScreenDpiScale(System.Drawing.Point pt)
-        {
-            try
-            {
-                IntPtr hMon = MonitorFromPoint(new POINT { X = pt.X, Y = pt.Y }, 2);
-                uint dx, dy;
-                if (hMon != IntPtr.Zero && GetDpiForMonitor(hMon, 0, out dx, out dy) == 0 && dx >= 96)
-                    return dx / 96.0;
-            }
-            catch { }
-            return 1.0;
-        }
-
         public void ShowAtCursor()
         {
-            System.Drawing.Point cur = Forms.Control.MousePosition;
-            Forms.Screen scr = Forms.Screen.FromPoint(cur);
-            System.Drawing.Rectangle wa = scr.WorkingArea;
-            double dpiScale = GetScreenDpiScale(cur);
+            TaskbarAnchorHelper.POINT cur = TaskbarAnchorHelper.GetPhysicalCursorPos();
+            MonitorAnchorInfo anchor = TaskbarAnchorHelper.GetAnchorForPoint(cur);
+            double dpiScale = anchor.DpiScale;
 
             int estW = (int)Math.Round(MenuWidth * dpiScale);
             int estH = (int)Math.Round(_estimatedDipHeight * dpiScale);
-            int pad  = (int)Math.Round(8.0 * dpiScale);
-
-            int px = Math.Max(wa.Left + pad, Math.Min(cur.X, wa.Right - estW - pad));
-            bool openFromBelow = (cur.Y - estH - pad >= wa.Top + pad);
-            int py = openFromBelow
-                ? (cur.Y - estH - pad)
-                : Math.Max(wa.Top + pad, Math.Min(cur.Y + pad, wa.Bottom - estH - pad));
+            int px, py;
+            bool openFromBelow;
+            TaskbarAnchorHelper.ComputeCursorMenuPhysicalPos(anchor, cur, estW, estH, dpiScale, out px, out py, out openFromBelow);
 
             IntPtr hwnd = new WindowInteropHelper(this).EnsureHandle();
             SetWindowPos(hwnd, IntPtr.Zero, px, py, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             Show();
             UpdateLayout();
 
-            int realW = (int)Math.Round((ActualWidth > 10 ? ActualWidth : MenuWidth) * dpiScale);
-            int realH = (int)Math.Round((ActualHeight > 10 ? ActualHeight : _estimatedDipHeight) * dpiScale);
-            px = Math.Max(wa.Left + pad, Math.Min(cur.X, wa.Right - realW - pad));
-            openFromBelow = (cur.Y - realH - pad >= wa.Top + pad);
-            py = openFromBelow
-                ? (cur.Y - realH - pad)
-                : Math.Max(wa.Top + pad, Math.Min(cur.Y + pad, wa.Bottom - realH - pad));
+            // 窗口真正落到目标屏后用 GetDpiForWindow 二次校准真实物理尺寸，防止混合 DPI 副屏偏移或截断
+            double winScale = TaskbarAnchorHelper.GetWindowDpiScale(hwnd, dpiScale);
+            int realW = (int)Math.Round((ActualWidth > 10 ? ActualWidth : MenuWidth) * winScale);
+            int realH = (int)Math.Round((ActualHeight > 10 ? ActualHeight : _estimatedDipHeight) * winScale);
+            TaskbarAnchorHelper.ComputeCursorMenuPhysicalPos(anchor, cur, realW, realH, winScale, out px, out py, out openFromBelow);
 
             SetWindowPos(hwnd, IntPtr.Zero, px, py, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
             Activate();

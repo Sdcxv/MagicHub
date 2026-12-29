@@ -1288,9 +1288,6 @@ namespace HwCharge
 
         // 物理网卡流量差分状态
         private static readonly object _netLock = new object();
-        private static string _lastNetId = null;
-        private static long _lastNetRx = 0;
-        private static long _lastNetTx = 0;
         private static DateTime _lastNetSampleUtc = DateTime.MinValue;
         private static DateTime _lastDriveSampleUtc = DateTime.MinValue;
         private static double _cachedDiskFreeGb = 0;
@@ -1328,8 +1325,18 @@ namespace HwCharge
 
         private static readonly object _cpuCounterLock = new object();
 
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetSystemTimes(out ulong lpIdleTime, out ulong lpKernelTime, out ulong lpUserTime);
+
+        private static bool _hasSysTimesBase;
+        private static ulong _prevSysIdle;
+        private static ulong _prevSysKernel;
+        private static ulong _prevSysUser;
+        private static int _lastSysCpuLoad;
+
         /// <summary>
-        /// 0.02ms 纯内核快读实时 CPU 占用率（零 WMI / 零分配，供托盘图标实时驱动）。
+        /// 0.005ms 纯 Win32 内核 GetSystemTimes 实时 CPU 占用率（零 PDH 注册表依赖、零托管分配、参考 TrafficMonitor / System Informer）。
         /// </summary>
         public static int ReadCpuLoadFast()
         {
@@ -1337,27 +1344,43 @@ namespace HwCharge
             {
                 try
                 {
-                    if (_cpuLoadCounter == null)
+                    ulong idle, kernel, user;
+                    if (GetSystemTimes(out idle, out kernel, out user))
                     {
-                        _cpuLoadCounter = new PerformanceCounter("Processor Information", "% Processor Utility", "_Total", true);
-                        _cpuLoadCounter.NextValue();
-                        return 0;
+                        if (_hasSysTimesBase)
+                        {
+                            ulong dIdle = idle - _prevSysIdle;
+                            ulong dKernel = kernel - _prevSysKernel;
+                            ulong dUser = user - _prevSysUser;
+                            ulong dTotal = dKernel + dUser;
+                            if (dTotal > 0)
+                            {
+                                ulong busy = (dTotal > dIdle) ? (dTotal - dIdle) : 0;
+                                _lastSysCpuLoad = Math.Max(0, Math.Min(100, (int)Math.Round(busy * 100.0 / dTotal)));
+                            }
+                        }
+                        _prevSysIdle = idle;
+                        _prevSysKernel = kernel;
+                        _prevSysUser = user;
+                        _hasSysTimesBase = true;
+                        return _lastSysCpuLoad;
                     }
-                    float load = _cpuLoadCounter.NextValue();
-                    return Math.Max(0, Math.Min(100, (int)Math.Round(load)));
                 }
-                catch
+                catch { }
+
+                try
                 {
-                    try { if (_cpuLoadCounter != null) _cpuLoadCounter.Dispose(); } catch { }
-                    _cpuLoadCounter = null;
-                    try
+                    if (_cpuLoadCounter == null)
                     {
                         _cpuLoadCounter = new PerformanceCounter("Processor", "% Processor Time", "_Total", true);
                         _cpuLoadCounter.NextValue();
+                        return _lastSysCpuLoad;
                     }
-                    catch { _cpuLoadCounter = null; }
-                    return 0;
+                    float load = _cpuLoadCounter.NextValue();
+                    _lastSysCpuLoad = Math.Max(0, Math.Min(100, (int)Math.Round(load)));
+                    return _lastSysCpuLoad;
                 }
+                catch { return _lastSysCpuLoad; }
             }
         }
 
@@ -1450,6 +1473,9 @@ namespace HwCharge
 
         private static long _lastAllNetRx = -1;
         private static long _lastAllNetTx = -1;
+        private static readonly Dictionary<string, long[]> _perNicPrev = new Dictionary<string, long[]>(StringComparer.OrdinalIgnoreCase);
+        private static long _pendingNetDeltaRx;
+        private static long _pendingNetDeltaTx;
 
         public static bool GetLastPhysicalNetworkTotals(out long totalRxBytes, out long totalTxBytes)
         {
@@ -1461,9 +1487,22 @@ namespace HwCharge
             }
         }
 
+        /// <summary>取出自上次消费以来按物理网卡独立累加的字节增量（彻底避免多网卡断连引起的假回绕）。</summary>
+        public static bool ConsumePhysicalNetworkDeltas(out long deltaRxBytes, out long deltaTxBytes)
+        {
+            lock (_netLock)
+            {
+                deltaRxBytes = _pendingNetDeltaRx;
+                deltaTxBytes = _pendingNetDeltaTx;
+                _pendingNetDeltaRx = 0;
+                _pendingNetDeltaTx = 0;
+                return deltaRxBytes > 0 || deltaTxBytes > 0;
+            }
+        }
+
         /// <summary>
-        /// 0.05ms 纯内核快读物理网卡状态与实时下行/上行速度（自动剔除 FlClash/Tailscale/Wintun/vEthernet 等虚拟隧道网卡），
-        /// 同时零额外开销汇总全部物理网卡累计字节供 1/7/30 天流量统计使用。
+        /// 物理网卡状态与实时下行/上行速度（自动剔除虚拟隧道网卡），
+        /// 按网卡 ID 独立算差值汇总，使实时网速与 1/7/30 天流量统计 100% 同源、零回绕假流量。
         /// </summary>
         public static void ReadPhysicalNetworkFast(out bool connected, out string kind, out int linkMbps, out double downKBs, out double upKBs)
         {
@@ -1481,7 +1520,11 @@ namespace HwCharge
                     bool bestHasGw = false;
                     long sumRx = 0;
                     long sumTx = 0;
+                    long tickDeltaRx = 0;
+                    long tickDeltaTx = 0;
                     bool anyPhysStats = false;
+                    HashSet<string> activeIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
                     var nics = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces();
                     foreach (var nic in nics)
                     {
@@ -1504,12 +1547,36 @@ namespace HwCharge
                             lower.Contains("rndis"))
                             continue;
 
+                        string id = nic.Id ?? name;
+                        activeIds.Add(id);
+
                         try
                         {
                             var st = nic.GetIPStatistics();
-                            if (st.BytesReceived >= 0) sumRx += st.BytesReceived;
-                            if (st.BytesSent >= 0) sumTx += st.BytesSent;
-                            anyPhysStats = true;
+                            long curRx = st.BytesReceived;
+                            long curTx = st.BytesSent;
+                            if (curRx >= 0 && curTx >= 0)
+                            {
+                                sumRx += curRx;
+                                sumTx += curTx;
+                                anyPhysStats = true;
+
+                                long[] prev;
+                                if (_perNicPrev.TryGetValue(id, out prev))
+                                {
+                                    long dRx = (curRx >= prev[0]) ? (curRx - prev[0]) : 0;
+                                    long dTx = (curTx >= prev[1]) ? (curTx - prev[1]) : 0;
+                                    const long cap = 10L * 1024 * 1024 * 1024;
+                                    if (dRx > 0 && dRx < cap) tickDeltaRx += dRx;
+                                    if (dTx > 0 && dTx < cap) tickDeltaTx += dTx;
+                                    prev[0] = curRx;
+                                    prev[1] = curTx;
+                                }
+                                else
+                                {
+                                    _perNicPrev[id] = new long[] { curRx, curTx };
+                                }
+                            }
                         }
                         catch { }
 
@@ -1525,15 +1592,26 @@ namespace HwCharge
                         }
                     }
 
+                    // 清理已断开网卡的旧基线，确保重连后重新建立基线、绝不产生假增量
+                    if (_perNicPrev.Count > activeIds.Count)
+                    {
+                        List<string> stale = new List<string>();
+                        foreach (string k in _perNicPrev.Keys)
+                            if (!activeIds.Contains(k)) stale.Add(k);
+                        for (int i = 0; i < stale.Count; i++) _perNicPrev.Remove(stale[i]);
+                    }
+
                     if (anyPhysStats)
                     {
                         _lastAllNetRx = sumRx;
                         _lastAllNetTx = sumTx;
+                        _pendingNetDeltaRx += tickDeltaRx;
+                        _pendingNetDeltaTx += tickDeltaTx;
                     }
 
                     if (best == null)
                     {
-                        _lastNetId = null;
+                        _lastNetSampleUtc = DateTime.MinValue;
                         return;
                     }
 
@@ -1541,26 +1619,16 @@ namespace HwCharge
                     kind = (best.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211) ? "Wi-Fi" : "以太网";
                     linkMbps = (best.Speed > 0 && best.Speed < 100000000000L) ? (int)Math.Round(best.Speed / 1000000.0) : 0;
 
-                    var stats = best.GetIPStatistics();
-                    long rx = stats.BytesReceived;
-                    long tx = stats.BytesSent;
                     DateTime now = DateTime.UtcNow;
-
-                    if (_lastNetId == best.Id && _lastNetSampleUtc != DateTime.MinValue)
+                    if (_lastNetSampleUtc != DateTime.MinValue)
                     {
                         double sec = (now - _lastNetSampleUtc).TotalSeconds;
                         if (sec >= 0.25 && sec <= 15.0)
                         {
-                            long dRx = rx - _lastNetRx;
-                            long dTx = tx - _lastNetTx;
-                            if (dRx >= 0) downKBs = Math.Round(dRx / 1024.0 / sec, 1);
-                            if (dTx >= 0) upKBs   = Math.Round(dTx / 1024.0 / sec, 1);
+                            downKBs = Math.Round(tickDeltaRx / 1024.0 / sec, 1);
+                            upKBs   = Math.Round(tickDeltaTx / 1024.0 / sec, 1);
                         }
                     }
-
-                    _lastNetId = best.Id;
-                    _lastNetRx = rx;
-                    _lastNetTx = tx;
                     _lastNetSampleUtc = now;
                 }
                 catch { }
@@ -1598,6 +1666,14 @@ namespace HwCharge
 
         private static void ReadDiskStats(ref HardwareTelemetry t)
         {
+            double ioR, ioW;
+            bool gotIoctl = TrySampleDiskRatesViaIoctl(out ioR, out ioW);
+            if (gotIoctl)
+            {
+                t.DiskReadMBs  = ioR;
+                t.DiskWriteMBs = ioW;
+            }
+
             lock (_cpuCounterLock)
             {
                 if (DateTime.UtcNow >= _diskRetryAfterUtc)
@@ -1607,8 +1683,11 @@ namespace HwCharge
                         if (!EnsureDiskCountersLocked())
                         {
                             t.DiskActivePct = Math.Max(0, Math.Min(100, (int)Math.Round(_diskTimeCounter.NextValue())));
-                            t.DiskReadMBs   = Math.Round(Math.Max(0, _diskReadCounter.NextValue()) / (1024.0 * 1024.0), 1);
-                            t.DiskWriteMBs  = Math.Round(Math.Max(0, _diskWriteCounter.NextValue()) / (1024.0 * 1024.0), 1);
+                            if (!gotIoctl)
+                            {
+                                t.DiskReadMBs   = Math.Round(Math.Max(0, _diskReadCounter.NextValue()) / (1024.0 * 1024.0), 1);
+                                t.DiskWriteMBs  = Math.Round(Math.Max(0, _diskWriteCounter.NextValue()) / (1024.0 * 1024.0), 1);
+                            }
                         }
                     }
                     catch { DisposeDiskCountersLocked(); }
@@ -1635,8 +1714,79 @@ namespace HwCharge
             t.DiskCUsedPct = _cachedDiskUsedPct;
         }
 
+        private static readonly object _diskIoctlLock = new object();
+        private static readonly Dictionary<int, DiskByteTotals> _perDiskPrev = new Dictionary<int, DiskByteTotals>();
+        private static DateTime _lastDiskIoctlUtc = DateTime.MinValue;
+        private static long _pendingDiskDeltaR;
+        private static long _pendingDiskDeltaW;
+
+        /// <summary>取出自上次消费以来按物理盘编号独立累加的读写字节增量（防热插拔回绕）。</summary>
+        public static bool ConsumePhysicalDiskDeltas(out long deltaReadBytes, out long deltaWriteBytes)
+        {
+            lock (_diskIoctlLock)
+            {
+                deltaReadBytes = _pendingDiskDeltaR;
+                deltaWriteBytes = _pendingDiskDeltaW;
+                _pendingDiskDeltaR = 0;
+                _pendingDiskDeltaW = 0;
+                return deltaReadBytes > 0 || deltaWriteBytes > 0;
+            }
+        }
+
+        private static bool TrySampleDiskRatesViaIoctl(out double readMBs, out double writeMBs)
+        {
+            readMBs = 0;
+            writeMBs = 0;
+            Dictionary<int, DiskByteTotals> cur = DiskSmartProvider.ReadPhysicalDiskPerDriveBytes();
+            if (cur == null || cur.Count == 0) return false;
+
+            lock (_diskIoctlLock)
+            {
+                DateTime now = DateTime.UtcNow;
+                long tickR = 0, tickW = 0;
+                foreach (KeyValuePair<int, DiskByteTotals> kv in cur)
+                {
+                    DiskByteTotals prev;
+                    if (_perDiskPrev.TryGetValue(kv.Key, out prev))
+                    {
+                        long dR = (kv.Value.ReadBytes >= prev.ReadBytes) ? (kv.Value.ReadBytes - prev.ReadBytes) : 0;
+                        long dW = (kv.Value.WriteBytes >= prev.WriteBytes) ? (kv.Value.WriteBytes - prev.WriteBytes) : 0;
+                        const long cap = 20L * 1024 * 1024 * 1024;
+                        if (dR > 0 && dR < cap) tickR += dR;
+                        if (dW > 0 && dW < cap) tickW += dW;
+                    }
+                    _perDiskPrev[kv.Key] = kv.Value;
+                }
+                // 清理已拔出盘的旧基线
+                if (_perDiskPrev.Count > cur.Count)
+                {
+                    List<int> stale = new List<int>();
+                    foreach (int k in _perDiskPrev.Keys)
+                        if (!cur.ContainsKey(k)) stale.Add(k);
+                    for (int i = 0; i < stale.Count; i++) _perDiskPrev.Remove(stale[i]);
+                }
+
+                _pendingDiskDeltaR += tickR;
+                _pendingDiskDeltaW += tickW;
+
+                if (_lastDiskIoctlUtc != DateTime.MinValue)
+                {
+                    double sec = (now - _lastDiskIoctlUtc).TotalSeconds;
+                    if (sec >= 0.25 && sec <= 15.0)
+                    {
+                        readMBs = Math.Round(tickR / (1024.0 * 1024.0) / sec, 1);
+                        writeMBs = Math.Round(tickW / (1024.0 * 1024.0) / sec, 1);
+                    }
+                }
+                _lastDiskIoctlUtc = now;
+                return true;
+            }
+        }
+
         public static void ReadDiskRatesFast(out double readMBs, out double writeMBs)
         {
+            if (TrySampleDiskRatesViaIoctl(out readMBs, out writeMBs)) return;
+
             readMBs = 0;
             writeMBs = 0;
             lock (_cpuCounterLock)

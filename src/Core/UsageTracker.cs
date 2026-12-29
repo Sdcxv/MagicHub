@@ -73,6 +73,50 @@ namespace HwCharge
             if (_persist) LoadFromFile();
         }
 
+        /// <summary>
+        /// 按网卡 LUID/ID 独立算完的增量直接入账（彻底杜绝多网卡断开/重连导致总和回退引发的假流量暴增）。
+        /// </summary>
+        public void AddNetworkDelta(long deltaRxBytes, long deltaTxBytes, DateTime nowLocal, DateTime nowUtc)
+        {
+            const long sanityCap = 20L * 1024 * 1024 * 1024;
+            lock (_lock)
+            {
+                if (deltaRxBytes > 0 && deltaRxBytes < sanityCap)
+                {
+                    GetOrCreateBucketLocked(nowLocal).NetRx += deltaRxBytes;
+                    _dirty = true;
+                }
+                if (deltaTxBytes > 0 && deltaTxBytes < sanityCap)
+                {
+                    GetOrCreateBucketLocked(nowLocal).NetTx += deltaTxBytes;
+                    _dirty = true;
+                }
+                MaybeFlushLocked(nowLocal, nowUtc);
+            }
+        }
+
+        /// <summary>
+        /// 按物理盘编号独立算完的增量直接入账（彻底杜绝热插拔移动硬盘引起总和回退误记）。
+        /// </summary>
+        public void AddDiskDelta(long deltaReadBytes, long deltaWriteBytes, DateTime nowLocal, DateTime nowUtc)
+        {
+            const long sanityCap = 50L * 1024 * 1024 * 1024;
+            lock (_lock)
+            {
+                if (deltaReadBytes > 0 && deltaReadBytes < sanityCap)
+                {
+                    GetOrCreateBucketLocked(nowLocal).DiskR += deltaReadBytes;
+                    _dirty = true;
+                }
+                if (deltaWriteBytes > 0 && deltaWriteBytes < sanityCap)
+                {
+                    GetOrCreateBucketLocked(nowLocal).DiskW += deltaWriteBytes;
+                    _dirty = true;
+                }
+                MaybeFlushLocked(nowLocal, nowUtc);
+            }
+        }
+
         public void UpdateNetworkTotals(long totalRxBytes, long totalTxBytes, DateTime nowLocal, DateTime nowUtc)
         {
             if (totalRxBytes < 0 || totalTxBytes < 0) return;

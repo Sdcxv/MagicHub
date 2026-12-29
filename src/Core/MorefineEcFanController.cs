@@ -208,7 +208,6 @@ namespace HwCharge
                     _canRead = true;
                     if (tempC > 0 && tempC < 130) _lastTempC = tempC;
                     if (temp2C > 0 && temp2C < 130) _lastTemp2C = temp2C;
-                    if (temp2C > 0 && temp2C < 130) _lastTemp2C = temp2C;
                     // 高温急停兜底：即便 FanCurveService 因占空比未变跳过 SetDuty，ReadFans 也在 >=92°C 时立刻交还 EC 自动曲线
                     if (tempC >= EmergencyTempC && (_weEnteredManual || (_hasValidatedGate && mode == 1)))
                     {

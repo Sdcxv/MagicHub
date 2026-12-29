@@ -331,14 +331,17 @@ namespace HwCharge
                 for (int i = 0; i < smarts.Count; i++)
                 {
                     PhysicalDiskSmartSample s = smarts[i];
-                    sb.AppendLine(string.Format("PhysicalDrive{0} ({1}) [{2}]: valid={3} | health={4} | temp={5} | read={6} | write={7} | poh={8} | crit=0x{9:X2}",
-                        s.DriveIndex, s.Model, s.IsNvme ? "NVMe" : "Other", s.SmartValid,
+                    string src = string.IsNullOrEmpty(s.SourceTag) ? "None" : s.SourceTag;
+                    string dbg = string.IsNullOrEmpty(s.RawWriteDebug) ? "" : (" | raw=" + s.RawWriteDebug);
+                    sb.AppendLine(string.Format("PhysicalDrive{0} ({1}) [{2} via {3}]: valid={4} | health={5} | temp={6} | read={7} | write={8}{9} | poh={10} | crit=0x{11:X2}{12}",
+                        s.DriveIndex, s.Model, s.IsNvme ? "NVMe" : "SATA/Other", src, s.SmartValid,
                         s.HealthPct >= 0 ? (s.HealthPct + "%") : "--",
                         s.TempC > 0 ? (s.TempC + " C") : "--",
                         DiskSmartProvider.FormatBytesAuto(s.DataReadGb),
                         DiskSmartProvider.FormatBytesAuto(s.DataWrittenGb),
+                        s.DataFromHost ? " (Host)" : "",
                         s.PowerOnHours >= 0 ? (s.PowerOnHours + "h") : "--",
-                        s.CriticalWarning));
+                        s.CriticalWarning, dbg));
                 }
             }
             catch (Exception ex)

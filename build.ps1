@@ -84,6 +84,7 @@ $guiSources = $shared + @(
     (Join-Path $srcDir 'Model\AdaptiveChargeEngine.cs'),
     (Join-Path $srcDir 'UI\FluentAnim.cs'),
     (Join-Path $srcDir 'UI\Controls\Charts.cs'),
+    (Join-Path $srcDir 'UI\Shell\TaskbarAnchorHelper.cs'),
     (Join-Path $srcDir 'UI\Shell\PanelWindow.cs'),
     (Join-Path $srcDir 'UI\Pages\HomePage.cs'),
     (Join-Path $srcDir 'UI\Pages\MonitorPage.cs'),
