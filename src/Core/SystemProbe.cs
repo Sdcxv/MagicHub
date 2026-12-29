@@ -333,13 +333,19 @@ namespace HwCharge
                     PhysicalDiskSmartSample s = smarts[i];
                     string src = string.IsNullOrEmpty(s.SourceTag) ? "None" : s.SourceTag;
                     string dbg = string.IsNullOrEmpty(s.RawWriteDebug) ? "" : (" | raw=" + s.RawWriteDebug);
-                    sb.AppendLine(string.Format("PhysicalDrive{0} ({1}) [{2} via {3}]: valid={4} | health={5} | temp={6} | read={7} | write={8}{9} | poh={10} | crit=0x{11:X2}{12}",
-                        s.DriveIndex, s.Model, s.IsNvme ? "NVMe" : "SATA/Other", src, s.SmartValid,
+                    string writeSuffix = s.WriteEstimatedFromTbw
+                        ? string.Format(" (TBW-Est {0}TBW)", s.RatedTbwTb)
+                        : (s.DataFromHost ? " (Host)" : "");
+                    string writeVal = s.WriteEstimatedFromTbw
+                        ? ("~" + DiskSmartProvider.FormatBytesAuto(s.DataWrittenGb))
+                        : DiskSmartProvider.FormatBytesAuto(s.DataWrittenGb);
+                    sb.AppendLine(string.Format("PhysicalDrive{0} ({1}, {2:F0}GiB) [{3} via {4}]: valid={5} | health={6} | temp={7} | read={8} | write={9}{10} | poh={11} | crit=0x{12:X2}{13}",
+                        s.DriveIndex, s.Model, s.CapacityGb, s.IsNvme ? "NVMe" : "SATA/Other", src, s.SmartValid,
                         s.HealthPct >= 0 ? (s.HealthPct + "%") : "--",
                         s.TempC > 0 ? (s.TempC + " C") : "--",
                         DiskSmartProvider.FormatBytesAuto(s.DataReadGb),
-                        DiskSmartProvider.FormatBytesAuto(s.DataWrittenGb),
-                        s.DataFromHost ? " (Host)" : "",
+                        writeVal,
+                        writeSuffix,
                         s.PowerOnHours >= 0 ? (s.PowerOnHours + "h") : "--",
                         s.CriticalWarning, dbg));
                 }

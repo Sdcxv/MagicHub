@@ -39,9 +39,12 @@ namespace HwCharge
         public double DataWrittenGb;   // < 0 表示不可用
         public long PowerOnHours;      // < 0 表示不可用
         public byte CriticalWarning;
-        public bool DataFromHost;      // 读写累计来自系统性能计数器而非硬盘 SMART
-        public string SourceTag;       // 诊断标签：NVMe-IOCTL / ATA-SMART / ATA-PT / WMI / HostPerf
-        public string RawWriteDebug;   // 诊断用：如 "0xF1=0x001234(32MiB)"
+        public bool DataFromHost;          // 读写累计来自系统性能计数器而非硬盘 SMART
+        public bool WriteEstimatedFromTbw; // 固件不输出 0xF1（如东芝 TR200 群联 S11），按健康度与标称 TBW 推算
+        public double CapacityGb;          // 物理盘容量（GB）
+        public int RatedTbwTb;             // 官方标称寿命（TBW），> 0 时有效
+        public string SourceTag;           // 诊断标签：NVMe-IOCTL / ATA-SMART / ATA-PT / WMI / TBW-Est / HostPerf
+        public string RawWriteDebug;       // 诊断用：如 "0xF1=0x001234(32MiB)"
 
         public bool HasWarning
         {
@@ -76,6 +79,7 @@ namespace HwCharge
         private const uint OPEN_EXISTING = 3;
 
         private const uint IOCTL_DISK_PERFORMANCE = 0x00070020;
+        private const uint IOCTL_DISK_GET_LENGTH_INFO = 0x0007405C;
         private const uint SMART_RCV_DRIVE_DATA = 0x0007C088;
         private const uint IOCTL_ATA_PASS_THROUGH = 0x0004D02C;
         private const uint IOCTL_STORAGE_QUERY_PROPERTY = 0x002D1400;
@@ -299,6 +303,7 @@ namespace HwCharge
                         {
                             DriveIndex = idx,
                             Model = string.IsNullOrEmpty(model) ? ("磁盘 " + idx) : model,
+                            CapacityGb = QueryDiskCapacityGb(h),
                             TempC = -1,
                             HealthPct = -1,
                             DataReadGb = -1.0,
@@ -362,7 +367,10 @@ namespace HwCharge
                     EnrichFromFailurePredictData(list);
                 }
 
-                // 最终兜底：仅当所有硬件 SMART 通道都拿不到写入量时，才用系统性能计数器补齐并标记 DataFromHost
+                // 针对已知固件不输出 0xF1 的型号（如东芝/铠侠 TR200 群联 S11），按容量标称 TBW 与剩余健康度诚实推算
+                ApplyVendorTbwEstimation(list);
+
+                // 最终兜底：仅当所有硬件 SMART 与 TBW 估算均不可用时，才用系统性能计数器补齐并标记 DataFromHost
                 EnrichFromDiskPerformance(list);
 
                 if (list.Count > 0) _cachedSmarts = list;
@@ -409,11 +417,30 @@ namespace HwCharge
                     PowerOnHours = s.PowerOnHours,
                     CriticalWarning = s.CriticalWarning,
                     DataFromHost = s.DataFromHost,
+                    WriteEstimatedFromTbw = s.WriteEstimatedFromTbw,
+                    CapacityGb = s.CapacityGb,
+                    RatedTbwTb = s.RatedTbwTb,
                     SourceTag = s.SourceTag,
                     RawWriteDebug = s.RawWriteDebug
                 });
             }
             return copy;
+        }
+
+        private static double QueryDiskCapacityGb(IntPtr hDevice)
+        {
+            try
+            {
+                byte[] outBuf = new byte[16];
+                uint ret;
+                if (DeviceIoControl(hDevice, IOCTL_DISK_GET_LENGTH_INFO, null, 0, outBuf, outBuf.Length, out ret, IntPtr.Zero) && ret >= 8)
+                {
+                    long bytes = BitConverter.ToInt64(outBuf, 0);
+                    if (bytes > 0) return Math.Round(bytes / (1024.0 * 1024.0 * 1024.0), 1);
+                }
+            }
+            catch { }
+            return 0.0;
         }
 
         private static void QueryStorageDeviceDescriptor(IntPtr hDevice, out string model, out byte busType)
@@ -670,6 +697,12 @@ namespace HwCharge
 
                 switch (id)
                 {
+                    case 0x05: // Reallocated Sectors Count
+                    case 0xC4: // Reallocation Event Count
+                    case 0xC5: // Current Pending Sector Count
+                        if ((raw48 & 0xFFFFFFFFUL) > 0)
+                            s.CriticalWarning |= 0x04;
+                        break;
                     case 0x09: // Power-On Hours (通常低 32 位为小时数)
                         ulong pohVal = raw48 & 0xFFFFFFFFUL;
                         if (pohVal < 1000000UL) poh = (long)pohVal;
@@ -992,13 +1025,43 @@ namespace HwCharge
             return null;
         }
 
+        /// <summary>
+        /// 针对东芝/铠侠 TR200（群联 PS3111-S11 / TC58NC1010GSB 定制固件）：
+        /// 固件本身不输出 0xF1/0xF2，但健康度百分比按官方 TBW 标尺线性递减（240GB=60TBW, 480GB=120TBW, 960GB=240TBW）。
+        /// </summary>
+        private static void ApplyVendorTbwEstimation(List<PhysicalDiskSmartSample> list)
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                PhysicalDiskSmartSample s = list[i];
+                if (s == null || s.DataWrittenGb >= 0 || s.HealthPct < 0 || s.HealthPct > 100) continue;
+                string m = (s.Model ?? "").ToUpperInvariant();
+                if (!m.Contains("TR200")) continue;
+
+                // 根据实际二进制容量（240G≈223GiB, 480G≈447GiB, 960G≈894GiB）匹配官方 TBW 档位
+                int ratedTbw;
+                if (s.CapacityGb > 0 && s.CapacityGb < 340.0) ratedTbw = 60;
+                else if (s.CapacityGb >= 340.0 && s.CapacityGb < 680.0) ratedTbw = 120;
+                else if (s.CapacityGb >= 680.0) ratedTbw = 240;
+                else ratedTbw = 120; // 容量未知时的保守中档
+
+                double usedPct = Math.Max(0, 100 - s.HealthPct);
+                s.RatedTbwTb = ratedTbw;
+                s.DataWrittenGb = Math.Round((usedPct / 100.0) * ratedTbw * 1024.0, 1);
+                s.WriteEstimatedFromTbw = true;
+                s.SmartValid = true;
+                s.RawWriteDebug = string.Format("TR200({0:F0}GB,{1}TBW,wear={2}%)", s.CapacityGb, ratedTbw, usedPct);
+                AppendTag(s, "TBW-Est");
+            }
+        }
+
         private static void EnrichFromDiskPerformance(List<PhysicalDiskSmartSample> list)
         {
             Dictionary<int, DiskByteTotals> perf = null;
             for (int i = 0; i < list.Count; i++)
             {
                 PhysicalDiskSmartSample s = list[i];
-                if (s == null || s.DataWrittenGb >= 0) continue;
+                if (s == null || s.WriteEstimatedFromTbw || s.DataWrittenGb >= 0) continue;
                 if (perf == null) perf = ReadPhysicalDiskPerDriveBytes();
                 DiskByteTotals dt;
                 if (!perf.TryGetValue(s.DriveIndex, out dt)) continue;

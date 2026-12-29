@@ -740,12 +740,26 @@ namespace HwCharge
                     {
                         int sel = _smartDriveIdx % smarts.Count;
                         PhysicalDiskSmartSample sm = smarts[sel];
-                        _lblDiskStat0.Text = sm.DataFromHost ? "系统累计读" : "硬件累计读";
-                        _lblDiskStat1.Text = sm.DataFromHost ? "系统累计写" : "硬件累计写";
                         _btnSmartDriveCycle.Visibility = (smarts.Count > 1) ? Visibility.Visible : Visibility.Collapsed;
                         _txtSmartDriveBadge.Text = string.Format("盘 {0}/{1}", sel + 1, smarts.Count);
-                        _mDiskStat0.Text = DiskSmartProvider.FormatBytesAuto(sm.DataReadGb);
-                        _mDiskStat1.Text = DiskSmartProvider.FormatBytesAuto(sm.DataWrittenGb);
+                        if (sm.WriteEstimatedFromTbw)
+                        {
+                            // 固件无 0xF1（如东芝 TR200）：展示官方标称 TBW + 健康度推算写入，不拿开机计数器冒充生涯写入
+                            _lblDiskStat0.Text = "标称寿命";
+                            _lblDiskStat1.Text = "估算写入";
+                            _mDiskStat0.Text = (sm.RatedTbwTb > 0) ? (sm.RatedTbwTb + " TBW") : "--";
+                            if (sm.DataWrittenGb <= 0.1 && sm.RatedTbwTb > 0)
+                                _mDiskStat1.Text = "< " + DiskSmartProvider.FormatBytesAuto(sm.RatedTbwTb * 1024.0 / 100.0);
+                            else
+                                _mDiskStat1.Text = "~" + DiskSmartProvider.FormatBytesAuto(sm.DataWrittenGb);
+                        }
+                        else
+                        {
+                            _lblDiskStat0.Text = sm.DataFromHost ? "系统累计读" : "硬件累计读";
+                            _lblDiskStat1.Text = sm.DataFromHost ? "系统累计写" : "硬件累计写";
+                            _mDiskStat0.Text = DiskSmartProvider.FormatBytesAuto(sm.DataReadGb);
+                            _mDiskStat1.Text = DiskSmartProvider.FormatBytesAuto(sm.DataWrittenGb);
+                        }
                         string hStr = (sm.HealthPct >= 0) ? (sm.HealthPct + "%") : "--";
                         string tStr = (sm.TempC > 0) ? (sm.TempC + "℃") : "--";
                         _mDiskStat2.Text = hStr + " · " + tStr;
