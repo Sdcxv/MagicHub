@@ -740,8 +740,8 @@ namespace HwCharge
                       : (hCA >= 0) ? hCA
                       : (hB1 >= 0) ? hB1
                       : (hE9 >= 0) ? hE9
-                      : (hA9 >= 0) ? hA9
-                      : hAD;
+                      : (hAD >= 0) ? hAD
+                      : hA9;
                 if (h >= 0) { s.HealthPct = h; filled = true; }
             }
 
@@ -998,7 +998,7 @@ namespace HwCharge
             for (int i = 0; i < list.Count; i++)
             {
                 PhysicalDiskSmartSample s = list[i];
-                if (s == null || (s.DataReadGb >= 0 && s.DataWrittenGb >= 0)) continue;
+                if (s == null || s.DataWrittenGb >= 0) continue;
                 if (perf == null) perf = ReadPhysicalDiskPerDriveBytes();
                 DiskByteTotals dt;
                 if (!perf.TryGetValue(s.DriveIndex, out dt)) continue;
