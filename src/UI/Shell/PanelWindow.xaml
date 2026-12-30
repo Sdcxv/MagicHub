@@ -29,6 +29,17 @@
                     <StackPanel x:Name="HeaderTabsHost" Grid.Column="0" Orientation="Horizontal"
                                 VerticalAlignment="Stretch" Margin="-9,0,0,0" Visibility="Collapsed"/>
 
+                    <!-- 二级子页单顶栏返回模式（如 ‹ 磁盘 · SMART） -->
+                    <Button x:Name="BtnHeaderBack" Grid.Column="0" Style="{StaticResource FlatBtn}"
+                            HorizontalAlignment="Left" Padding="2,0,8,0" Margin="-4,0,0,0" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE76B;" FontSize="11"
+                                       VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock x:Name="TxtHeaderBack" Text="" FontSize="13" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
                     <!-- 钉住按钮（32×32 命中区） -->
                     <Button x:Name="BtnPin" Grid.Column="1" Width="32" Height="32" Padding="0"
                             Background="Transparent" BorderThickness="0" VerticalAlignment="Center"
@@ -70,8 +81,8 @@
                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-2,0,2">
                                 <TextBlock x:Name="IcoDockControl" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
                                            Text="&#xE9E9;" HorizontalAlignment="Center" Foreground="{DynamicResource TextMuted}"/>
-                                <TextBlock x:Name="LblDockControl" Text="控制" FontSize="11"
-                                           HorizontalAlignment="Center" Margin="0,2,0,0" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="LblDockControl" Text="控制" FontSize="12"
+                                           HorizontalAlignment="Center" Margin="0,1,0,0" Foreground="{DynamicResource TextMuted}"/>
                             </StackPanel>
                             <Border x:Name="IndDockControl" Width="18" Height="2" CornerRadius="1"
                                     Background="{DynamicResource AccentBrush}" HorizontalAlignment="Center"
@@ -84,8 +95,8 @@
                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-2,0,2">
                                 <TextBlock x:Name="IcoDockMonitor" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
                                            Text="&#xE9D9;" HorizontalAlignment="Center" Foreground="{DynamicResource TextMuted}"/>
-                                <TextBlock x:Name="LblDockMonitor" Text="监控" FontSize="11"
-                                           HorizontalAlignment="Center" Margin="0,2,0,0" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="LblDockMonitor" Text="监控" FontSize="12"
+                                           HorizontalAlignment="Center" Margin="0,1,0,0" Foreground="{DynamicResource TextMuted}"/>
                             </StackPanel>
                             <Border x:Name="IndDockMonitor" Width="18" Height="2" CornerRadius="1"
                                     Background="{DynamicResource AccentBrush}" HorizontalAlignment="Center"
@@ -98,8 +109,8 @@
                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-2,0,2">
                                 <TextBlock x:Name="IcoDockSettings" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
                                            Text="&#xE713;" HorizontalAlignment="Center" Foreground="{DynamicResource TextMuted}"/>
-                                <TextBlock x:Name="LblDockSettings" Text="设置" FontSize="11"
-                                           HorizontalAlignment="Center" Margin="0,2,0,0" Foreground="{DynamicResource TextMuted}"/>
+                                <TextBlock x:Name="LblDockSettings" Text="设置" FontSize="12"
+                                           HorizontalAlignment="Center" Margin="0,1,0,0" Foreground="{DynamicResource TextMuted}"/>
                             </StackPanel>
                             <Border x:Name="IndDockSettings" Width="18" Height="2" CornerRadius="1"
                                     Background="{DynamicResource AccentBrush}" HorizontalAlignment="Center"
@@ -129,7 +140,7 @@
                     <TextBlock x:Name="TxtToast" Grid.Column="1" FontSize="12" TextWrapping="Wrap"
                                VerticalAlignment="Center" Foreground="{DynamicResource TextPrimary}"/>
                     <Button x:Name="BtnToastClose" Grid.Column="2" Style="{StaticResource FlatBtn}"
-                            MinHeight="24" Height="24" Padding="4,0" Margin="6,0,-4,0" ToolTip="关闭">
+                            MinHeight="32" Height="32" Padding="6,0" Margin="4,-4,-6,-4" ToolTip="关闭">
                         <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Text="&#xE711;"/>
                     </Button>
                 </Grid>

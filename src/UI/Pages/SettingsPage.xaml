@@ -2,10 +2,10 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!-- Tab A: 充电（MagicBook） -->
-    <ScrollViewer x:Name="ViewCharge" Style="{StaticResource SlimScrollViewer}" Padding="20,10,16,12" Visibility="Collapsed">
+    <ScrollViewer x:Name="ViewCharge" Style="{StaticResource SlimScrollViewer}" Padding="20,6,20,8" Visibility="Collapsed">
         <StackPanel>
             <TextBlock Text="护电模式" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
-            <Border Style="{StaticResource SegTrack}" Height="32" Margin="0,0,0,12">
+            <Border Style="{StaticResource SegTrack}" Height="32" Margin="0,0,0,8">
                 <Grid x:Name="ChgTrack">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -13,7 +13,8 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <Border x:Name="ChgPill" Grid.Column="0" CornerRadius="4" Background="{DynamicResource AccentBrush}">
+                    <Border x:Name="ChgPill" Grid.Column="0" CornerRadius="4" Background="{DynamicResource SegPillBg}"
+                            BorderBrush="{DynamicResource SegPillRim}" BorderThickness="1">
                         <Border.RenderTransform>
                             <TranslateTransform x:Name="ChgPillTx" X="0"/>
                         </Border.RenderTransform>
@@ -25,8 +26,27 @@
                 </Grid>
             </Border>
 
+            <!-- 自适应护电摘要与跳过今日预充 -->
+            <Border x:Name="BlockAdaptiveSummary" CornerRadius="6" Background="{DynamicResource CardBg}"
+                    Padding="10,6" Margin="0,0,0,8" Visibility="Collapsed">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="TxtAdaptiveSummary" Grid.Column="0" Text="" FontSize="12"
+                               Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"/>
+                    <Button x:Name="BtnSkipPrecharge" Grid.Column="1" Style="{StaticResource FlatBtn}"
+                            MinHeight="32" Height="32" Padding="8,0" Visibility="Collapsed"
+                            Foreground="{DynamicResource AccentBrush}">
+                        <TextBlock Text="跳过预充" FontSize="12" FontWeight="SemiBold"/>
+                    </Button>
+                </Grid>
+            </Border>
+
             <!-- 仅自定义模式显示的上下限滑块 -->
-            <StackPanel x:Name="BlockChgCustom" Visibility="Collapsed" Margin="0,0,0,12">
+            <StackPanel x:Name="BlockChgCustom" Visibility="Collapsed" Margin="0,0,0,8">
                 <Grid>
                     <TextBlock Text="充电上限" FontSize="12" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
                     <TextBlock x:Name="TxtChgUpperVal" Text="80%" FontSize="12" FontWeight="SemiBold"
@@ -57,25 +77,25 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <ScrollViewer Grid.Row="0" Style="{StaticResource SlimScrollViewer}" Padding="20,10,16,10">
+        <ScrollViewer Grid.Row="0" Style="{StaticResource SlimScrollViewer}" Padding="20,6,20,6">
             <StackPanel>
-                <!-- 无权限窄条 -->
-                <Border x:Name="WarnPowerNoAdmin" Visibility="Collapsed" Margin="0,0,0,10"
-                        CornerRadius="6" Padding="10,4" Background="{DynamicResource WarnSoftBg}">
-                    <Grid>
+                <!-- 无权限 / 驱动未就绪 / BIOS 锁定 窄条 -->
+                <Border x:Name="WarnPowerNoAdmin" Visibility="Collapsed" Margin="0,0,0,6"
+                        MinHeight="34" CornerRadius="6" Padding="10,0" Background="{DynamicResource WarnSoftBg}">
+                    <Grid VerticalAlignment="Center">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock x:Name="TxtPowerWarn" Grid.Column="0" Text="需要管理员权限" FontSize="12" Foreground="{DynamicResource WarnBrush}" VerticalAlignment="Center"/>
-                        <Button x:Name="BtnElevatePow" Grid.Column="1" Style="{StaticResource FlatBtn}" MinHeight="24" Height="24" Padding="6,0" Foreground="{DynamicResource WarnBrush}">
+                        <Button x:Name="BtnElevatePow" Grid.Column="1" Style="{StaticResource FlatBtn}" MinHeight="32" Height="32" Padding="6,0" Foreground="{DynamicResource WarnBrush}" VerticalAlignment="Center">
                             <TextBlock Text="以管理员运行" FontSize="12" FontWeight="SemiBold"/>
                         </Button>
                     </Grid>
                 </Border>
 
                 <!-- 顶部当前真实回读行 -->
-                <Grid x:Name="PowerReadbackGrid" Margin="0,0,0,10">
+                <Grid x:Name="PowerReadbackGrid" Margin="0,0,0,6">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="*"/>
@@ -83,31 +103,32 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0">
                         <TextBlock x:Name="LblRb0" Text="PL1 回读" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
-                        <TextBlock x:Name="ValRb0" Text="—" FontSize="14" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                        <TextBlock x:Name="ValRb0" Text="—" FontSize="14" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1">
                         <TextBlock x:Name="LblRb1" Text="PL2 回读" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
-                        <TextBlock x:Name="ValRb1" Text="—" FontSize="14" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                        <TextBlock x:Name="ValRb1" Text="—" FontSize="14" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0"/>
                     </StackPanel>
                     <StackPanel Grid.Column="2">
                         <TextBlock x:Name="LblRb2" Text="封装温度" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
-                        <TextBlock x:Name="ValRb2" Text="—" FontSize="14" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+                        <TextBlock x:Name="ValRb2" Text="—" FontSize="14" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}" Margin="0,1,0,0"/>
                     </StackPanel>
                 </Grid>
 
-                <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,10"/>
+                <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,6"/>
 
-                <!-- 可编辑主区（无权限时 Opacity=0.4） -->
+                <!-- 可编辑主区（无权限或锁定时 Opacity=0.4） -->
                 <StackPanel x:Name="PowerEditBody">
-                    <TextBlock Text="功耗预设" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
-                    <Border Style="{StaticResource SegTrack}" Height="32" Margin="0,0,0,12">
+                    <TextBlock Text="功耗预设" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,4"/>
+                    <Border Style="{StaticResource SegTrack}" Height="32" Margin="0,0,0,8">
                         <Grid x:Name="TunePresetTrack">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Border x:Name="TunePresetPill" Grid.Column="0" CornerRadius="4" Background="{DynamicResource AccentBrush}">
+                            <Border x:Name="TunePresetPill" Grid.Column="0" CornerRadius="4" Background="{DynamicResource SegPillBg}"
+                                    BorderBrush="{DynamicResource SegPillRim}" BorderThickness="1">
                                 <Border.RenderTransform>
                                     <TranslateTransform x:Name="TunePresetPillTx" X="0"/>
                                 </Border.RenderTransform>
@@ -126,14 +147,14 @@
                     <Slider x:Name="SldStapm" Style="{StaticResource FluentSlider}" Minimum="15" Maximum="253" TickFrequency="1" IsSnapToTickEnabled="True"/>
 
                     <!-- 瞬时功耗 / PL2 -->
-                    <Grid Margin="0,4,0,0">
+                    <Grid Margin="0,2,0,0">
                         <TextBlock x:Name="LblSldFast" Text="瞬时功耗 (PL2)" FontSize="12" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
                         <TextBlock x:Name="TxtSldFast" Text="—" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                     </Grid>
                     <Slider x:Name="SldFast" Style="{StaticResource FluentSlider}" Minimum="15" Maximum="300" TickFrequency="1" IsSnapToTickEnabled="True"/>
 
                     <!-- 温度墙（AMD） -->
-                    <StackPanel x:Name="BlockSldTctl" Margin="0,4,0,0">
+                    <StackPanel x:Name="BlockSldTctl" Margin="0,2,0,0">
                         <Grid>
                             <TextBlock Text="温度墙" FontSize="12" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
                             <TextBlock x:Name="TxtSldTctl" Text="—" FontSize="12" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
@@ -141,12 +162,12 @@
                         <Slider x:Name="SldTctl" Style="{StaticResource FluentSlider}" Minimum="60" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"/>
                     </StackPanel>
 
-                    <CheckBox x:Name="ChkBootApply" Style="{StaticResource FluentSwitch}" Content="开机自动应用" Margin="0,6,0,0"/>
+                    <CheckBox x:Name="ChkBootApply" Style="{StaticResource FluentSwitch}" Content="开机自动应用" Margin="0,2,0,0"/>
 
                     <!-- B760M Afterburner 档案切换（只读切换已存档案） -->
-                    <StackPanel x:Name="BlockPowerAb" Visibility="Collapsed" Margin="0,10,0,0">
-                        <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,10"/>
-                        <TextBlock Text="Afterburner 档案" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
+                    <StackPanel x:Name="BlockPowerAb" Visibility="Collapsed" Margin="0,4,0,0">
+                        <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,6"/>
+                        <TextBlock Text="Afterburner 档案" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,4"/>
                         <Border Style="{StaticResource SegTrack}" Height="32">
                             <Grid x:Name="AbSegGrid">
                                 <Grid.ColumnDefinitions>
@@ -191,17 +212,18 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <ScrollViewer Grid.Row="0" Style="{StaticResource SlimScrollViewer}" Padding="20,10,16,8">
+        <ScrollViewer Grid.Row="0" Style="{StaticResource SlimScrollViewer}" Padding="20,6,20,6">
             <StackPanel>
-                <TextBlock Text="风扇档位" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
-                <Border Style="{StaticResource SegTrack}" Height="32" Margin="0,0,0,10">
+                <TextBlock Text="风扇档位" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,4"/>
+                <Border Style="{StaticResource SegTrack}" Height="32" Margin="0,0,0,6">
                     <Grid x:Name="FanPresetTrack">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <Border x:Name="FanPresetPill" Grid.Column="0" CornerRadius="4" Background="{DynamicResource AccentBrush}">
+                        <Border x:Name="FanPresetPill" Grid.Column="0" CornerRadius="4" Background="{DynamicResource SegPillBg}"
+                                BorderBrush="{DynamicResource SegPillRim}" BorderThickness="1">
                             <Border.RenderTransform>
                                 <TranslateTransform x:Name="FanPresetPillTx" X="0"/>
                             </Border.RenderTransform>
@@ -213,8 +235,8 @@
                 </Border>
 
                 <!-- 温源（B760M 4 选 1） -->
-                <StackPanel x:Name="BlockFanTempSrc" Margin="0,0,0,10" Visibility="Collapsed">
-                    <TextBlock Text="测温源" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
+                <StackPanel x:Name="BlockFanTempSrc" Margin="0,0,0,6" Visibility="Collapsed">
+                    <TextBlock Text="测温源" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,4"/>
                     <Border Style="{StaticResource SegTrack}" Height="32">
                         <Grid x:Name="FanSrcTrack">
                             <Grid.ColumnDefinitions>
@@ -237,10 +259,28 @@
                     </Border>
                 </StackPanel>
 
-                <!-- 交互式曲线画布（高 164dip，4 节点视觉 11px / 命中 24px，拖动浮出气泡，方向键微调） -->
-                <Grid Margin="0,2,0,8">
-                    <Canvas x:Name="FanCurveCanvas" Height="152" Background="Transparent" ClipToBounds="False" Focusable="True"/>
+                <!-- 交互式曲线画布（4 节点视觉 11px / 命中 24px，拖动浮出气泡，方向键微调） -->
+                <Grid Margin="0,2,0,4">
+                    <Canvas x:Name="FanCurveCanvas" Height="138" Background="Transparent" ClipToBounds="False" Focusable="True"/>
                 </Grid>
+
+                <!-- 当前温源读数 + 目标占空比 + 恢复默认曲线 -->
+                <Grid Margin="0,2,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="TxtFanLiveRead" Grid.Column="0" Text="" FontSize="12"
+                               Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextSecondary}"
+                               VerticalAlignment="Center"/>
+                    <Button x:Name="BtnResetFanCurve" Grid.Column="1" Style="{StaticResource FlatBtn}"
+                            MinHeight="32" Height="32" Padding="6,0">
+                        <TextBlock Text="恢复默认曲线" FontSize="12"/>
+                    </Button>
+                </Grid>
+
+                <!-- 接管中的风扇实时状态条 -->
+                <StackPanel x:Name="FanLiveBarsHost" Margin="0,0,0,4"/>
 
                 <CheckBox x:Name="ChkFanLinkPerf" Style="{StaticResource FluentSwitch}" Content="随性能档位联动" Margin="0,2,0,0"/>
             </StackPanel>
@@ -270,10 +310,10 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <ScrollViewer Grid.Row="0" Style="{StaticResource SlimScrollViewer}" Padding="20,10,16,8">
+        <ScrollViewer Grid.Row="0" Style="{StaticResource SlimScrollViewer}" Padding="20,6,20,6">
             <StackPanel>
-                <TextBlock Text="托盘图标" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,6"/>
-                <Border Style="{StaticResource SegTrack}" Height="32" Margin="0,0,0,12">
+                <TextBlock Text="托盘图标" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,4"/>
+                <Border Style="{StaticResource SegTrack}" Height="32" Margin="0,0,0,8">
                     <Grid x:Name="TrayStyleTrack">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -290,15 +330,57 @@
                     </Grid>
                 </Border>
 
-                <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,8"/>
+                <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,4"/>
 
+                <CheckBox x:Name="ChkAutoStart"   Style="{StaticResource FluentSwitch}" Content="开机自启动"/>
                 <CheckBox x:Name="ChkMeetingAuto" Style="{StaticResource FluentSwitch}" Content="拔电自动省电" Visibility="Collapsed"/>
+                <!-- 拔电自动省电目标亮度（仅开启拔电省电时显示） -->
+                <StackPanel x:Name="BlockMeetBright" Visibility="Collapsed" Margin="0,0,0,2">
+                    <Grid>
+                        <TextBlock Text="拔电目标亮度" FontSize="12" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="TxtMeetBright" Text="50%" FontSize="12" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Right"/>
+                    </Grid>
+                    <Slider x:Name="SldMeetBright" Style="{StaticResource FluentSlider}" Height="24" Minimum="20" Maximum="80" TickFrequency="5" IsSnapToTickEnabled="True"/>
+                </StackPanel>
                 <CheckBox x:Name="ChkLowBatLock"  Style="{StaticResource FluentSwitch}" Content="低电量自动省电" Visibility="Collapsed"/>
                 <CheckBox x:Name="ChkSmartAlerts" Style="{StaticResource FluentSwitch}" Content="高负载与异常提醒"/>
                 <CheckBox x:Name="ChkFnLock"      Style="{StaticResource FluentSwitch}" Content="锁定 Fn 功能键" Visibility="Collapsed"/>
 
+                <!-- 笔记本键盘背光（仅 HasOemKeyboardExtras 可见） -->
+                <StackPanel x:Name="BlockKbdExtras" Visibility="Collapsed" Margin="0,2,0,4">
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="132"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="键盘背光" FontSize="12" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                        <Border Grid.Column="1" Style="{StaticResource SegTrack}" Height="32">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="BtnKbd0" Grid.Column="0" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblKbd0" Text="关" FontSize="12"/></Button>
+                                <Button x:Name="BtnKbd1" Grid.Column="1" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblKbd1" Text="低" FontSize="12"/></Button>
+                                <Button x:Name="BtnKbd2" Grid.Column="2" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblKbd2" Text="高" FontSize="12"/></Button>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                    <Grid Height="32">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="背光自动熄灭" FontSize="12" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                        <Button x:Name="BtnKbdTimeout" Grid.Column="1" Style="{StaticResource FlatBtn}" MinHeight="32" Height="32" Padding="8,0">
+                            <TextBlock x:Name="TxtKbdTimeout" Text="—" FontSize="12" Typography.NumeralAlignment="Tabular"/>
+                        </Button>
+                    </Grid>
+                </StackPanel>
+
                 <!-- 管理员模式行 -->
-                <Grid Height="36" Margin="0,2,0,0">
+                <Grid Height="34" Margin="0,2,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
@@ -306,12 +388,12 @@
                     <TextBlock Grid.Column="0" Text="管理员权限" FontSize="12" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
                     <TextBlock x:Name="TxtAdminOk" Grid.Column="1" Text="已提权" FontSize="12" FontWeight="SemiBold"
                                Foreground="{DynamicResource OkBrush}" VerticalAlignment="Center" Visibility="Collapsed"/>
-                    <Button x:Name="BtnElevateSys" Grid.Column="1" Style="{StaticResource ActionBtn}" Height="28" Content="以管理员运行" Visibility="Collapsed"/>
+                    <Button x:Name="BtnElevateSys" Grid.Column="1" Style="{StaticResource ActionBtn}" MinHeight="32" Height="32" Content="以管理员运行" Visibility="Collapsed"/>
                 </Grid>
 
                 <!-- 数据源状态列表 -->
-                <StackPanel x:Name="BlockDataSources" Margin="0,8,0,0">
-                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,8"/>
+                <StackPanel x:Name="BlockDataSources" Margin="0,6,0,0">
+                    <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,0,0,6"/>
                     <TextBlock Text="数据源状态" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,4"/>
                     <StackPanel x:Name="DataSourcesHost"/>
                 </StackPanel>
@@ -326,7 +408,8 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="TxtVersion" Grid.Column="0" Text="MagicHub v2.2" FontSize="12"
                            Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
-                <Button x:Name="BtnExit" Grid.Column="1" Style="{StaticResource ActionBtn}" Content="退出"/>
+                <Button x:Name="BtnExit" Grid.Column="1" Style="{StaticResource ActionBtn}" Content="退出"
+                        Foreground="{DynamicResource DangerBrush}"/>
             </Grid>
         </Border>
     </Grid>

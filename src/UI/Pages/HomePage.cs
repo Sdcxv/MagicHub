@@ -31,6 +31,7 @@ namespace HwCharge
         private int _heroFocusMode; // 0=Total, 1=CPU, 2=GPU
 
         // 核心读数列（3-4 列，点击跳监控对应 Tab）
+        private readonly Border _coreReadsWrap;
         private readonly ColumnDefinition _colRead3;
         private readonly Button _btnRead0, _btnRead1, _btnRead2, _btnRead3;
         private readonly TextBlock _lblRead0, _valRead0, _lblRead1, _valRead1;
@@ -74,6 +75,44 @@ namespace HwCharge
         private int _lastFanIdx = -1;
         private bool _isDgpuMode;
 
+        // 传感器临时失败兜底：0-3s 保留上次值并变暗，超过 3s 显示 "—"
+        private sealed class StaleEntry
+        {
+            public string Value;
+            public DateTime LastOkUtc;
+        }
+        private readonly Dictionary<string, StaleEntry> _staleCache = new Dictionary<string, StaleEntry>();
+
+        private void ApplyStaleText(TextBlock tb, string key, string validValue, Brush normalBrush, bool isValid)
+        {
+            DateTime now = DateTime.UtcNow;
+            if (isValid && !string.IsNullOrEmpty(validValue))
+            {
+                StaleEntry e;
+                if (!_staleCache.TryGetValue(key, out e)) { e = new StaleEntry(); _staleCache[key] = e; }
+                e.Value = validValue;
+                e.LastOkUtc = now;
+                tb.Text = validValue;
+                tb.Foreground = normalBrush;
+                tb.Opacity = 1.0;
+                return;
+            }
+
+            StaleEntry cached;
+            if (_staleCache.TryGetValue(key, out cached) && !string.IsNullOrEmpty(cached.Value) && (now - cached.LastOkUtc).TotalSeconds <= 3.0)
+            {
+                tb.Text = cached.Value;
+                tb.Foreground = normalBrush;
+                tb.Opacity = 0.45;
+            }
+            else
+            {
+                tb.Text = "—";
+                tb.Foreground = normalBrush;
+                tb.Opacity = 1.0;
+            }
+        }
+
         public HomePageController(TrayHost host, PanelWindow win)
         {
             _host = host;
@@ -98,6 +137,7 @@ namespace HwCharge
             _badgeThrottle   = (Border)Root.FindName("BadgeThrottle");
             _txtThrottle     = (TextBlock)Root.FindName("TxtThrottle");
 
+            _coreReadsWrap = (Border)Root.FindName("CoreReadsWrap");
             _colRead3 = (ColumnDefinition)Root.FindName("ColRead3");
             _btnRead0 = (Button)Root.FindName("BtnRead0");
             _btnRead1 = (Button)Root.FindName("BtnRead1");
@@ -328,8 +368,16 @@ namespace HwCharge
             bool isM600 = (!hasBat && !hasDgpu);
             _isDgpuMode = hasDgpu;
 
-            // 0. 无权限提示条
-            _warnNoAdmin.Visibility = s.IsElevated ? Visibility.Collapsed : Visibility.Visible;
+            // 0. 无权限提示条 + 动态垂直预算压缩
+            bool noAdmin = !s.IsElevated;
+            _warnNoAdmin.Visibility = noAdmin ? Visibility.Visible : Visibility.Collapsed;
+            _heroSparkCanvas.Height = noAdmin ? 20 : 24;
+            _coreReadsWrap.Margin   = noAdmin ? new Thickness(0, 3, 0, 3) : new Thickness(0, 8, 0, 8);
+            _rowChassisFan.Margin   = new Thickness(0, 0, 0, noAdmin ? 5 : 8);
+            _rowAbProfile.Margin    = new Thickness(0, 0, 0, noAdmin ? 5 : 8);
+            _rowBrightness.Margin   = new Thickness(0, 0, 0, noAdmin ? 4 : 6);
+            _rowChargeMode.Margin   = new Thickness(0, 0, 0, noAdmin ? 4 : 6);
+            _rowAudioMode.Margin    = new Thickness(0, 0, 0, noAdmin ? 4 : 6);
 
             // 1. Hero
             RenderHero(s, hasBat, hasDgpu);
@@ -369,23 +417,23 @@ namespace HwCharge
                 if (_heroFocusMode == 0)
                 {
                     _txtHeroLabel.Text = "整机功耗";
-                    _txtHeroVal.Text = (totW > 0.1) ? Math.Round(totW).ToString("F0") : "—";
+                    ApplyStaleText(_txtHeroVal, "hero_tot", Math.Round(totW).ToString("F0"), (Brush)_win.Resources["TextPrimary"], totW > 0.1);
                     _txtHeroSub.Text = string.Format("CPU {0:F0} W · GPU {1:F0} W", Math.Max(0, cpuW), Math.Max(0, gpuW));
-                    Charts.DrawDualSeries(_heroSparkCanvas, s.CpuPkgHist, accCol, s.GpuPowerHist, gpuCol, 0, 80, true, 320, 34, null, null, false);
+                    Charts.DrawDualSeries(_heroSparkCanvas, s.CpuPkgHist, accCol, s.GpuPowerHist, gpuCol, 0, 80, true, 320, _heroSparkCanvas.Height, null, null, false);
                 }
                 else if (_heroFocusMode == 1)
                 {
                     _txtHeroLabel.Text = "CPU 功耗";
-                    _txtHeroVal.Text = (cpuW > 0.1) ? cpuW.ToString("F1") : "—";
+                    ApplyStaleText(_txtHeroVal, "hero_cpu", cpuW.ToString("F1"), (Brush)_win.Resources["TextPrimary"], cpuW > 0.1);
                     _txtHeroSub.Text = (s.Telemetry.CpuTempC > 0) ? string.Format("{0}% · {1} °C", s.Telemetry.CpuLoadPct, s.Telemetry.CpuTempC) : (s.Telemetry.CpuLoadPct + "%");
-                    Charts.DrawSparkline(_heroSparkCanvas, s.CpuPkgHist, accCol, 0, 65, true, 320, 34, null, null, 1.8);
+                    Charts.DrawSparkline(_heroSparkCanvas, s.CpuPkgHist, accCol, 0, 65, true, 320, _heroSparkCanvas.Height, null, null, 1.8);
                 }
                 else
                 {
                     _txtHeroLabel.Text = "GPU 功耗";
-                    _txtHeroVal.Text = (gpuW > 0.1) ? gpuW.ToString("F0") : "—";
+                    ApplyStaleText(_txtHeroVal, "hero_gpu", gpuW.ToString("F0"), (Brush)_win.Resources["TextPrimary"], gpuW > 0.1);
                     _txtHeroSub.Text = (s.PrimaryGpu.TempC > 0) ? string.Format("{0}% · {1} °C", s.PrimaryGpu.Load3dPct, s.PrimaryGpu.TempC) : (s.PrimaryGpu.Load3dPct + "%");
-                    Charts.DrawSparkline(_heroSparkCanvas, s.GpuPowerHist, gpuCol, 0, 120, true, 320, 34, null, null, 1.8);
+                    Charts.DrawSparkline(_heroSparkCanvas, s.GpuPowerHist, gpuCol, 0, 120, true, 320, _heroSparkCanvas.Height, null, null, 1.8);
                 }
 
                 string throttle = (s.PrimaryGpu != null) ? (s.PrimaryGpu.ThrottleHint ?? "") : "";
@@ -404,7 +452,7 @@ namespace HwCharge
                 bool onBat = hasBat && !s.Power.OnAc;
                 double shownW = (onBat && s.Telemetry.SystemWatts > 0.2) ? s.Telemetry.SystemWatts : s.Telemetry.CpuPackageWatts;
                 _txtHeroLabel.Text = onBat ? "整机功耗" : "CPU 功耗";
-                _txtHeroVal.Text = (shownW > 0.1) ? shownW.ToString("F1") : "—";
+                ApplyStaleText(_txtHeroVal, "hero_single", shownW.ToString("F1"), (Brush)_win.Resources["TextPrimary"], shownW > 0.1);
 
                 if (hasBat && s.Power.Percent >= 0)
                 {
@@ -421,7 +469,7 @@ namespace HwCharge
                 }
 
                 double[] hist = onBat ? s.PowerHist : s.CpuPkgHist;
-                Charts.DrawSparkline(_heroSparkCanvas, hist, accCol, 0, 35, true, 320, 34, null, null, 1.8);
+                Charts.DrawSparkline(_heroSparkCanvas, hist, accCol, 0, 35, true, 320, _heroSparkCanvas.Height, null, null, 1.8);
             }
         }
 
@@ -624,11 +672,16 @@ namespace HwCharge
                 finally { _comboSuppress = false; }
             }
 
-            // 3F. M600 迷你风扇曲线 + 分段
+            // 3F. M600 迷你风扇曲线 + 分段（外接 DDC 亮度或无管理员条时动态压缩曲线高度确保 480px 零裁切）
             bool showM600Curve = isM600 && hasFanCtrl;
             _blockM600MiniCurve.Visibility = showM600Curve ? Visibility.Visible : Visibility.Collapsed;
             if (showM600Curve)
             {
+                bool tightM600 = showBright || !s.IsElevated;
+                double curveH = tightM600 ? 24.0 : 44.0;
+                _miniFanCurveCanvas.Height = curveH;
+                _blockM600MiniCurve.Margin = new Thickness(0, 0, 0, tightM600 ? 4 : 8);
+
                 int fanIdx = !s.FanControlActive ? -1
                            : (s.FanPreset == FanPreset.Silent ? 0 : (s.FanPreset == FanPreset.Performance ? 2 : 1));
                 _m600FanPill.Visibility = (fanIdx >= 0) ? Visibility.Visible : Visibility.Collapsed;
@@ -653,7 +706,7 @@ namespace HwCharge
                 Color curveCol = s.FanControlActive ? (Color)_win.Resources["AccentColor"] : Color.FromRgb(0x7A, 0x82, 0x8C);
                 Color liveCol = (Color)_win.Resources["WarnColor"];
                 Charts.DrawMiniFanCurve(_miniFanCurveCanvas, pts, s.Telemetry.CpuTempC, curveCol, liveCol,
-                    (Brush)_win.Resources["DividerBrush"], 304, 44);
+                    (Brush)_win.Resources["DividerBrush"], 304, curveH);
                 _miniFanCurveCanvas.Opacity = s.FanControlActive ? 1.0 : 0.45;
             }
         }
@@ -740,11 +793,11 @@ namespace HwCharge
                 PanelWindow.MoveSegmentedPill(_perfTrackGrid, _perfPillTx, 3, idx, _win.IsVisible && _lastPerfIdx >= 0 && _lastPerfIdx != idx, 316);
             _lastPerfIdx = idx;
 
-            Brush onAcc = (Brush)_win.Resources["TextOnAccent"];
-            Brush sub   = (Brush)_win.Resources["TextSecondary"];
-            _lblPerfEco.Foreground   = (idx == 0) ? onAcc : sub;
-            _lblPerfBal.Foreground   = (idx == 1) ? onAcc : sub;
-            _lblPerfTurbo.Foreground = (idx == 2) ? onAcc : sub;
+            Brush pri = (Brush)_win.Resources["TextPrimary"];
+            Brush sub = (Brush)_win.Resources["TextSecondary"];
+            _lblPerfEco.Foreground   = (idx == 0) ? pri : sub;
+            _lblPerfBal.Foreground   = (idx == 1) ? pri : sub;
+            _lblPerfTurbo.Foreground = (idx == 2) ? pri : sub;
             _lblPerfEco.FontWeight   = (idx == 0) ? FontWeights.SemiBold : FontWeights.Normal;
             _lblPerfBal.FontWeight   = (idx == 1) ? FontWeights.SemiBold : FontWeights.Normal;
             _lblPerfTurbo.FontWeight = (idx == 2) ? FontWeights.SemiBold : FontWeights.Normal;

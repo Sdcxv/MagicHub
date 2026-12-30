@@ -2,7 +2,7 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!-- 主内容滚动区（二级 Tab 已托管至 PanelWindow 38px 顶栏） -->
-    <ScrollViewer x:Name="MonScroll" Style="{StaticResource SlimScrollViewer}" Padding="20,8,16,8">
+    <ScrollViewer x:Name="MonScroll" Style="{StaticResource SlimScrollViewer}" Padding="20,8,20,8">
         <StackPanel>
             <!-- Tab 0: 性能 -->
             <StackPanel x:Name="TabPerf">
@@ -60,7 +60,7 @@
                     </Button>
                 </Grid>
 
-                <Canvas x:Name="ThermSparkCanvas" Height="28" Margin="0,4,0,6" ClipToBounds="True"/>
+                <Canvas x:Name="ThermSparkCanvas" Height="32" Margin="0,4,0,6" ClipToBounds="True"/>
                 <StackPanel x:Name="ThermTempHost"/>
                 <StackPanel x:Name="ThermFanHost" Margin="0,4,0,0"/>
                 <StackPanel x:Name="ThermExtraHost" Margin="0,4,0,0"/>
@@ -94,18 +94,26 @@
                 </Grid>
 
                 <!-- B760M CPU/GPU 功耗占比条（仅独显显示） -->
-                <Grid x:Name="PowSplitBar" Height="6" Margin="0,8,0,10" Visibility="Collapsed">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition x:Name="ColPowCpu" Width="*"/>
-                        <ColumnDefinition Width="2"/>
-                        <ColumnDefinition x:Name="ColPowGpu" Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <Border Grid.Column="0" CornerRadius="3,0,0,3" Background="{DynamicResource AccentBrush}"/>
-                    <Border Grid.Column="2" CornerRadius="0,3,3,0" Background="{DynamicResource GpuBrush}"/>
-                </Grid>
+                <StackPanel x:Name="PowSplitWrap" Margin="0,4,0,8" Visibility="Collapsed">
+                    <Grid x:Name="PowSplitBar" Height="6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="ColPowCpu" Width="*"/>
+                            <ColumnDefinition Width="2"/>
+                            <ColumnDefinition x:Name="ColPowGpu" Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" CornerRadius="3,0,0,3" Background="{DynamicResource AccentBrush}"/>
+                        <Border Grid.Column="2" CornerRadius="0,3,3,0" Background="{DynamicResource GpuBrush}"/>
+                    </Grid>
+                    <Grid Margin="0,4,0,0">
+                        <TextBlock x:Name="TxtPowSplitCpu" Text="CPU —" FontSize="12" Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Left"/>
+                        <TextBlock x:Name="TxtPowSplitGpu" Text="GPU —" FontSize="12" Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Right"/>
+                    </Grid>
+                </StackPanel>
 
-                <!-- 非独显功率动态曲线 -->
-                <Canvas x:Name="PowSparkCanvas" Height="46" Margin="0,6,0,10" ClipToBounds="True"/>
+                <!-- 功率动态曲线（B760M CPU/GPU 双曲线，其他机型单曲线） -->
+                <Canvas x:Name="PowSparkCanvas" Height="44" Margin="0,4,0,8" ClipToBounds="True"/>
                 <StackPanel x:Name="PowKvHost"/>
             </StackPanel>
 
@@ -190,23 +198,15 @@
                 <StackPanel x:Name="NetKvHost"/>
             </StackPanel>
 
-            <!-- 独立二级页：磁盘 · SMART -->
+            <!-- 独立二级页：磁盘 · SMART（返回栏已托管至 PanelWindow 38px 单顶栏） -->
             <StackPanel x:Name="ViewDiskSmart" Visibility="Collapsed">
-                <Grid Margin="0,0,0,8">
+                <Grid Margin="0,0,0,6">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <Button x:Name="BtnSmartBack" Grid.Column="0" Style="{StaticResource FlatBtn}" Padding="2,0,8,0">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE76B;" FontSize="11"
-                                       VerticalAlignment="Center" Margin="0,0,6,0"/>
-                            <TextBlock Text="磁盘 · SMART" FontSize="13" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
-                    <Button x:Name="BtnCopySmart" Grid.Column="2" Style="{StaticResource FlatBtn}" ToolTip="复制 SMART">
+                    <TextBlock Grid.Column="0" Text="物理磁盘健康" FontSize="12" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"/>
+                    <Button x:Name="BtnCopySmart" Grid.Column="1" Style="{StaticResource FlatBtn}" ToolTip="复制 SMART">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE8C8;" FontSize="12" VerticalAlignment="Center" Margin="0,0,4,0"/>
                             <TextBlock Text="复制" FontSize="12" VerticalAlignment="Center"/>

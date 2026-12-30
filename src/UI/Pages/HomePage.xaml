@@ -10,8 +10,8 @@
     </Grid.RowDefinitions>
 
     <!-- 0. 非管理员窄提示条（仅无权限时显示） -->
-    <Border x:Name="WarnNoAdmin" Grid.Row="0" Visibility="Collapsed" Margin="0,0,0,8"
-            CornerRadius="6" Padding="10,4" Background="{DynamicResource WarnSoftBg}">
+    <Border x:Name="WarnNoAdmin" Grid.Row="0" Visibility="Collapsed" Margin="0,0,0,6"
+            CornerRadius="6" Padding="10,2" Background="{DynamicResource WarnSoftBg}">
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
@@ -20,7 +20,7 @@
             <TextBlock Grid.Column="0" Text="需要管理员权限" FontSize="12"
                        Foreground="{DynamicResource WarnBrush}" VerticalAlignment="Center"/>
             <Button x:Name="BtnElevateHome" Grid.Column="1" Style="{StaticResource FlatBtn}"
-                    MinHeight="24" Height="24" Padding="6,0" Foreground="{DynamicResource WarnBrush}">
+                    MinHeight="32" Height="32" Padding="6,0" Foreground="{DynamicResource WarnBrush}">
                 <TextBlock Text="以管理员运行" FontSize="12" FontWeight="SemiBold"/>
             </Button>
         </Grid>
@@ -70,7 +70,7 @@
         </Grid>
 
         <!-- 紧凑波形（24px 高，紧致动态量程） -->
-        <Canvas x:Name="HeroSparkCanvas" Grid.Row="2" Height="24" ClipToBounds="True" Margin="0,0,0,2"/>
+        <Canvas x:Name="HeroSparkCanvas" Grid.Row="2" Height="24" ClipToBounds="False" Margin="0,0,0,2"/>
 
         <!-- 图例 + GPU 限速琥珀标签（未限速时折叠） -->
         <Grid x:Name="HeroLegendRow" Grid.Row="3" Margin="0,4,0,0" Visibility="Collapsed">
@@ -93,7 +93,7 @@
     </Grid>
 
     <!-- 2. 核心读数列（3-4 列，点击直达监控对应 Tab） -->
-    <Border Grid.Row="2" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,1"
+    <Border x:Name="CoreReadsWrap" Grid.Row="2" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,1"
             Margin="0,8,0,8" Padding="0,5">
         <Grid x:Name="CoreReadsGrid" Margin="-4,0,-4,0">
             <Grid.ColumnDefinitions>
@@ -310,7 +310,8 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <Border x:Name="PerfPill" Grid.Column="0" CornerRadius="4" Background="{DynamicResource AccentBrush}">
+                    <Border x:Name="PerfPill" Grid.Column="0" CornerRadius="4" Background="{DynamicResource SegPillBg}"
+                            BorderBrush="{DynamicResource SegPillRim}" BorderThickness="1">
                         <Border.RenderTransform>
                             <TranslateTransform x:Name="PerfPillTx" X="0"/>
                         </Border.RenderTransform>

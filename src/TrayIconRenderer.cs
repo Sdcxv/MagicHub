@@ -197,8 +197,8 @@ namespace HwCharge
                 q[i] = (char)('0' + Math.Max(0, Math.Min(15, hPx)));
             }
             int phaseKey = (pulseKind != TrayPulseKind.None) ? (animPhase % 6) : 0;
-            return string.Format("QF|{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}",
-                (int)style, new string(q), fallback, hasError ? 1 : 0, keepAwake ? 1 : 0, darkTb ? 1 : 0, iconPx, (int)pulseKind, phaseKey);
+            return string.Format("QF|{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}",
+                (int)style, new string(q), fallback, hasError ? 1 : 0, darkTb ? 1 : 0, iconPx, (int)pulseKind, phaseKey);
         }
 
         public static string BuildSparklineCacheKey(double[] recentCpu, int currentCpu, bool hasError, bool keepAwake, bool darkTb, int iconPx, PerfTier tier, TrayPulseKind pulseKind, int animPhase)

@@ -84,6 +84,9 @@ namespace HwCharge
         private Border _headerBorder;
         private TextBlock _txtDeviceHeader;
         private StackPanel _headerTabsHost;
+        private Button _btnHeaderBack;
+        private TextBlock _txtHeaderBack;
+        private Action _headerBackAction;
         private readonly List<Button> _headerTabButtons = new List<Button>();
         private Grid _pageHost;
         private Button _btnPin;
@@ -175,6 +178,8 @@ namespace HwCharge
             _headerBorder    = (Border)shell.FindName("HeaderBorder");
             _txtDeviceHeader = (TextBlock)shell.FindName("TxtDeviceHeader");
             _headerTabsHost  = (StackPanel)shell.FindName("HeaderTabsHost");
+            _btnHeaderBack   = (Button)shell.FindName("BtnHeaderBack");
+            _txtHeaderBack   = (TextBlock)shell.FindName("TxtHeaderBack");
             _pageHost        = (Grid)shell.FindName("PageHost");
             _btnPin          = (Button)shell.FindName("BtnPin");
             _icoPin          = (TextBlock)shell.FindName("IcoPin");
@@ -209,6 +214,7 @@ namespace HwCharge
 
             ((Button)shell.FindName("BtnToastClose")).Click += delegate { _host.DismissNotice(); };
             _btnPin.Click += delegate { TogglePin(); };
+            _btnHeaderBack.Click += delegate { if (_headerBackAction != null) _headerBackAction(); };
 
             ApplyThemeResources(SettingsStore.IsTaskbarDark());
 
@@ -264,6 +270,22 @@ namespace HwCharge
                 _headerTabButtons.Add(btn);
                 _headerTabsHost.Children.Add(btn);
             }
+        }
+
+        public void SetHeaderBackMode(string title, Action onBack)
+        {
+            _headerBackAction = onBack;
+            _txtHeaderBack.Text = title ?? "";
+            _headerTabsHost.Visibility = Visibility.Collapsed;
+            _btnHeaderBack.Visibility = Visibility.Visible;
+        }
+
+        public void ClearHeaderBackMode()
+        {
+            _headerBackAction = null;
+            _btnHeaderBack.Visibility = Visibility.Collapsed;
+            if (_currentPage != PanelPage.Control)
+                _headerTabsHost.Visibility = Visibility.Visible;
         }
 
         public void UpdateHeaderTabActive(int activeIdx)
@@ -507,6 +529,8 @@ namespace HwCharge
             _headerBorder.BorderThickness = isControl ? new Thickness(0) : new Thickness(0, 0, 0, 1);
             _txtDeviceHeader.Visibility = isControl ? Visibility.Visible : Visibility.Collapsed;
             _headerTabsHost.Visibility  = isControl ? Visibility.Collapsed : Visibility.Visible;
+            _btnHeaderBack.Visibility   = Visibility.Collapsed;
+            _headerBackAction = null;
 
             if (page == PanelPage.Monitor && _monitorPage != null)
                 _monitorPage.SyncHeaderTabs();
@@ -673,6 +697,7 @@ namespace HwCharge
             _liveTimer.Stop();
             _noticeTimer.Stop();
             _homePage.StopAnimations();
+            if (_settingsPage != null) _settingsPage.StopTimers();
             Close();
         }
 

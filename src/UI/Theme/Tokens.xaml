@@ -72,12 +72,12 @@
         </Setter>
     </Style>
 
-    <!-- 顶部文字型二级 Tab 按钮（38px 顶栏内，底部 2px Accent 指示线） -->
+    <!-- 顶部文字型二级 Tab 按钮（38px 顶栏内，13px 字号，选中态 AccentBrush + 底部 2px 强调线） -->
     <Style x:Key="HeaderTabBtn" TargetType="Button">
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>
         <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
-        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="FontSize" Value="13"/>
         <Setter Property="Height" Value="38"/>
         <Setter Property="Padding" Value="9,0"/>
         <Setter Property="Cursor" Value="Hand"/>
@@ -94,7 +94,7 @@
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="Tag" Value="Active">
-                            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
                             <Setter Property="FontWeight" Value="SemiBold"/>
                             <Setter TargetName="ind" Property="Visibility" Value="Visible"/>
                         </Trigger>
@@ -411,7 +411,7 @@
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Grid.Column="1" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                                       Text="&#xE70D;" FontSize="9" Foreground="{DynamicResource TextSecondary}"
+                                                       Text="&#xE70D;" FontSize="10" Foreground="{DynamicResource TextSecondary}"
                                                        VerticalAlignment="Center" Margin="6,0,0,0"/>
                                         </Grid>
                                     </Border>
@@ -602,17 +602,12 @@
             <Setter.Value>
                 <ControlTemplate TargetType="ScrollViewer">
                     <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <ScrollContentPresenter Grid.Column="0"
-                                                Margin="{TemplateBinding Padding}"
+                        <ScrollContentPresenter Margin="{TemplateBinding Padding}"
                                                 CanContentScroll="{TemplateBinding CanContentScroll}"/>
                         <ScrollBar x:Name="PART_VerticalScrollBar"
-                                   Grid.Column="1"
                                    Style="{StaticResource SlimScrollBar}"
-                                   Margin="0,4,2,4"
+                                   HorizontalAlignment="Right"
+                                   Margin="0,4,3,4"
                                    Value="{TemplateBinding VerticalOffset}"
                                    Maximum="{TemplateBinding ScrollableHeight}"
                                    ViewportSize="{TemplateBinding ViewportHeight}"

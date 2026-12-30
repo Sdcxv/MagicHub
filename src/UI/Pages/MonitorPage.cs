@@ -31,7 +31,8 @@ namespace HwCharge
 
         // 供电
         private readonly TextBlock _txtPowHeroLbl, _txtPowHeroVal, _txtPowHeroUnit, _txtPowHeroSub;
-        private readonly Grid _powSplitBar;
+        private readonly StackPanel _powSplitWrap;
+        private readonly TextBlock _txtPowSplitCpu, _txtPowSplitGpu;
         private readonly ColumnDefinition _colPowCpu, _colPowGpu;
         private readonly Canvas _powSparkCanvas;
         private readonly StackPanel _powKvHost;
@@ -92,7 +93,9 @@ namespace HwCharge
             _txtPowHeroVal  = (TextBlock)Root.FindName("TxtPowHeroVal");
             _txtPowHeroUnit = (TextBlock)Root.FindName("TxtPowHeroUnit");
             _txtPowHeroSub  = (TextBlock)Root.FindName("TxtPowHeroSub");
-            _powSplitBar    = (Grid)Root.FindName("PowSplitBar");
+            _powSplitWrap   = (StackPanel)Root.FindName("PowSplitWrap");
+            _txtPowSplitCpu = (TextBlock)Root.FindName("TxtPowSplitCpu");
+            _txtPowSplitGpu = (TextBlock)Root.FindName("TxtPowSplitGpu");
             _colPowCpu      = (ColumnDefinition)Root.FindName("ColPowCpu");
             _colPowGpu      = (ColumnDefinition)Root.FindName("ColPowGpu");
             _powSparkCanvas = (Canvas)Root.FindName("PowSparkCanvas");
@@ -122,27 +125,34 @@ namespace HwCharge
             ((Button)Root.FindName("BtnOpenSmart")).Click += delegate
             {
                 _inSmartSubView = true;
+                _win.SetHeaderBackMode("磁盘 · SMART", ExitSmartSubView);
                 UpdateTabVisibility();
+                _host.RefreshDiskSmartAsync(false);
                 if (_lastState != null) RenderSmartSubView(_lastState);
                 _scroll.ScrollToTop();
             };
-            ((Button)Root.FindName("BtnSmartBack")).Click += delegate
-            {
-                _inSmartSubView = false;
-                UpdateTabVisibility();
-                _scroll.ScrollToTop();
-            };
+        }
+
+        private void ExitSmartSubView()
+        {
+            _inSmartSubView = false;
+            _win.ClearHeaderBackMode();
+            UpdateTabVisibility();
+            _scroll.ScrollToTop();
         }
 
         public void SyncHeaderTabs()
         {
             _win.SetHeaderTabs(TabLabels, _activeTab, SelectTab);
+            if (_inSmartSubView)
+                _win.SetHeaderBackMode("磁盘 · SMART", ExitSmartSubView);
         }
 
         public void OnNavigatedTo()
         {
             SyncHeaderTabs();
             UpdateTabVisibility();
+            if (_activeTab == 3) _host.RefreshDiskSmartAsync(false);
         }
 
         public void SelectTab(int idx)
@@ -150,9 +160,11 @@ namespace HwCharge
             if (idx < 0 || idx >= TabLabels.Length) idx = 0;
             _activeTab = idx;
             _inSmartSubView = false;
+            _win.ClearHeaderBackMode();
             _win.UpdateHeaderTabActive(_activeTab);
             UpdateTabVisibility();
             _scroll.ScrollToTop();
+            if (_activeTab == 3) _host.RefreshDiskSmartAsync(false);
             if (_lastState != null) Render(_lastState);
         }
 
@@ -160,8 +172,7 @@ namespace HwCharge
         {
             if (_inSmartSubView)
             {
-                _inSmartSubView = false;
-                UpdateTabVisibility();
+                ExitSmartSubView();
                 return true;
             }
             return false;
@@ -394,9 +405,9 @@ namespace HwCharge
             Color accCol = (Color)_win.Resources["AccentColor"];
             Color gpuCol = (Color)_win.Resources["GpuColor"];
             if (hasDgpu)
-                Charts.DrawDualSeries(_thermSparkCanvas, s.TempHist, accCol, s.GpuTempHist, gpuCol, 20, 95, true, 320, 28, null, null, false);
+                Charts.DrawDualSeries(_thermSparkCanvas, s.TempHist, accCol, s.GpuTempHist, gpuCol, 20, 95, true, 320, 32, null, null, false);
             else
-                Charts.DrawSparkline(_thermSparkCanvas, s.TempHist, accCol, 20, 95, true, 320, 28, null, null, 1.7);
+                Charts.DrawSparkline(_thermSparkCanvas, s.TempHist, accCol, 20, 95, true, 320, 32, null, null, 1.7);
 
             // 1. 温度区在上
             _thermTempHost.Children.Clear();
@@ -513,7 +524,7 @@ namespace HwCharge
                             Background = (Brush)_win.Resources["CardBg"],
                             Padding = new Thickness(4, 1, 4, 1),
                             Margin = new Thickness(6, 0, 0, 0),
-                            Child = new TextBlock { Text = "只读", FontSize = 10, Foreground = okBr }
+                            Child = new TextBlock { Text = "只读", FontSize = 11, Foreground = okBr }
                         });
                     }
                     Grid.SetColumn(leftSp, 0);
@@ -573,10 +584,16 @@ namespace HwCharge
                 _txtPowHeroUnit.Text = "W";
                 _txtPowHeroSub.Text = string.Format("CPU {0:F0} W · GPU {1:F0} W", cpuW, gpuW);
 
-                _powSplitBar.Visibility = Visibility.Visible;
-                _powSparkCanvas.Visibility = Visibility.Collapsed;
+                _powSplitWrap.Visibility = Visibility.Visible;
+                _powSparkCanvas.Visibility = Visibility.Visible;
                 _colPowCpu.Width = new GridLength(Math.Max(1.0, cpuW), GridUnitType.Star);
                 _colPowGpu.Width = new GridLength(Math.Max(1.0, gpuW), GridUnitType.Star);
+                int cpuPct = (totW > 0.1) ? (int)Math.Round(cpuW * 100.0 / totW) : 0;
+                int gpuPct = (totW > 0.1) ? (100 - cpuPct) : 0;
+                _txtPowSplitCpu.Text = string.Format("CPU {0}%", cpuPct);
+                _txtPowSplitGpu.Text = string.Format("GPU {0}%", gpuPct);
+                Color gpuCol = (Color)_win.Resources["GpuColor"];
+                Charts.DrawDualSeries(_powSparkCanvas, s.CpuPkgHist, accCol, s.GpuPowerHist, gpuCol, 0, 120, true, 320, 44, " W", (Brush)_win.Resources["TextMuted"], false);
 
                 AddSectionHeader(_powKvHost, "功耗墙与供电", false);
                 List<KvItem> items = new List<KvItem>();
@@ -594,7 +611,7 @@ namespace HwCharge
             }
             else if (hasBat)
             {
-                _powSplitBar.Visibility = Visibility.Collapsed;
+                _powSplitWrap.Visibility = Visibility.Collapsed;
                 _powSparkCanvas.Visibility = Visibility.Visible;
 
                 bool onAc = s.Power.OnAc;
@@ -637,7 +654,7 @@ namespace HwCharge
             else
             {
                 // M600
-                _powSplitBar.Visibility = Visibility.Collapsed;
+                _powSplitWrap.Visibility = Visibility.Collapsed;
                 _powSparkCanvas.Visibility = Visibility.Visible;
 
                 _txtPowHeroLbl.Text = "CPU 封装功耗";
@@ -837,11 +854,87 @@ namespace HwCharge
         {
             try
             {
-                string txt = _host.BuildAllReadingsText();
+                string txt = BuildCurrentTabText(_lastState);
+                if (string.IsNullOrEmpty(txt)) txt = _host.BuildAllReadingsText();
                 Clipboard.SetText(txt);
-                _host.ShowNotice("已复制读数", false);
+                _host.ShowNotice("已复制本页读数", false);
             }
             catch { _host.ShowNotice("复制失败", true); }
+        }
+
+        private string BuildCurrentTabText(HubState s)
+        {
+            if (s == null) return "";
+            StringBuilder sb = new StringBuilder();
+            bool hasDgpu = s.Capabilities.HasFlag(DeviceCapabilities.HasDiscreteGpu) && s.PrimaryGpu != null && s.PrimaryGpu.IsDiscrete;
+            if (_inSmartSubView)
+            {
+                sb.AppendLine("MagicHub · 磁盘 SMART");
+                if (s.DiskSmarts != null)
+                {
+                    foreach (PhysicalDiskSmartSample sm in s.DiskSmarts)
+                    {
+                        if (sm == null) continue;
+                        sb.AppendFormat("{0}: 健康 {1}% | 温度 {2} °C | 通电 {3} 小时 | 来源 {4}\r\n",
+                            sm.Model, sm.HealthPct, sm.TempC, sm.PowerOnHours, sm.SourceTag);
+                    }
+                }
+                return sb.ToString();
+            }
+
+            switch (_activeTab)
+            {
+                case 0:
+                    sb.AppendLine("MagicHub · 性能");
+                    sb.AppendFormat("CPU: {0}% | {1:F2} GHz | {2:F1} W | {3} °C\r\n",
+                        s.Telemetry.CpuLoadPct, s.Telemetry.CpuFreqGhz, s.Telemetry.CpuPackageWatts, s.Telemetry.CpuTempC);
+                    if (hasDgpu)
+                        sb.AppendFormat("GPU ({0}): {1}% | {2} MHz / {3} MHz | {4:F0}/{5:F0} W | {6} °C\r\n",
+                            s.PrimaryGpu.Name, s.PrimaryGpu.Load3dPct, s.PrimaryGpu.CoreClockMHz, s.PrimaryGpu.MemoryClockMHz,
+                            s.PrimaryGpu.PowerWatts, s.PrimaryGpu.PowerLimitWatts, s.PrimaryGpu.TempC);
+                    sb.AppendFormat("内存: {0:F1} / {1:F0} GB ({2}%)\r\n",
+                        s.Telemetry.RamUsedGb, s.Telemetry.RamTotalGb, s.Telemetry.RamLoadPct);
+                    break;
+                case 1:
+                    sb.AppendLine("MagicHub · 散热");
+                    if (s.Telemetry.CpuTempC > 0) sb.AppendLine("CPU 封装: " + s.Telemetry.CpuTempC + " °C");
+                    if (hasDgpu && s.PrimaryGpu.TempC > 0) sb.AppendLine("GPU 核心: " + s.PrimaryGpu.TempC + " °C");
+                    if (s.Telemetry.BoardTempC > 0) sb.AppendLine("主板: " + s.Telemetry.BoardTempC + " °C");
+                    if (!string.IsNullOrEmpty(s.DimmTempDetail)) sb.AppendLine("内存 DIMM: " + s.DimmTempDetail);
+                    else if (s.Telemetry.MemTempC > 0) sb.AppendLine("内存: " + s.Telemetry.MemTempC + " °C");
+                    if (s.Fans != null)
+                    {
+                        foreach (FanChannelSample f in s.Fans)
+                        {
+                            if (f == null || (f.Rpm <= 0 && f.DutyPct < 0)) continue;
+                            sb.AppendFormat("风扇 {0}: {1} RPM / {2}%\r\n", f.Name, f.Rpm, f.DutyPct);
+                        }
+                    }
+                    break;
+                case 2:
+                    sb.AppendLine("MagicHub · 供电");
+                    sb.AppendFormat("CPU 功耗: {0:F1} W\r\n", s.Telemetry.CpuPackageWatts);
+                    if (hasDgpu) sb.AppendFormat("GPU 功耗: {0:F1} W / 上限 {1:F0} W\r\n", s.PrimaryGpu.PowerWatts, s.PrimaryGpu.PowerLimitWatts);
+                    if (s.Smu != null && s.Smu.Ok)
+                        sb.AppendFormat("功耗墙: {0:F0} W / {1:F0} W | 温度墙 {2:F0} °C\r\n", s.Smu.StapmLimit, s.Smu.FastLimit, s.Smu.TctlTemp);
+                    if (s.Capabilities.HasFlag(DeviceCapabilities.HasBattery))
+                        sb.AppendFormat("电池: {0}% | {1:+0.0;-0.0;0.0} W | 健康度 {2:F1}% | 循环 {3} 次\r\n",
+                            s.Power.Percent, s.Telemetry.PowerWatts, s.Telemetry.HealthPercent, s.Telemetry.CycleCount);
+                    break;
+                case 3:
+                    sb.AppendLine("MagicHub · 磁盘");
+                    sb.AppendFormat("实时: 读 {0:F1} MB/s / 写 {1:F1} MB/s\r\n", s.Telemetry.DiskReadMBs, s.Telemetry.DiskWriteMBs);
+                    if (s.Drives != null)
+                        foreach (LogicalDriveSample d in s.Drives)
+                            sb.AppendFormat("{0} 可用 {1:F0} / {2:F0} GB ({3}%)\r\n", d.Letter, d.FreeGb, d.TotalGb, d.UsedPct);
+                    break;
+                case 4:
+                    sb.AppendLine("MagicHub · 网络");
+                    sb.AppendFormat("类型: {0} | 速率 {1} Mbps | 下行 {2} / 上行 {3}\r\n",
+                        s.Telemetry.NetKind, s.Telemetry.NetLinkMbps, FormatKBs(s.Telemetry.NetDownKBs), FormatKBs(s.Telemetry.NetUpKBs));
+                    break;
+            }
+            return sb.ToString();
         }
     }
 }

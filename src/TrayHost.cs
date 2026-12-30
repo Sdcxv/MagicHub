@@ -847,7 +847,14 @@ namespace HwCharge
                     SampleUsageAndFocus(load, tempC, ramPct >= 0 ? ramPct : LastTelemetry.RamLoadPct, diskR, diskW, now);
                     if (!_disposed)
                     {
-                        _dispatcher.BeginInvoke((Action)delegate { UpdateTrayVisuals(HasTrayError); });
+                        _dispatcher.BeginInvoke((Action)delegate
+                        {
+                            UpdateTrayVisuals(HasTrayError);
+                            if (_ctxMenu != null && _ctxMenu.IsVisible)
+                            {
+                                try { _ctxMenu.SyncState(); } catch { }
+                            }
+                        });
                     }
                 }
                 catch { }
@@ -1002,14 +1009,17 @@ namespace HwCharge
                 return string.Format("内存 {0}% · {1:F1}/{2:F0} GB", LastTelemetry.RamLoadPct, LastTelemetry.RamUsedGb, LastTelemetry.RamTotalGb);
             };
 
+            bool elevated = _testElevatedOverride.HasValue ? _testElevatedOverride.Value : WmiBatteryClient.IsElevated();
             Func<int> readPerfIdx = delegate
             {
+                if (CurrentTuningPreset == TuningPreset.Custom) return -1;
                 return CurrentPerfTier == PerfTier.QuietMeeting ? 0
                      : CurrentPerfTier == PerfTier.FullBoost ? 2 : 1;
             };
             Func<int> readChargeIdx = delegate
             {
                 ChargeControlMode m = SettingsStore.GetMode();
+                if (m == ChargeControlMode.Custom) return -1;
                 return m == ChargeControlMode.Protect70 ? 1
                      : m == ChargeControlMode.FullOnce ? 2 : 0;
             };
@@ -1024,13 +1034,14 @@ namespace HwCharge
                 int p = GetEffectiveAbActiveProfile();
                 return (p >= 0 && p <= 5) ? p : 0;
             };
-            Func<bool> readNotLowBat = delegate { return !_rules.LowBatteryLocked; };
+            Func<bool> readCanEco = delegate { return elevated; };
+            Func<bool> readNotLowBat = delegate { return elevated && !_rules.LowBatteryLocked; };
 
             var perfOpts = new List<FluentMenuOption>
             {
-                new FluentMenuOption { Text = "省电", AccentColor = accColor, OnSelect = delegate { SetPerfTierAsync(PerfTier.QuietMeeting); } },
-                new FluentMenuOption { Text = "平衡", AccentColor = accColor, IsEnabled = !_rules.LowBatteryLocked, ReadEnabled = readNotLowBat, OnSelect = delegate { SetPerfTierAsync(PerfTier.BalancedOffice); } },
-                new FluentMenuOption { Text = "高能", AccentColor = accColor, IsEnabled = !_rules.LowBatteryLocked, ReadEnabled = readNotLowBat, OnSelect = delegate { SetPerfTierAsync(PerfTier.FullBoost); } }
+                new FluentMenuOption { Text = "省电", AccentColor = accColor, IsEnabled = readCanEco(), ReadEnabled = readCanEco, OnSelect = delegate { SetPerfTierAsync(PerfTier.QuietMeeting); } },
+                new FluentMenuOption { Text = "平衡", AccentColor = accColor, IsEnabled = readNotLowBat(), ReadEnabled = readNotLowBat, OnSelect = delegate { SetPerfTierAsync(PerfTier.BalancedOffice); } },
+                new FluentMenuOption { Text = "高能", AccentColor = accColor, IsEnabled = readNotLowBat(), ReadEnabled = readNotLowBat, OnSelect = delegate { SetPerfTierAsync(PerfTier.FullBoost); } }
             };
             var fanOpts = new List<FluentMenuOption>
             {
@@ -1589,8 +1600,37 @@ namespace HwCharge
             ApplyAfterburnerProfileAsync(next);
         }
 
+        public int ComputeEffectiveFanTempC(HubState s)
+        {
+            if (s == null) return 0;
+            int cpuT = s.Telemetry.CpuTempC;
+            int gpuT = (s.PrimaryGpu != null && s.PrimaryGpu.TempC > 0) ? s.PrimaryGpu.TempC : 0;
+            switch (s.FanTempSource)
+            {
+                case FanTempSourceMode.Gpu:
+                    return (gpuT > 0) ? gpuT : cpuT;
+                case FanTempSourceMode.MaxCpuGpu:
+                    return Math.Max(cpuT, gpuT);
+                case FanTempSourceMode.SystemMax:
+                    int best = Math.Max(cpuT, gpuT);
+                    if (s.Telemetry.BoardTempC > best) best = s.Telemetry.BoardTempC;
+                    if (s.Telemetry.MemTempC > best) best = s.Telemetry.MemTempC;
+                    return best;
+                default:
+                    return cpuT;
+            }
+        }
+
         public void ApplyAfterburnerProfileAsync(int slot)
         {
+            if (slot == 0)
+            {
+                ActiveAfterburnerProfile = 0;
+                SettingsStore.SetActiveAfterburnerProfile(0);
+                if (_testAbActiveOverride.HasValue) _testAbActiveOverride = 0;
+                NotifyUiUpdated();
+                return;
+            }
             if (slot < 1 || slot > 5) return;
             int prev = ActiveAfterburnerProfile;
             int? prevTest = _testAbActiveOverride;

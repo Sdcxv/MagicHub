@@ -156,12 +156,8 @@ namespace HwCharge
             }
             if (hi <= lo) hi = lo + 1.0;
 
-            if (refLabelBrush != null && h >= 38)
-            {
-                AddScaleLabel(canvas, FormatScaleVal(hi, refUnit), 2, 0, refLabelBrush, 0.72);
-                if (lo > 0.01)
-                    AddScaleLabel(canvas, FormatScaleVal(lo, refUnit), 2, h - 13, refLabelBrush, 0.62);
-            }
+            if (refLabelBrush != null && h >= 44)
+                AddScaleLabel(canvas, FormatScaleVal(hi, refUnit), Math.Max(2, w - 42), 0, refLabelBrush, 0.65);
 
             PlotSeries(canvas, data, strokeColor, lo, hi, w, h, true, false, strokeThickness, headGlowTier);
         }
@@ -216,17 +212,13 @@ namespace HwCharge
             double hi = maxVal;
             if (autoScale)
             {
-                double minSpan = Math.Max(6.0, (maxVal - minVal) * 0.18);
+                double minSpan = Math.Max(6.0, (maxVal - minVal) * 0.12);
                 ComputeDynamicBounds(seriesA, seriesB, minVal, minSpan, out lo, out hi);
             }
             if (hi <= lo) hi = lo + 1.0;
 
-            if (refLabelBrush != null && h >= 38)
-            {
-                AddScaleLabel(canvas, FormatScaleVal(hi, refUnit), 2, 0, refLabelBrush, 0.72);
-                if (showMinLabel)
-                    AddScaleLabel(canvas, FormatScaleVal(lo, refUnit), 2, h - 13, refLabelBrush, 0.62);
-            }
+            if (refLabelBrush != null && h >= 44)
+                AddScaleLabel(canvas, FormatScaleVal(hi, refUnit), Math.Max(2, w - 44), 0, refLabelBrush, 0.65);
 
             if (seriesB != null && seriesB.Length > 0)
                 PlotSeries(canvas, seriesB, colorB, lo, hi, w, h, true, false, 1.5);
@@ -487,6 +479,33 @@ namespace HwCharge
                 Canvas.SetLeft(liveDot, lx - 3.5);
                 Canvas.SetTop(liveDot, ly - 3.5);
                 canvas.Children.Add(liveDot);
+
+                if (badgeBg != null && h >= 100)
+                {
+                    TextBlock bTxt = new TextBlock
+                    {
+                        Text = string.Format("{0:F0}°C · {1:F0}%", Math.Round(liveTempC), Math.Round(duty)),
+                        FontSize = 11,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = FrozenBrush(liveColor)
+                    };
+                    Typography.SetNumeralAlignment(bTxt, FontNumeralAlignment.Tabular);
+                    Border badge = new Border
+                    {
+                        Background = badgeBg,
+                        BorderBrush = FrozenBrush(Color.FromArgb(120, liveColor.R, liveColor.G, liveColor.B)),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(4),
+                        Padding = new Thickness(5, 1, 5, 1),
+                        IsHitTestVisible = false,
+                        Child = bTxt
+                    };
+                    double bx = (lx > padL + plotW * 0.58) ? Math.Max(padL + 2, lx - 78) : Math.Min(padL + plotW - 76, lx + 8);
+                    double by = Math.Max(0, ly - 24);
+                    Canvas.SetLeft(badge, bx);
+                    Canvas.SetTop(badge, by);
+                    canvas.Children.Add(badge);
+                }
             }
         }
 
@@ -727,7 +746,7 @@ namespace HwCharge
         private static void PlotSeries(Canvas canvas, double[] data, Color strokeColor, double lo, double hi, double w, double h, bool withFill, bool dashed, double thickness, int headGlowTier = -1)
         {
             if (data == null || data.Length == 0) return;
-            double padY = Math.Min(4.0, h * 0.14);
+            double padY = Math.Max(2.5, Math.Min(4.0, h * 0.16));
             double usableH = Math.Max(4.0, h - padY * 2.0);
             int n = data.Length;
 
