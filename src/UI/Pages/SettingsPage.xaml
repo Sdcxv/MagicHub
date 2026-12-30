@@ -197,7 +197,7 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="调节功耗墙需要管理员权限" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="TxtSmuWarn" Grid.Column="0" Text="调节功耗墙需要管理员权限" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <Button x:Name="BtnRunAsAdmin" Grid.Column="1" Style="{StaticResource ActionBtn}" Content="以管理员运行" Height="22" Padding="8,0" FontSize="11" VerticalAlignment="Center"/>
                     </Grid>
                 </Border>
@@ -481,7 +481,7 @@
                                             <TranslateTransform x:Name="TrayStylePillTx" X="0"/>
                                         </Border.RenderTransform>
                                     </Border>
-                                    <Button x:Name="BtnTraySpark" Grid.Column="0" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblTraySpark" Text="折线" FontSize="10.5"/></Button>
+                                    <Button x:Name="BtnTraySpark" Grid.Column="0" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblTraySpark" Text="趋势" FontSize="10.5"/></Button>
                                     <Button x:Name="BtnTrayRing"  Grid.Column="1" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblTrayRing"  Text="数字" FontSize="10.5"/></Button>
                                 </Grid>
                             </Border>
@@ -501,7 +501,7 @@
             </StackPanel>
 
             <Grid Grid.Row="1" Margin="2,4,2,0">
-                <TextBlock x:Name="TxtVersion" Text="MagicHub v1.0" FontSize="11" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+                <TextBlock x:Name="TxtVersion" Text="MagicHub v2.2" FontSize="11" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
                 <Button x:Name="BtnExit" Style="{StaticResource FlatBtn}" Content="退出" FontSize="12" Foreground="{DynamicResource DangerBrush}" Padding="8,1" HorizontalAlignment="Right"/>
             </Grid>
         </Grid>

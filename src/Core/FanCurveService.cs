@@ -243,6 +243,10 @@ namespace HwCharge
                     if (fan == null || string.IsNullOrEmpty(fan.Id) || !fan.CanControl || fan.IsPump || fan.IsGpu) continue;
 
                     FanChannelSpec spec = FindMatchingSpec(profile, fan);
+                    if (spec != null && !spec.CanControl) continue;
+
+                    // 主板 SuperIO 测速空口（0 RPM）跳过手动接管，保持 BIOS 原生自动模式
+                    if (fan.Id.StartsWith("lpc/nct/", StringComparison.OrdinalIgnoreCase) && fan.Rpm == 0) continue;
                     string group = InferGroup(fan, spec);
                     string tempSource = (TempSourceMode == FanTempSourceMode.Cpu) ? "CpuPkg"
                                       : (TempSourceMode == FanTempSourceMode.Gpu) ? "GpuCore"

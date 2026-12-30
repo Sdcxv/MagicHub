@@ -2891,7 +2891,8 @@ namespace HwCharge
                     : ((_lastFastTempC > 0) ? string.Format("电量 {0}  {1} ℃", pctStr, _lastFastTempC) : ("电量 " + pctStr));
             }
 
-            string tip = line1 + "\n" + line2 + "\n" + line3;
+            bool warmingUp = (cpuHist == null || cpuHist.Length == 0) && LastTelemetry.RamLoadPct <= 0 && _lastFastTempC <= 0;
+            string tip = warmingUp ? "MagicHub  初始化中..." : (line1 + "\n" + line2 + "\n" + line3);
             if (tip.Length > 127) tip = tip.Substring(0, 127);
             if (_trayIcon != null) _trayIcon.Update(nextHIcon, tip);
         }

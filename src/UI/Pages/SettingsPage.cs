@@ -66,8 +66,8 @@ namespace HwCharge
         private readonly StackPanel _rowTempSlider, _rowFreqSlider, _footerPowerInline, _smuSlidersBlock;
         private readonly TextBlock _txtPkg, _txtTemp, _txtFreq, _txtFreqCap;
         private readonly TextBlock _txtQuietSpec, _txtQuietSub, _txtBalSpec, _txtBalSub, _txtPerfSpec, _txtPerfSub;
-        private readonly TextBlock _lblSldStapm, _lblSldFast;
-        private readonly Button _cardQuiet, _cardBal, _cardPerf, _btnApplyCustom, _btnApplyCustomDesk;
+        private readonly TextBlock _lblSldStapm, _lblSldFast, _txtSmuWarn;
+        private readonly Button _cardQuiet, _cardBal, _cardPerf, _btnApplyCustom, _btnApplyCustomDesk, _btnRunAsAdmin;
         private readonly Ellipse _dotQuiet, _dotBal, _dotPerf;
         private readonly Slider _sldStapm, _sldFast, _sldTemp, _sldFreq;
         private readonly TextBlock _txtValStapm, _txtValFast, _txtValTemp, _txtValFreq;
@@ -230,8 +230,10 @@ namespace HwCharge
             _cardPerf.Click  += delegate { SyncSlidersToPreset(TuningPreset.Performance); _host.ApplyTuningPresetAsync(TuningPreset.Performance); };
 
             _smuWarnBanner   = (Border)Root.FindName("SmuWarnBanner");
+            _txtSmuWarn      = (TextBlock)Root.FindName("TxtSmuWarn");
             _smuSlidersBlock = (StackPanel)Root.FindName("SmuSlidersBlock");
-            ((Button)Root.FindName("BtnRunAsAdmin")).Click += delegate { RestartAsAdministrator(); };
+            _btnRunAsAdmin   = (Button)Root.FindName("BtnRunAsAdmin");
+            _btnRunAsAdmin.Click += delegate { RestartAsAdministrator(); };
 
             _sldStapm           = (Slider)Root.FindName("SldStapm");
             _sldFast            = (Slider)Root.FindName("SldFast");
@@ -987,13 +989,38 @@ namespace HwCharge
             _btnApplyCustomDesk.IsEnabled = !locked;
 
             _sldStapm.IsEnabled = smuOk && !locked;
-            _sldFast.IsEnabled  = smuOk && !locked;
-            _sldTemp.IsEnabled  = smuOk && !locked;
-            _smuSlidersBlock.Opacity = (smuOk && !locked) ? 1.0 : 0.42;
+            bool raplLocked = smuOk && s.Smu != null && !string.IsNullOrEmpty(s.Smu.Error) && s.Smu.Error.IndexOf("锁定", StringComparison.Ordinal) >= 0;
+            bool canEditLimits = smuOk && !locked && !raplLocked;
+            _sldStapm.IsEnabled = canEditLimits;
+            _sldFast.IsEnabled  = canEditLimits;
+            _sldTemp.IsEnabled  = canEditLimits;
+            _smuSlidersBlock.Opacity = canEditLimits ? 1.0 : 0.42;
             _sldFreq.IsEnabled  = !locked;
 
-            bool needAdminWarn = !smuOk && s.Capabilities.HasFlag(DeviceCapabilities.HasCpuPowerLimit) && !WmiBatteryClient.IsElevated();
-            _smuWarnBanner.Visibility = needAdminWarn ? Visibility.Visible : Visibility.Collapsed;
+            bool hasPwrCap = s.Capabilities.HasFlag(DeviceCapabilities.HasCpuPowerLimit);
+            bool isElev = WmiBatteryClient.IsElevated();
+            if (!smuOk && hasPwrCap && !isElev)
+            {
+                _txtSmuWarn.Text = "调节功耗墙需要管理员权限";
+                _btnRunAsAdmin.Visibility = Visibility.Visible;
+                _smuWarnBanner.Visibility = Visibility.Visible;
+            }
+            else if (!smuOk && hasPwrCap)
+            {
+                _txtSmuWarn.Text = (s.Smu != null && !string.IsNullOrEmpty(s.Smu.Error)) ? s.Smu.Error : "功耗驱动未就绪（需 PawnIO 或 WinRing0）";
+                _btnRunAsAdmin.Visibility = Visibility.Collapsed;
+                _smuWarnBanner.Visibility = Visibility.Visible;
+            }
+            else if (raplLocked)
+            {
+                _txtSmuWarn.Text = "BIOS 已锁定功耗墙，当前只读";
+                _btnRunAsAdmin.Visibility = Visibility.Collapsed;
+                _smuWarnBanner.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                _smuWarnBanner.Visibility = Visibility.Collapsed;
+            }
 
             if (!_slidersDirty && !s.TuningPending && (deskAbMode || isIntelRapl) && smuOk && _sldStapm.Minimum <= s.Smu.StapmLimit && s.Smu.StapmLimit <= _sldStapm.Maximum)
             {

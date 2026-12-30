@@ -121,6 +121,18 @@ Write-Host "Building HwCharge.exe (MagicHub v2.2 WPF Fluent 2) ..." -ForegroundC
 if ($LASTEXITCODE -ne 0) { Write-Error "GUI build failed."; exit 1 }
 Write-Host ("  -> {0} ({1:N0} bytes)" -f $guiOut, (Get-Item $guiOut).Length) -ForegroundColor Green
 
+# Copy optional native helper modules from native/ into bin/ if present
+$nativeDir = Join-Path $PSScriptRoot 'native'
+foreach ($nat in @('IntelMSR.bin', 'WinRing0x64.dll', 'WinRing0x64.sys', 'libryzenadj.dll')) {
+    $srcNat = Join-Path $nativeDir $nat
+    if (Test-Path $srcNat) {
+        Copy-Item $srcNat (Join-Path $binDir $nat) -Force
+    }
+}
+if (-not (Test-Path (Join-Path $binDir 'WinRing0x64.dll')) -and -not (Test-Path (Join-Path $binDir 'IntelMSR.bin'))) {
+    Write-Host "  [Note] Neither WinRing0x64 nor native/IntelMSR.bin found. Intel RAPL MSR requires PawnIO + IntelMSR.bin in native/." -ForegroundColor Yellow
+}
+
 $nativeDir = Join-Path $PSScriptRoot 'native'
 if (Test-Path $nativeDir) { Copy-Item (Join-Path $nativeDir '*') $binDir -Force }
 Write-Host "`nBuild complete. Run bin\HwCharge.exe as Administrator." -ForegroundColor Yellow

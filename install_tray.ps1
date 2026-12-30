@@ -4,7 +4,11 @@
   - 自动清理旧版 HwChargeAdaptive 任务（避免双套程序冲突）
   - 配置拔电自动节能且不二次压暗 50% 亮度
   - 注册免 UAC 弹窗的开机自启动任务，并立即启动右下角托盘图标
+  - 自动化部署可附加 -NoPause 跳过末尾等待按键
 #>
+param(
+    [switch]$NoPause
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -50,7 +54,7 @@ Write-Host "`n=== [2/4] 部署 HwCharge.exe 与 HwChargeCli.exe 到 $InstallDir 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 Copy-Item (Join-Path $SrcBin 'HwCharge.exe')    $InstallDir -Force
 Copy-Item (Join-Path $SrcBin 'HwChargeCli.exe') $InstallDir -Force
-foreach ($nat in @('libryzenadj.dll','WinRing0x64.dll','WinRing0x64.sys','inpoutx64.dll','IntelMSR.bin')) {
+foreach ($nat in @('libryzenadj.dll','WinRing0x64.dll','WinRing0x64.sys','IntelMSR.bin')) {
     $p = Join-Path $SrcBin $nat
     $dst = Join-Path $InstallDir $nat
     if (-not (Test-Path $p)) { continue }
@@ -125,4 +129,4 @@ Remove-Item -LiteralPath $xmlFile -Force -ErrorAction SilentlyContinue
 
 Start-Process -FilePath $ExePath
 Write-Host "`n部署完成！右下角托盘图标已启动，且已加入免 UAC 开机自启。" -ForegroundColor Green
-pause
+if (-not $NoPause) { pause }

@@ -270,6 +270,11 @@ namespace HwCharge
                 double rbPl2;
                 bool rbLocked;
                 DecodePkgPowerLimit(rbEax, rbEdx, powerUnit, out rbPl1, out rbPl2, out rbLocked);
+                if (Math.Abs(rbPl1 - clampedPl1) > 2.0 || Math.Abs(rbPl2 - clampedPl2) > 2.0)
+                {
+                    ok = false;
+                    return string.Format("固件钳制写入：回读 PL1={0:F0}W PL2={1:F0}W", rbPl1, rbPl2);
+                }
                 ok = true;
                 return string.Format("已写入 PL1={0:F0}W PL2={1:F0}W", rbPl1, rbPl2);
             }

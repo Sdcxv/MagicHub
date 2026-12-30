@@ -186,15 +186,15 @@ namespace HwCharge
             byte ar, ag, ab;
             SettingsStore.GetFluentAccentRgb(darkTaskbar, out ar, out ag, out ab);
             if (hasError)
-                return Color.FromArgb(235, 78, 78);
+                return Color.FromArgb(255, 92, 92);
             if (pulseKind == TrayPulseKind.HighLoad || pct >= 88)
-                return darkTaskbar ? Color.FromArgb(245, 78, 96) : Color.FromArgb(220, 38, 38);
+                return darkTaskbar ? Color.FromArgb(255, 96, 114) : Color.FromArgb(220, 38, 38);
             if (pct >= 70)
-                return darkTaskbar ? Color.FromArgb(242, 168, 46) : Color.FromArgb(217, 119, 6);
+                return darkTaskbar ? Color.FromArgb(248, 178, 56) : Color.FromArgb(217, 119, 6);
             if (perfTier == PerfTier.QuietMeeting)
-                return darkTaskbar ? Color.FromArgb(46, 206, 176) : Color.FromArgb(13, 148, 136);
+                return darkTaskbar ? Color.FromArgb(52, 214, 182) : Color.FromArgb(13, 148, 136);
             if (perfTier == PerfTier.FullBoost)
-                return darkTaskbar ? Color.FromArgb(235, 68, 96) : Color.FromArgb(220, 38, 38);
+                return darkTaskbar ? Color.FromArgb(255, 92, 112) : Color.FromArgb(220, 38, 38);
             return Color.FromArgb(ar, ag, ab);
         }
 
