@@ -805,15 +805,15 @@ namespace HwCharge
 
         private void RenderNetTab(HubState s)
         {
-            double dn = s.Telemetry.NetDownKBs;
-            if (dn >= 1024.0)
+            double total = s.Telemetry.NetDownKBs + s.Telemetry.NetUpKBs;
+            if (total >= 1024.0)
             {
-                _txtNetHeroVal.Text = (dn / 1024.0).ToString("F1");
+                _txtNetHeroVal.Text = (total / 1024.0).ToString("F1");
                 _txtNetHeroUnit.Text = "MB/s";
             }
             else
             {
-                _txtNetHeroVal.Text = Math.Round(dn).ToString("F0");
+                _txtNetHeroVal.Text = Math.Round(total).ToString("F0");
                 _txtNetHeroUnit.Text = "KB/s";
             }
 
