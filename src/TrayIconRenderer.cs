@@ -157,6 +157,19 @@ namespace HwCharge
             return vals;
         }
 
+        /// <summary>
+        /// 温和的幂次纵轴映射（0..100% 固定量程，无跳变）：
+        /// 解决 16/20/24px 仅 7-9px 高度下线性映射导致日常 3%-15% 负载完全贴底成死直线的问题。
+        /// </summary>
+        private static int MapTrendPixelHeight(double pct, int sh)
+        {
+            if (sh <= 1) return 0;
+            double clamped = Math.Max(0.0, Math.Min(100.0, pct));
+            if (clamped < 0.5) return 0;
+            double norm = Math.Pow(clamped / 100.0, 0.58);
+            return Math.Max(1, Math.Min(sh - 1, (int)Math.Round(norm * (sh - 1))));
+        }
+
         public static string BuildSparklineCacheKey(double[] recentCpu, int currentCpu, bool hasError, bool keepAwake, bool darkTb, int iconPx, PerfTier tier, TrayPulseKind pulseKind, int animPhase)
         {
             int x0, cols, sy, sh;
@@ -166,8 +179,8 @@ namespace HwCharge
             char[] q = new char[cols];
             for (int i = 0; i < cols; i++)
             {
-                int py = (int)Math.Round((vals[i] / 100.0) * (sh - 1));
-                q[i] = (char)('0' + Math.Max(0, Math.Min(15, py)));
+                int hPx = MapTrendPixelHeight(vals[i], sh);
+                q[i] = (char)('0' + Math.Max(0, Math.Min(15, hPx)));
             }
             int phaseKey = (pulseKind != TrayPulseKind.None) ? (animPhase % 6) : 0;
             return string.Format("QF|{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}",
@@ -216,7 +229,7 @@ namespace HwCharge
             int[] ys = new int[n];
             for (int i = 0; i < n; i++)
             {
-                int py = sy + sh - 1 - (int)Math.Round((vals[i] / 100.0) * (sh - 1));
+                int py = botY - MapTrendPixelHeight(vals[i], sh);
                 ys[i] = Math.Max(sy, Math.Min(botY, py));
             }
 
