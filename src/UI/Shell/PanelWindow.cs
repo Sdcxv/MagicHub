@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -12,7 +13,6 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shell;
 using System.Windows.Threading;
-using Forms = System.Windows.Forms;
 
 namespace HwCharge
 {
@@ -37,7 +37,10 @@ namespace HwCharge
     }
 
     /// <summary>
-    /// MagicHub 主壳窗口：固定 360×520 dip，公共顶栏 + 3 页正交宿主 + 底部 48px 常驻 3 等分导航坞。
+    /// MagicHub Quiet Fluent 主壳窗口：
+    /// - 宽度固定 360 dip，同机型全页等高（B760M / MagicBook 520 dip，M600 480 dip），切页 Dock 永不跳动
+    /// - 去页面大标题：控制页顶栏 32 dip（设备名+钉住）；监控/设置页顶栏 38 dip（文字型二级 Tab+钉住）
+    /// - 支持 Ctrl+1/2/3 切主导航、Esc 返回/关闭、Win11 Mica Alt + 实时深浅色切换
     /// </summary>
     internal sealed class PanelWindow : Window
     {
@@ -77,13 +80,12 @@ namespace HwCharge
         public bool IsPinned { get { return _isPinned; } }
 
         private Grid _shellRoot;
+        private RowDefinition _rowHeader;
+        private Border _headerBorder;
+        private TextBlock _txtDeviceHeader;
+        private StackPanel _headerTabsHost;
+        private readonly List<Button> _headerTabButtons = new List<Button>();
         private Grid _pageHost;
-        private Border _turboTopGlow;
-        private int _lastGlowTier = -1;
-        private TextBlock _txtHeaderTitle;
-        private Button _btnHeaderAction;
-        private TextBlock _icoHeaderAction;
-        private TextBlock _txtHeaderAction;
         private Button _btnPin;
         private TextBlock _icoPin;
 
@@ -116,7 +118,7 @@ namespace HwCharge
             double targetX = (w / count) * idx;
             if (animate)
             {
-                tx.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(220)) { EasingFunction = FluentAnim.SpringSettle });
+                tx.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(180)) { EasingFunction = FluentAnim.SoftOut });
             }
             else
             {
@@ -169,12 +171,11 @@ namespace HwCharge
             _shellRoot = shell;
             Content = shell;
 
+            _rowHeader       = (RowDefinition)shell.FindName("RowHeader");
+            _headerBorder    = (Border)shell.FindName("HeaderBorder");
+            _txtDeviceHeader = (TextBlock)shell.FindName("TxtDeviceHeader");
+            _headerTabsHost  = (StackPanel)shell.FindName("HeaderTabsHost");
             _pageHost        = (Grid)shell.FindName("PageHost");
-            _turboTopGlow    = (Border)shell.FindName("TurboTopGlow");
-            _txtHeaderTitle  = (TextBlock)shell.FindName("TxtHeaderTitle");
-            _btnHeaderAction = (Button)shell.FindName("BtnHeaderAction");
-            _icoHeaderAction = (TextBlock)shell.FindName("IcoHeaderAction");
-            _txtHeaderAction = (TextBlock)shell.FindName("TxtHeaderAction");
             _btnPin          = (Button)shell.FindName("BtnPin");
             _icoPin          = (TextBlock)shell.FindName("IcoPin");
 
@@ -208,7 +209,6 @@ namespace HwCharge
 
             ((Button)shell.FindName("BtnToastClose")).Click += delegate { _host.DismissNotice(); };
             _btnPin.Click += delegate { TogglePin(); };
-            _btnHeaderAction.Click += OnHeaderActionClick;
 
             ApplyThemeResources(SettingsStore.IsTaskbarDark());
 
@@ -243,24 +243,33 @@ namespace HwCharge
             };
         }
 
-        private void OnHeaderActionClick(object sender, RoutedEventArgs e)
+        public void SetHeaderTabs(string[] labels, int activeIdx, Action<int> onSelect)
         {
-            if (_currentPage == PanelPage.Monitor)
+            if (_headerTabsHost == null) return;
+            _headerTabsHost.Children.Clear();
+            _headerTabButtons.Clear();
+            if (labels == null || labels.Length == 0) return;
+
+            Style tabStyle = (Style)Resources["HeaderTabBtn"];
+            for (int i = 0; i < labels.Length; i++)
             {
-                try
+                int idx = i;
+                Button btn = new Button
                 {
-                    Clipboard.SetText(_host.BuildAllReadingsText());
-                    _host.ShowNotice("已复制全部读数", false);
-                }
-                catch { _host.ShowNotice("复制失败", true); }
+                    Content = labels[i],
+                    Style = tabStyle,
+                    Tag = (i == activeIdx) ? "Active" : null
+                };
+                btn.Click += delegate { if (onSelect != null) onSelect(idx); };
+                _headerTabButtons.Add(btn);
+                _headerTabsHost.Children.Add(btn);
             }
-            else if (_currentPage == PanelPage.Settings)
-            {
-                if (_settingsPage.ActiveTab == 0)
-                    _host.RefreshAllAsync(true);
-                else if (_settingsPage.ActiveTab == 1)
-                    _settingsPage.ResetTuningToDefault();
-            }
+        }
+
+        public void UpdateHeaderTabActive(int activeIdx)
+        {
+            for (int i = 0; i < _headerTabButtons.Count; i++)
+                _headerTabButtons[i].Tag = (i == activeIdx) ? "Active" : null;
         }
 
         private void OnShellMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -337,9 +346,7 @@ namespace HwCharge
             double winScale = TaskbarAnchorHelper.GetWindowDpiScale(hwnd, anchor.DpiScale);
             double clampedH = TaskbarAnchorHelper.ClampPanelDipHeight(anchor, _lastTargetHeight, winScale);
 
-            MinWidth = 360.0; MaxWidth = 360.0; Width = 360.0;
-            MinHeight = clampedH; MaxHeight = clampedH; Height = clampedH;
-            if (_shellRoot != null) _shellRoot.Height = clampedH;
+            ApplyDipDimensions(clampedH);
 
             int physW = (int)Math.Round(360.0 * winScale);
             int physH = (int)Math.Round(clampedH * winScale);
@@ -386,101 +393,94 @@ namespace HwCharge
             Color accent = Color.FromRgb(ar, ag, ab);
             bool lightAccent = (0.299 * ar + 0.587 * ag + 0.114 * ab) > 150.0;
 
-            Color ecoCol     = dark ? Color.FromRgb(0x22, 0xB5, 0x9B) : Color.FromRgb(0x0D, 0x94, 0x88);
-            Color turboCol   = dark ? Color.FromRgb(0xE5, 0x3E, 0x5B) : Color.FromRgb(0xDC, 0x26, 0x26);
-            Color chgCol     = dark ? Color.FromRgb(0x34, 0xC7, 0x7B) : Color.FromRgb(0x16, 0xA3, 0x4A);
-            Color warnCol    = dark ? Color.FromRgb(0xE6, 0x9B, 0x24) : Color.FromRgb(0xD9, 0x77, 0x06);
-            Color gpuCol     = dark ? Color.FromRgb(0x5E, 0xD1, 0x85) : Color.FromRgb(0x16, 0xA3, 0x4A);
-            Color gpuTempCol = dark ? Color.FromRgb(0xFF, 0x70, 0x43) : Color.FromRgb(0xEA, 0x58, 0x0C);
-            Color hotspotCol = dark ? Color.FromRgb(0xFF, 0x5A, 0x36) : Color.FromRgb(0xDC, 0x26, 0x26);
+            // Quiet Fluent 严格 4 类语义色
+            Color greenCol = dark ? Color.FromRgb(0x6C, 0xCB, 0x5F) : Color.FromRgb(0x10, 0x7C, 0x10);
+            Color warnCol  = dark ? Color.FromRgb(0xFC, 0xBF, 0x49) : Color.FromRgb(0x9D, 0x5D, 0x00);
+            Color hotCol   = dark ? Color.FromRgb(0xFF, 0x6F, 0x61) : Color.FromRgb(0xC4, 0x2B, 0x1C);
 
             Resources["AccentColor"]    = accent;
             Resources["AccentBrush"]    = new SolidColorBrush(accent);
-            Resources["EcoColor"]       = ecoCol;
-            Resources["EcoBrush"]       = new SolidColorBrush(ecoCol);
-            Resources["TurboColor"]     = turboCol;
-            Resources["TurboBrush"]     = new SolidColorBrush(turboCol);
-            Resources["ChargeColor"]    = chgCol;
-            Resources["ChargeBrush"]    = new SolidColorBrush(chgCol);
+            Resources["AccentSoftBg"]   = new SolidColorBrush(Color.FromArgb(dark ? (byte)0x2E : (byte)0x26, ar, ag, ab));
+            Resources["AccentSoftRim"]  = new SolidColorBrush(Color.FromArgb(dark ? (byte)0x66 : (byte)0x5C, ar, ag, ab));
+            Resources["EcoColor"]       = greenCol;
+            Resources["EcoBrush"]       = new SolidColorBrush(greenCol);
+            Resources["TurboColor"]     = hotCol;
+            Resources["TurboBrush"]     = new SolidColorBrush(hotCol);
+            Resources["ChargeColor"]    = greenCol;
+            Resources["ChargeBrush"]    = new SolidColorBrush(greenCol);
+            Resources["OkBrush"]        = new SolidColorBrush(greenCol);
             Resources["WarnColor"]      = warnCol;
             Resources["WarnBrush"]      = new SolidColorBrush(warnCol);
-            Resources["GpuColor"]       = gpuCol;
-            Resources["GpuBrush"]       = new SolidColorBrush(gpuCol);
-            Resources["GpuTempColor"]   = gpuTempCol;
-            Resources["GpuTempBrush"]   = new SolidColorBrush(gpuTempCol);
-            Resources["HotspotColor"]   = hotspotCol;
-            Resources["HotspotBrush"]   = new SolidColorBrush(hotspotCol);
-            Resources["PumpBarBrush"]   = new SolidColorBrush(dark ? Color.FromRgb(0x5A, 0x62, 0x6D) : Color.FromRgb(0x94, 0xA3, 0xB8));
-            Resources["DangerBrush"]    = new SolidColorBrush(turboCol);
+            Resources["WarnSoftBg"]     = new SolidColorBrush(Color.FromArgb(dark ? (byte)0x28 : (byte)0x20, warnCol.R, warnCol.G, warnCol.B));
+            Resources["GpuColor"]       = greenCol;
+            Resources["GpuBrush"]       = new SolidColorBrush(greenCol);
+            Resources["GpuTempColor"]   = warnCol;
+            Resources["GpuTempBrush"]   = new SolidColorBrush(warnCol);
+            Resources["HotspotColor"]   = hotCol;
+            Resources["HotspotBrush"]   = new SolidColorBrush(hotCol);
+            Resources["PumpBarBrush"]   = new SolidColorBrush(greenCol);
+            Resources["DangerBrush"]    = new SolidColorBrush(hotCol);
+            Resources["DangerSoftBg"]   = new SolidColorBrush(Color.FromArgb(dark ? (byte)0x28 : (byte)0x20, hotCol.R, hotCol.G, hotCol.B));
             Resources["TextOnAccent"]   = new SolidColorBrush(lightAccent ? Color.FromRgb(0x10, 0x13, 0x18) : Colors.White);
             Resources["TextOnSemantic"] = new SolidColorBrush(Colors.White);
 
             if (dark)
             {
-                Resources["PanelBg"]       = new SolidColorBrush(Color.FromArgb(0xF2, 0x1B, 0x1D, 0x21));
-                Resources["DockBg"]        = new SolidColorBrush(Color.FromArgb(0xEB, 0x15, 0x17, 0x1B));
-                Resources["PanelRim"]      = new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
-                Resources["CardBg"]        = new SolidColorBrush(Color.FromArgb(0x0F, 0xFF, 0xFF, 0xFF));
-                Resources["CardHoverBg"]   = new SolidColorBrush(Color.FromArgb(0x19, 0xFF, 0xFF, 0xFF));
-                Resources["CardRim"]       = new SolidColorBrush(Color.FromArgb(0x0E, 0xFF, 0xFF, 0xFF));
-                Resources["TrackBg"]       = new SolidColorBrush(Color.FromArgb(0x38, 0x00, 0x00, 0x00));
-                Resources["SegPillBg"]     = new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF));
+                Resources["PanelBg"]       = new SolidColorBrush(Color.FromArgb(0xF5, 0x20, 0x23, 0x27));
+                Resources["DockBg"]        = new SolidColorBrush(Color.FromArgb(0xF5, 0x1B, 0x1E, 0x22));
+                Resources["PanelRim"]      = new SolidColorBrush(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
+                Resources["CardBg"]        = new SolidColorBrush(Color.FromArgb(0x0D, 0xFF, 0xFF, 0xFF));
+                Resources["CardHoverBg"]   = new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
+                Resources["CardRim"]       = new SolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
+                Resources["TrackBg"]       = new SolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
+                Resources["SegPillBg"]     = new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
                 Resources["SegPillRim"]    = Brushes.Transparent;
-                Resources["DividerBrush"]  = new SolidColorBrush(Color.FromArgb(0x0F, 0xFF, 0xFF, 0xFF));
+                Resources["DividerBrush"]  = new SolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
                 Resources["HoverTint"]     = new SolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
-                Resources["HoverRim"]      = new SolidColorBrush(Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF));
-                Resources["PinActiveBg"]   = new SolidColorBrush(Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF));
-                Resources["TextPrimary"]   = new SolidColorBrush(Color.FromRgb(0xF5, 0xF7, 0xFA));
-                Resources["TextSecondary"] = new SolidColorBrush(Color.FromRgb(0x9C, 0xA3, 0xAF));
-                Resources["TextMuted"]     = new SolidColorBrush(Color.FromRgb(0x6B, 0x72, 0x80));
-                Resources["CoolBarBrush"]  = new SolidColorBrush(Color.FromRgb(0x5B, 0x65, 0x77));
-                Resources["TileWarnBg"]    = new SolidColorBrush(Color.FromRgb(0x2E, 0x23, 0x16));
-                Resources["SwitchOffBg"]   = new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
-                Resources["SwitchOffRim"]  = new SolidColorBrush(Color.FromArgb(0x3C, 0xFF, 0xFF, 0xFF));
-                Resources["ThumbOuterBg"]  = new SolidColorBrush(Color.FromRgb(0x2B, 0x2F, 0x37));
-                Resources["ToastInfoBg"]   = new SolidColorBrush(Color.FromRgb(0x22, 0x26, 0x2E));
-                Resources["ToastInfoRim"]  = new SolidColorBrush(Color.FromRgb(0x35, 0x3C, 0x4A));
-                Resources["ToastErrBg"]    = new SolidColorBrush(Color.FromRgb(0x31, 0x1B, 0x20));
-                Resources["ToastErrRim"]   = new SolidColorBrush(Color.FromRgb(0x7A, 0x2A, 0x38));
+                Resources["HoverRim"]      = new SolidColorBrush(Color.FromArgb(0x2C, 0xFF, 0xFF, 0xFF));
+                Resources["PinActiveBg"]   = new SolidColorBrush(Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF));
+                Resources["TextPrimary"]   = new SolidColorBrush(Color.FromRgb(0xFF, 0xFF, 0xFF));
+                Resources["TextSecondary"] = new SolidColorBrush(Color.FromRgb(0xA9, 0xB0, 0xB8));
+                Resources["TextMuted"]     = new SolidColorBrush(Color.FromRgb(0x7A, 0x82, 0x8C));
+                Resources["CoolBarBrush"]  = new SolidColorBrush(Color.FromRgb(0x6B, 0x74, 0x82));
+                Resources["TileWarnBg"]    = new SolidColorBrush(Color.FromArgb(0x2E, ar, ag, ab));
+                Resources["SwitchOffBg"]   = new SolidColorBrush(Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
+                Resources["SwitchOffRim"]  = new SolidColorBrush(Color.FromArgb(0x3D, 0xFF, 0xFF, 0xFF));
+                Resources["ThumbOuterBg"]  = new SolidColorBrush(Color.FromRgb(0x2C, 0x30, 0x36));
+                Resources["ToastInfoBg"]   = new SolidColorBrush(Color.FromRgb(0x26, 0x2A, 0x30));
+                Resources["ToastInfoRim"]  = new SolidColorBrush(Color.FromRgb(0x3B, 0x41, 0x4C));
+                Resources["ToastErrBg"]    = new SolidColorBrush(Color.FromRgb(0x32, 0x1E, 0x20));
+                Resources["ToastErrRim"]   = new SolidColorBrush(Color.FromRgb(0x7A, 0x33, 0x38));
             }
             else
             {
-                Resources["PanelBg"]       = new SolidColorBrush(Color.FromArgb(0xF5, 0xF3, 0xF4, 0xF6));
-                Resources["DockBg"]        = new SolidColorBrush(Color.FromArgb(0xF5, 0xEC, 0xEE, 0xF2));
-                Resources["PanelRim"]      = new SolidColorBrush(Color.FromArgb(0x18, 0x00, 0x00, 0x00));
-                Resources["CardBg"]        = new SolidColorBrush(Color.FromArgb(0xFA, 0xFF, 0xFF, 0xFF));
-                Resources["CardHoverBg"]   = new SolidColorBrush(Colors.White);
-                Resources["CardRim"]       = new SolidColorBrush(Color.FromArgb(0x12, 0x00, 0x00, 0x00));
+                Resources["PanelBg"]       = new SolidColorBrush(Color.FromArgb(0xF6, 0xF3, 0xF3, 0xF3));
+                Resources["DockBg"]        = new SolidColorBrush(Color.FromArgb(0xF6, 0xEC, 0xEE, 0xF0));
+                Resources["PanelRim"]      = new SolidColorBrush(Color.FromArgb(0x1A, 0x00, 0x00, 0x00));
+                Resources["CardBg"]        = new SolidColorBrush(Color.FromArgb(0xB8, 0xFF, 0xFF, 0xFF));
+                Resources["CardHoverBg"]   = new SolidColorBrush(Color.FromArgb(0x12, 0x00, 0x00, 0x00));
+                Resources["CardRim"]       = new SolidColorBrush(Color.FromArgb(0x1A, 0x00, 0x00, 0x00));
                 Resources["TrackBg"]       = new SolidColorBrush(Color.FromArgb(0x12, 0x00, 0x00, 0x00));
                 Resources["SegPillBg"]     = new SolidColorBrush(Colors.White);
-                Resources["SegPillRim"]    = new SolidColorBrush(Color.FromArgb(0x14, 0x00, 0x00, 0x00));
-                Resources["DividerBrush"]  = new SolidColorBrush(Color.FromArgb(0x10, 0x00, 0x00, 0x00));
-                Resources["HoverTint"]     = new SolidColorBrush(Color.FromArgb(0x0C, 0x00, 0x00, 0x00));
-                Resources["HoverRim"]      = new SolidColorBrush(Color.FromArgb(0x24, 0x00, 0x00, 0x00));
-                Resources["PinActiveBg"]   = new SolidColorBrush(Color.FromArgb(0x12, 0x00, 0x00, 0x00));
-                Resources["TextPrimary"]   = new SolidColorBrush(Color.FromRgb(0x14, 0x16, 0x1A));
-                Resources["TextSecondary"] = new SolidColorBrush(Color.FromRgb(0x55, 0x5C, 0x68));
-                Resources["TextMuted"]     = new SolidColorBrush(Color.FromRgb(0x7B, 0x83, 0x92));
-                Resources["CoolBarBrush"]  = new SolidColorBrush(Color.FromRgb(0x94, 0xA3, 0xB8));
-                Resources["TileWarnBg"]    = new SolidColorBrush(Color.FromRgb(0xFE, 0xF3, 0xC7));
+                Resources["SegPillRim"]    = new SolidColorBrush(Color.FromArgb(0x18, 0x00, 0x00, 0x00));
+                Resources["DividerBrush"]  = new SolidColorBrush(Color.FromArgb(0x1A, 0x00, 0x00, 0x00));
+                Resources["HoverTint"]     = new SolidColorBrush(Color.FromArgb(0x0E, 0x00, 0x00, 0x00));
+                Resources["HoverRim"]      = new SolidColorBrush(Color.FromArgb(0x28, 0x00, 0x00, 0x00));
+                Resources["PinActiveBg"]   = new SolidColorBrush(Color.FromArgb(0x14, 0x00, 0x00, 0x00));
+                Resources["TextPrimary"]   = new SolidColorBrush(Color.FromRgb(0x1B, 0x1B, 0x1B));
+                Resources["TextSecondary"] = new SolidColorBrush(Color.FromRgb(0x5B, 0x63, 0x6D));
+                Resources["TextMuted"]     = new SolidColorBrush(Color.FromRgb(0x7A, 0x82, 0x8C));
+                Resources["CoolBarBrush"]  = new SolidColorBrush(Color.FromRgb(0x94, 0xA0, 0xAE));
+                Resources["TileWarnBg"]    = new SolidColorBrush(Color.FromArgb(0x26, ar, ag, ab));
                 Resources["SwitchOffBg"]   = new SolidColorBrush(Color.FromArgb(0x14, 0x00, 0x00, 0x00));
-                Resources["SwitchOffRim"]  = new SolidColorBrush(Color.FromArgb(0x36, 0x00, 0x00, 0x00));
+                Resources["SwitchOffRim"]  = new SolidColorBrush(Color.FromArgb(0x38, 0x00, 0x00, 0x00));
                 Resources["ThumbOuterBg"]  = new SolidColorBrush(Colors.White);
                 Resources["ToastInfoBg"]   = new SolidColorBrush(Colors.White);
-                Resources["ToastInfoRim"]  = new SolidColorBrush(Color.FromRgb(0xD5, 0xDA, 0xE2));
+                Resources["ToastInfoRim"]  = new SolidColorBrush(Color.FromRgb(0xD2, 0xD6, 0xDC));
                 Resources["ToastErrBg"]    = new SolidColorBrush(Color.FromRgb(0xFE, 0xF2, 0xF2));
                 Resources["ToastErrRim"]   = new SolidColorBrush(Color.FromRgb(0xE8, 0xA0, 0xA8));
             }
 
-            if (_turboTopGlow != null)
-            {
-                LinearGradientBrush glow = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-                glow.GradientStops.Add(new GradientStop(Colors.Transparent, 0.0));
-                glow.GradientStops.Add(new GradientStop(Colors.Transparent, 1.0));
-                _turboTopGlow.Background = glow;
-                _turboTopGlow.Opacity = 1.0;
-                _lastGlowTier = -1;
-            }
             if (_homePage != null) _homePage.RefreshThemeBrushes();
             UpdateDockVisual();
             UpdatePinVisual();
@@ -502,51 +502,45 @@ namespace HwCharge
             _monitorPage.Root.Visibility  = (page == PanelPage.Monitor)  ? Visibility.Visible : Visibility.Collapsed;
             _settingsPage.Root.Visibility = (page == PanelPage.Settings) ? Visibility.Visible : Visibility.Collapsed;
 
-            UpdateHeaderForPage(page);
+            bool isControl = (page == PanelPage.Control);
+            _rowHeader.Height = new GridLength(isControl ? 32 : 38);
+            _headerBorder.BorderThickness = isControl ? new Thickness(0) : new Thickness(0, 0, 0, 1);
+            _txtDeviceHeader.Visibility = isControl ? Visibility.Visible : Visibility.Collapsed;
+            _headerTabsHost.Visibility  = isControl ? Visibility.Collapsed : Visibility.Visible;
+
+            if (page == PanelPage.Monitor && _monitorPage != null)
+                _monitorPage.SyncHeaderTabs();
+            else if (page == PanelPage.Settings && _settingsPage != null)
+                _settingsPage.SyncHeaderTabs();
+
             UpdateDockVisual();
         }
 
-        private void UpdateHeaderForPage(PanelPage page)
+        private void UpdateDeviceHeader(HubState state)
         {
-            switch (page)
-            {
-                case PanelPage.Monitor:  _txtHeaderTitle.Text = "监控"; break;
-                case PanelPage.Settings: _txtHeaderTitle.Text = "设置"; break;
-                default:                 _txtHeaderTitle.Text = "MagicHub"; break;
-            }
-        }
+            if (_txtDeviceHeader == null || state == null) return;
+            DeviceCapabilities caps = state.Capabilities;
+            bool hasBat = caps.HasFlag(DeviceCapabilities.HasBattery);
+            bool hasDgpu = caps.HasFlag(DeviceCapabilities.HasDiscreteGpu);
 
-        private void UpdateHeaderAction(HubState state)
-        {
-            if (_currentPage == PanelPage.Monitor)
+            string devName;
+            if (hasDgpu)
             {
-                _icoHeaderAction.Text       = "\uE8C8";
-                _icoHeaderAction.Visibility = Visibility.Visible;
-                _txtHeaderAction.Text       = "复制";
-                _btnHeaderAction.Foreground = (Brush)Resources["TextSecondary"];
-                _btnHeaderAction.IsEnabled  = true;
-                _btnHeaderAction.Visibility = Visibility.Visible;
+                string gpuShort = (state.PrimaryGpu != null && !string.IsNullOrEmpty(state.PrimaryGpu.Name))
+                    ? state.PrimaryGpu.Name.Replace("NVIDIA GeForce ", "").Trim()
+                    : "独显";
+                devName = "B760M · " + gpuShort;
             }
-            else if (_currentPage == PanelPage.Settings && _settingsPage.ActiveTab == 1)
+            else if (hasBat)
             {
-                _icoHeaderAction.Visibility = Visibility.Collapsed;
-                _txtHeaderAction.Text       = "恢复默认";
-                _btnHeaderAction.Foreground = (Brush)Resources["TextSecondary"];
-                _btnHeaderAction.IsEnabled  = !state.LowBatteryLocked;
-                _btnHeaderAction.Visibility = Visibility.Visible;
-            }
-            else if (_currentPage == PanelPage.Settings && _settingsPage.ActiveTab == 0 && !state.ChargePending && state.ChargeSyncMismatch)
-            {
-                _icoHeaderAction.Visibility = Visibility.Collapsed;
-                _txtHeaderAction.Text       = "重试";
-                _btnHeaderAction.Foreground = (Brush)Resources["WarnBrush"];
-                _btnHeaderAction.IsEnabled  = true;
-                _btnHeaderAction.Visibility = Visibility.Visible;
+                string pwrTxt = state.Power.OnAc ? "交流供电" : "电池供电";
+                devName = "MagicBook 16 · " + pwrTxt;
             }
             else
             {
-                _btnHeaderAction.Visibility = Visibility.Collapsed;
+                devName = "魔方 M600 · 交流供电";
             }
+            _txtDeviceHeader.Text = devName;
         }
 
         private void UpdateDockVisual()
@@ -565,19 +559,8 @@ namespace HwCharge
                 _dockIndicators[i].Visibility = active ? Visibility.Visible : Visibility.Collapsed;
                 if (active && changed)
                 {
-                    _dockIndicators[i].RenderTransformOrigin = new Point(0.5, 0.5);
-                    ScaleTransform sc = new ScaleTransform(0.0, 1.0);
-                    _dockIndicators[i].RenderTransform = sc;
-                    sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = FluentAnim.FastOutSlowIn });
-
-                    TranslateTransform tt = new TranslateTransform(0, -1.5);
-                    _dockIcons[i].RenderTransform = tt;
-                    tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-1.5, 0, TimeSpan.FromMilliseconds(190)) { EasingFunction = FluentAnim.SpringPop });
-                }
-                else
-                {
-                    _dockIndicators[i].RenderTransform = null;
-                    _dockIcons[i].RenderTransform = null;
+                    _dockIndicators[i].Opacity = 0;
+                    FluentAnim.AnimateOpacity(_dockIndicators[i], 1.0, 160, true);
                 }
             }
             _lastDockIdx = cur;
@@ -595,8 +578,8 @@ namespace HwCharge
 
             FrameworkElement el = GetPageElement(target);
             bool animatePage = (IsVisible && AnimationsAllowed && prevIdx != nextIdx);
-            double dx = (nextIdx > prevIdx) ? 14 : -14;
-            FluentAnim.SlideFadeIn(el, animatePage ? dx : 0, 0, 220, animatePage);
+            double dx = (nextIdx > prevIdx) ? 12 : -12;
+            FluentAnim.SlideFadeIn(el, animatePage ? dx : 0, 0, 180, animatePage);
 
             if (target == PanelPage.Monitor) _monitorPage.OnNavigatedTo();
             else if (target == PanelPage.Settings) _settingsPage.OnNavigatedTo();
@@ -618,6 +601,7 @@ namespace HwCharge
             if (_lastHiddenUtc == DateTime.MinValue || (DateTime.UtcNow - _lastHiddenUtc).TotalSeconds > 15.0)
             {
                 _currentPage = PanelPage.Control;
+                if (_homePage != null) _homePage.ResetHeroFocus();
             }
             SetPageVisibility(_currentPage);
             if (_currentPage == PanelPage.Settings) _settingsPage.OnNavigatedTo();
@@ -638,7 +622,6 @@ namespace HwCharge
             SetWindowPos(hwnd, IntPtr.Zero, px, py, physW, physH, SWP_NOZORDER | SWP_NOACTIVATE);
             Show();
 
-            // 窗口落到目标显示器后再按窗口实际 DPI 校准一次，彻底杜绝跨屏/RDP 缩放裁切
             double winScale = TaskbarAnchorHelper.GetWindowDpiScale(hwnd, dpiScale);
             double finalH = TaskbarAnchorHelper.ClampPanelDipHeight(anchor, _lastTargetHeight, winScale);
             if (Math.Abs(finalH - clampedH) > 0.5) ApplyDipDimensions(finalH);
@@ -653,7 +636,7 @@ namespace HwCharge
             SetWindowPos(hwnd, IntPtr.Zero, px, py, physW, physH, SWP_NOZORDER);
             Activate();
 
-            FluentAnim.FlyoutEnter(_pageHost, AnimationsAllowed);
+            FluentAnim.SlideFadeIn(_pageHost, 0, 8, 170, AnimationsAllowed);
 
             _liveTimer.Start();
             _noticeTimer.Start();
@@ -695,15 +678,20 @@ namespace HwCharge
 
         private void OnWindowKeyDown(object sender, KeyEventArgs e)
         {
+            if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+            {
+                if (e.Key == Key.D1 || e.Key == Key.NumPad1) { NavigateTo(PanelPage.Control); e.Handled = true; return; }
+                if (e.Key == Key.D2 || e.Key == Key.NumPad2) { NavigateTo(PanelPage.Monitor); e.Handled = true; return; }
+                if (e.Key == Key.D3 || e.Key == Key.NumPad3) { NavigateTo(PanelPage.Settings); e.Handled = true; return; }
+            }
             if (e.Key == Key.Escape)
             {
-                if (_currentPage != PanelPage.Control) NavigateTo(PanelPage.Control);
-                else HideFlyout();
-                e.Handled = true;
-            }
-            else if (e.Key == Key.Left && (Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt && _currentPage != PanelPage.Control)
-            {
-                NavigateTo(PanelPage.Control);
+                if (_currentPage == PanelPage.Monitor && _monitorPage != null && _monitorPage.TryExitSubView())
+                {
+                    e.Handled = true;
+                    return;
+                }
+                HideFlyout();
                 e.Handled = true;
             }
         }
@@ -729,11 +717,11 @@ namespace HwCharge
             if (IsVisible) RenderFromHostSnapshot();
         }
 
-        private void ApplyAdaptiveHeight(HubState s)
+        /// <summary>同机型全页等高：B760M / MagicBook 520 dip，M600 480 dip；切页 Dock 位置零跳动。</summary>
+        private void ApplyConstantDeviceHeight(HubState s)
         {
-            double desiredH = 520.0;
-            if (_currentPage == PanelPage.Control && _homePage != null)
-                desiredH = _homePage.PreferredPanelHeight;
+            bool isM600 = (s != null && !s.Capabilities.HasFlag(DeviceCapabilities.HasBattery) && !s.Capabilities.HasFlag(DeviceCapabilities.HasDiscreteGpu));
+            double desiredH = isM600 ? 480.0 : 520.0;
 
             _lastTargetHeight = desiredH;
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
@@ -768,35 +756,8 @@ namespace HwCharge
         public void RenderFromHostSnapshot()
         {
             HubState state = _host.BuildSnapshot();
+            UpdateDeviceHeader(state);
 
-            int glowTier = (int)state.PerfTier;
-            if (glowTier != _lastGlowTier && _turboTopGlow != null)
-            {
-                _lastGlowTier = glowTier;
-                Color baseC = (glowTier == 0) ? (Color)Resources["EcoColor"]
-                            : (glowTier == 2) ? (Color)Resources["TurboColor"]
-                                              : (Color)Resources["AccentColor"];
-                byte topAlpha = (glowTier == 0) ? (byte)0x1D
-                              : (glowTier == 2) ? (byte)0x32
-                                                : (byte)0x16;
-                LinearGradientBrush lg = _turboTopGlow.Background as LinearGradientBrush;
-                if (lg != null && lg.GradientStops.Count >= 2 && !lg.IsFrozen)
-                {
-                    bool animGlow = IsVisible && AnimationsAllowed;
-                    Color target0 = Color.FromArgb(topAlpha, baseC.R, baseC.G, baseC.B);
-                    Color target1 = Color.FromArgb(0x00, baseC.R, baseC.G, baseC.B);
-                    if (animGlow)
-                    {
-                        lg.GradientStops[0].BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(target0, TimeSpan.FromMilliseconds(320)) { EasingFunction = FluentAnim.SoftOut });
-                        lg.GradientStops[1].BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(target1, TimeSpan.FromMilliseconds(320)) { EasingFunction = FluentAnim.SoftOut });
-                    }
-                    else
-                    {
-                        lg.GradientStops[0].Color = target0;
-                        lg.GradientStops[1].Color = target1;
-                    }
-                }
-            }
             switch (_currentPage)
             {
                 case PanelPage.Control:  _homePage.Render(state); break;
@@ -804,8 +765,7 @@ namespace HwCharge
                 case PanelPage.Settings: _settingsPage.Render(state); break;
             }
 
-            UpdateHeaderAction(state);
-            ApplyAdaptiveHeight(state);
+            ApplyConstantDeviceHeight(state);
             UpdateToast(state);
         }
 
@@ -840,8 +800,8 @@ namespace HwCharge
                 int myGen = ++_toastGen;
                 if (IsVisible && AnimationsAllowed)
                 {
-                    DoubleAnimation fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(140)) { EasingFunction = FluentAnim.CrispExit };
-                    DoubleAnimation slideOut = new DoubleAnimation(10.0, TimeSpan.FromMilliseconds(140)) { EasingFunction = FluentAnim.CrispExit };
+                    DoubleAnimation fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(150)) { EasingFunction = FluentAnim.CrispExit };
+                    DoubleAnimation slideOut = new DoubleAnimation(8.0, TimeSpan.FromMilliseconds(150)) { EasingFunction = FluentAnim.CrispExit };
                     fadeOut.Completed += delegate
                     {
                         if (_toastGen == myGen && !_toastVisible)
@@ -873,7 +833,7 @@ namespace HwCharge
                 if (IsVisible && AnimationsAllowed)
                 {
                     _toastBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(160)) { EasingFunction = FluentAnim.SoftOut });
-                    _toastTx.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10.0, 0.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = FluentAnim.SpringSettle });
+                    _toastTx.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(8.0, 0.0, TimeSpan.FromMilliseconds(180)) { EasingFunction = FluentAnim.SoftOut });
                 }
                 else
                 {

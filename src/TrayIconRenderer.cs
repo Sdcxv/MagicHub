@@ -20,6 +20,13 @@ namespace HwCharge
         FocusAlert = 2
     }
 
+    /// <summary>
+    /// Quiet Fluent 托盘图标像素直出渲染器（16 / 20 / 24 / 32px 1:1）：
+    /// - 16px / 20px：上半部 3×5 点阵手绘数字（"100" 宽 11px 完整居中不裁切），下半部 1px 折线 + 28% 面积填充
+    /// - 24px / 32px：上半部矢量粗体数字 + 下半部 1px 折线 + 28% 面积填充
+    /// - 圆环模式仅 32px 可用（270° 环 + 中央数字 + 底部缺口迷你趋势线），小尺寸自动回落为数字+趋势
+    /// - 颜色：0–59% 前景色（随任务栏深浅反转）、60–84% 琥珀、85%+ 红；持续高负载时仅趋势线 2s 呼吸（0.6↔1.0）
+    /// </summary>
     internal static class TrayIconRenderer
     {
         [DllImport("user32.dll", SetLastError = true)]
@@ -39,6 +46,21 @@ namespace HwCharge
 
         private const int SM_CXSMICON = 49;
 
+        // 3×5 点阵数字字模（每行 3 bit，高位在左）
+        private static readonly byte[][] Font3x5 = new byte[][]
+        {
+            new byte[] { 0x7, 0x5, 0x5, 0x5, 0x7 }, // 0
+            new byte[] { 0x2, 0x6, 0x2, 0x2, 0x7 }, // 1
+            new byte[] { 0x7, 0x1, 0x7, 0x4, 0x7 }, // 2
+            new byte[] { 0x7, 0x1, 0x7, 0x1, 0x7 }, // 3
+            new byte[] { 0x5, 0x5, 0x7, 0x1, 0x1 }, // 4
+            new byte[] { 0x7, 0x4, 0x7, 0x1, 0x7 }, // 5
+            new byte[] { 0x7, 0x4, 0x7, 0x5, 0x7 }, // 6
+            new byte[] { 0x7, 0x1, 0x1, 0x1, 0x1 }, // 7
+            new byte[] { 0x7, 0x5, 0x7, 0x5, 0x7 }, // 8
+            new byte[] { 0x7, 0x5, 0x7, 0x1, 0x7 }  // 9
+        };
+
         public static int GetTaskbarIconSize()
         {
             try
@@ -57,16 +79,6 @@ namespace HwCharge
             return Math.Max(16, Math.Min(64, SystemInformation.SmallIconSize.Width));
         }
 
-        /// <summary>
-        /// Win11 原生风格托盘圆环仪表图标：
-        /// - 270° 开口圆环（视觉分量与旁边的输入法、Wi-Fi、电池图标协调）
-        /// - 圆环颜色随当前性能档位（省电青绿 / 平衡强调蓝 / 高能猩红），高负载或异常自动警示
-        /// - 中央居中粗体 CPU 占用数字（高 DPI 超采样抗锯齿，杜绝低分辨率模糊与孤立细线）
-        /// - 保持亮屏开启时在底部开口处亮起一颗微型圆点
-        /// </summary>
-        /// <summary>
-        /// 直接生成 Win32 HICON（调用方负责最终 DestroyIcon），避免 Icon.Clone() 重复分配。
-        /// </summary>
         public static IntPtr CreateCpuBadgeHIcon(int cpuPercent, bool hasError, bool keepAwake, PerfTier perfTier = PerfTier.BalancedOffice)
         {
             return CreateTrayHIcon(TrayIconStyle.Ring, null, cpuPercent, hasError, keepAwake, perfTier, TrayPulseKind.None, 0);
@@ -74,95 +86,14 @@ namespace HwCharge
 
         public static IntPtr CreateTrayHIcon(TrayIconStyle style, double[] recentCpu, int cpuPercent, bool hasError, bool keepAwake, PerfTier perfTier, TrayPulseKind pulseKind, int animPhase)
         {
-            // 按任务栏真实物理像素 1:1 直出（16/20/24/28/32px），杜绝 2x 超采被 Explorer 二次压糊
             int renderPx = GetTaskbarIconSize();
             bool darkTaskbar = SettingsStore.IsTaskbarDark();
-            using (Bitmap bmp = (style == TrayIconStyle.Sparkline)
-                ? RenderCpuSparklineBitmap(recentCpu, cpuPercent, darkTaskbar, hasError, keepAwake, renderPx, perfTier, pulseKind, animPhase)
-                : RenderCpuBadgeBitmap(cpuPercent, darkTaskbar, hasError, keepAwake, renderPx, perfTier, pulseKind, animPhase))
+            using (Bitmap bmp = (style == TrayIconStyle.Ring && renderPx >= 32)
+                ? RenderRingTrendBitmap(recentCpu, cpuPercent, darkTaskbar, hasError, keepAwake, renderPx, pulseKind, animPhase)
+                : RenderCpuSparklineBitmap(recentCpu, cpuPercent, darkTaskbar, hasError, keepAwake, renderPx, perfTier, pulseKind, animPhase))
             {
                 return bmp.GetHicon();
             }
-        }
-
-        private struct TrayBarLayout
-        {
-            public int Bars;
-            public int BarW;
-            public int GapX;
-            public int StartX;
-            public int BarMaxH;
-            public int BotY;
-            public int DigitZoneH;
-        }
-
-        /// <summary>
-        /// 基于真实物理画布尺寸（16/20/24/28/32px 等）统一推导所有几何参数：
-        /// - 底部按画布 30% 分配整数像素微柱区，自动计算柱数与柱宽并居中对齐像素网格；
-        /// - 顶部剩余可用高度减去安全间距全部让给数字，由字体实际 cap-height 与 MeasureString 自适应字号与水平紧凑度。
-        /// </summary>
-        private static TrayBarLayout ComputeTrayBarLayout(int size)
-        {
-            int s = Math.Max(16, size);
-            int botMargin = (s <= 18) ? 0 : Math.Max(1, (int)Math.Round(s * 0.04));
-            int barMaxH = Math.Max(5, (int)Math.Round(s * 0.30));
-            int botY = s - botMargin;
-            int barTopY = botY - barMaxH;
-            int gapY = Math.Max(1, (int)Math.Round(s * 0.04));
-            int digitZoneH = Math.Max(8, barTopY - gapY);
-
-            int marginX = Math.Max(1, (int)Math.Round(s * 0.05));
-            int usableW = Math.Max(10, s - marginX * 2);
-            int gapX = (s >= 28) ? 2 : 1;
-            int targetBarW = Math.Max(2, (int)Math.Round(s * 0.11));
-            int bars = (usableW + gapX) / (targetBarW + gapX);
-            if (bars < 5) bars = 5;
-            if (bars > 8) bars = 8;
-            int barW = Math.Max(2, (usableW - gapX * (bars - 1)) / bars);
-            while (bars > 5 && (bars * barW + (bars - 1) * gapX) > usableW)
-            {
-                bars--;
-                barW = Math.Max(2, (usableW - gapX * (bars - 1)) / bars);
-            }
-            int totalW = bars * barW + (bars - 1) * gapX;
-            int startX = (s - totalW) / 2;
-
-            TrayBarLayout layout;
-            layout.Bars = bars;
-            layout.BarW = barW;
-            layout.GapX = gapX;
-            layout.StartX = startX;
-            layout.BarMaxH = barMaxH;
-            layout.BotY = botY;
-            layout.DigitZoneH = digitZoneH;
-            return layout;
-        }
-
-        private static int ComputeBarHeight(double pct, int maxH)
-        {
-            double clamped = Math.Max(0.0, Math.Min(100.0, pct));
-            double scaled = Math.Pow(clamped / 100.0, 0.72);
-            return Math.Max(1, Math.Min(maxH, (int)Math.Ceiling(scaled * maxH)));
-        }
-
-        public static string BuildSparklineCacheKey(double[] recentCpu, int currentCpu, bool hasError, bool keepAwake, bool darkTb, int iconPx, PerfTier tier, TrayPulseKind pulseKind, int animPhase)
-        {
-            TrayBarLayout lo = ComputeTrayBarLayout(iconPx);
-            char[] q = new char[lo.Bars];
-            int count = (recentCpu != null) ? recentCpu.Length : 0;
-            int fallback = Math.Max(0, Math.Min(100, currentCpu));
-            int startIdx = count - lo.Bars;
-            for (int i = 0; i < lo.Bars; i++)
-            {
-                int srcIdx = startIdx + i;
-                double v = (srcIdx >= 0 && srcIdx < count && !double.IsNaN(recentCpu[srcIdx])) ? recentCpu[srcIdx] : fallback;
-                int bh = ComputeBarHeight(v, lo.BarMaxH);
-                q[i] = (char)('0' + Math.Min(9, bh));
-            }
-            int phaseKey = (pulseKind != TrayPulseKind.None) ? (animPhase % 6) : 0;
-            // 仅按当前实际可见的 bars 柱高 + 数字生成 key，杜绝不可见历史槽变化触发无意义重绘
-            return string.Format("X|{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}",
-                new string(q), fallback, hasError ? 1 : 0, keepAwake ? 1 : 0, darkTb ? 1 : 0, iconPx, (int)tier, (int)pulseKind, phaseKey);
         }
 
         public static Icon CreateCpuBadgeIcon(int cpuPercent, bool hasError, bool keepAwake, PerfTier perfTier = PerfTier.BalancedOffice)
@@ -181,147 +112,204 @@ namespace HwCharge
             }
         }
 
-        private static Color ResolveTrayAccentColor(int pct, bool darkTaskbar, bool hasError, PerfTier perfTier, TrayPulseKind pulseKind)
+        private static Color ResolveTrayColor(int pct, bool darkTaskbar, bool hasError)
         {
-            byte ar, ag, ab;
-            SettingsStore.GetFluentAccentRgb(darkTaskbar, out ar, out ag, out ab);
-            if (hasError)
-                return Color.FromArgb(255, 92, 92);
-            if (pulseKind == TrayPulseKind.HighLoad || pct >= 88)
-                return darkTaskbar ? Color.FromArgb(255, 96, 114) : Color.FromArgb(220, 38, 38);
-            if (pct >= 70)
-                return darkTaskbar ? Color.FromArgb(248, 178, 56) : Color.FromArgb(217, 119, 6);
-            if (perfTier == PerfTier.QuietMeeting)
-                return darkTaskbar ? Color.FromArgb(52, 214, 182) : Color.FromArgb(13, 148, 136);
-            if (perfTier == PerfTier.FullBoost)
-                return darkTaskbar ? Color.FromArgb(255, 92, 112) : Color.FromArgb(220, 38, 38);
-            return Color.FromArgb(ar, ag, ab);
+            if (hasError || pct >= 85)
+                return darkTaskbar ? Color.FromArgb(0xFF, 0x6F, 0x61) : Color.FromArgb(0xC4, 0x2B, 0x1C);
+            if (pct >= 60)
+                return darkTaskbar ? Color.FromArgb(0xFC, 0xBF, 0x49) : Color.FromArgb(0x9D, 0x5D, 0x00);
+            return darkTaskbar ? Color.FromArgb(0xFF, 0xFF, 0xFF) : Color.FromArgb(0x1B, 0x1B, 0x1B);
         }
 
-        /// <summary>
-        /// 托盘 14 点实时趋势折线图标（28 秒走势 + 余弦呼吸动画 + 右上角重点关注呼吸微标）：
-        /// - 常态：干净折线 + 柔和竖向渐变 + 末端高亮实时点；
-        /// - 持续高负载：折线转琥珀/红，曲线下方渐变按 2.4 秒余弦呼吸，末端向外扩散脉冲光环；
-        /// - 重点关注（内存/磁盘/SSD/大流量）：右上角柔和呼吸琥珀微标，绝不死亮。
-        /// </summary>
-        public static Bitmap RenderCpuSparklineBitmap(double[] recentCpu, int currentCpu, bool darkTaskbar, bool hasError, bool keepAwake, int size, PerfTier perfTier, TrayPulseKind pulseKind, int animPhase)
+        private static void GetTrendGeometry(int size, out int x0, out int cols, out int sy, out int sh)
         {
-            TrayBarLayout lo = ComputeTrayBarLayout(size);
-            // 严格取最近 lo.Bars 个连续采样点：每次刷新整体稳定左移 1 格，绝不跳采
-            double[] vals = new double[lo.Bars];
+            if (size <= 16)
+            {
+                x0 = 1; cols = 14; sy = 8; sh = 7;
+            }
+            else if (size <= 20)
+            {
+                x0 = 1; cols = 18; sy = 10; sh = 9;
+            }
+            else if (size <= 24)
+            {
+                x0 = 1; cols = 22; sy = 14; sh = 8;
+            }
+            else
+            {
+                x0 = 1; cols = Math.Max(14, Math.Min(30, size - 2));
+                sy = (int)Math.Round(size * 0.625);
+                sh = Math.Max(8, size - sy - 2);
+            }
+        }
+
+        private static double[] ExtractWindow(double[] recentCpu, int cols, int fallback)
+        {
+            double[] vals = new double[cols];
             int count = (recentCpu != null) ? recentCpu.Length : 0;
-            int fallback = Math.Max(0, Math.Min(100, currentCpu));
-            int startIdx = count - lo.Bars;
-            for (int i = 0; i < lo.Bars; i++)
+            int startIdx = count - cols;
+            for (int i = 0; i < cols; i++)
             {
                 int srcIdx = startIdx + i;
                 double v = (srcIdx >= 0 && srcIdx < count && !double.IsNaN(recentCpu[srcIdx])) ? recentCpu[srcIdx] : fallback;
                 vals[i] = Math.Max(0.0, Math.Min(100.0, v));
             }
+            return vals;
+        }
 
-            // 6 相位平滑余弦呼吸系数（0.0 -> 1.0 -> 0.0）
-            double breath = (pulseKind != TrayPulseKind.None)
+        public static string BuildSparklineCacheKey(double[] recentCpu, int currentCpu, bool hasError, bool keepAwake, bool darkTb, int iconPx, PerfTier tier, TrayPulseKind pulseKind, int animPhase)
+        {
+            int x0, cols, sy, sh;
+            GetTrendGeometry(iconPx, out x0, out cols, out sy, out sh);
+            int fallback = Math.Max(0, Math.Min(100, currentCpu));
+            double[] vals = ExtractWindow(recentCpu, cols, fallback);
+            char[] q = new char[cols];
+            for (int i = 0; i < cols; i++)
+            {
+                int py = (int)Math.Round((vals[i] / 100.0) * (sh - 1));
+                q[i] = (char)('0' + Math.Max(0, Math.Min(15, py)));
+            }
+            int phaseKey = (pulseKind != TrayPulseKind.None) ? (animPhase % 6) : 0;
+            return string.Format("QF|{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}",
+                new string(q), fallback, hasError ? 1 : 0, keepAwake ? 1 : 0, darkTb ? 1 : 0, iconPx, (int)pulseKind, phaseKey);
+        }
+
+        private static void DrawBitmapDigits3x5(Bitmap bmp, string txt, int y0, Color col)
+        {
+            int w = bmp.Width;
+            int totalW = txt.Length * 3 + Math.Max(0, txt.Length - 1);
+            int xStart = (w - totalW) / 2;
+            for (int c = 0; c < txt.Length; c++)
+            {
+                int d = txt[c] - '0';
+                if (d < 0 || d > 9) continue;
+                byte[] rows = Font3x5[d];
+                int cx = xStart + c * 4;
+                for (int r = 0; r < 5; r++)
+                {
+                    int py = y0 + r;
+                    if (py < 0 || py >= bmp.Height) continue;
+                    byte bits = rows[r];
+                    for (int k = 0; k < 3; k++)
+                    {
+                        if ((bits & (1 << (2 - k))) != 0)
+                        {
+                            int px = cx + k;
+                            if (px >= 0 && px < w) bmp.SetPixel(px, py, col);
+                        }
+                    }
+                }
+            }
+        }
+
+        private static void DrawTrendArea(Bitmap bmp, Graphics g, double[] vals, int x0, int sy, int sh, Color baseCol, double trendOpacity)
+        {
+            int n = vals.Length;
+            if (n <= 0 || sh <= 1) return;
+
+            int lineAlpha = Math.Max(100, Math.Min(255, (int)Math.Round(255.0 * trendOpacity)));
+            int fillAlpha = Math.Max(24, Math.Min(120, (int)Math.Round(72.0 * trendOpacity))); // ~28% * opacity
+            Color lineCol = Color.FromArgb(lineAlpha, baseCol);
+            Color fillCol = Color.FromArgb(fillAlpha, baseCol);
+
+            int botY = sy + sh - 1;
+            int[] ys = new int[n];
+            for (int i = 0; i < n; i++)
+            {
+                int py = sy + sh - 1 - (int)Math.Round((vals[i] / 100.0) * (sh - 1));
+                ys[i] = Math.Max(sy, Math.Min(botY, py));
+            }
+
+            // 像素精确 28% 面积填充（1px 列对齐，清晰零发糊）
+            for (int i = 0; i < n; i++)
+            {
+                int px = x0 + i;
+                if (px < 0 || px >= bmp.Width) continue;
+                int topY = ys[i];
+                for (int py = topY + 1; py <= botY && py < bmp.Height; py++)
+                {
+                    if (py >= 0) bmp.SetPixel(px, py, fillCol);
+                }
+                if (topY >= 0 && topY < bmp.Height)
+                    bmp.SetPixel(px, topY, lineCol);
+            }
+
+            // 连接陡峭跳变的 1px 竖段（保证折线连续不断裂）
+            for (int i = 1; i < n; i++)
+            {
+                int px = x0 + i;
+                if (px < 0 || px >= bmp.Width) continue;
+                int yPrev = ys[i - 1];
+                int yCur = ys[i];
+                int diff = Math.Abs(yCur - yPrev);
+                if (diff > 1)
+                {
+                    int lo = Math.Min(yPrev, yCur) + 1;
+                    int hi = Math.Max(yPrev, yCur) - 1;
+                    for (int py = lo; py <= hi; py++)
+                    {
+                        if (py >= 0 && py < bmp.Height)
+                            bmp.SetPixel(px, py, lineCol);
+                    }
+                }
+            }
+        }
+
+        public static Bitmap RenderCpuSparklineBitmap(double[] recentCpu, int currentCpu, bool darkTaskbar, bool hasError, bool keepAwake, int size, PerfTier perfTier, TrayPulseKind pulseKind, int animPhase)
+        {
+            int pct = Math.Max(0, Math.Min(100, currentCpu));
+            int x0, cols, sy, sh;
+            GetTrendGeometry(size, out x0, out cols, out sy, out sh);
+            double[] vals = ExtractWindow(recentCpu, cols, pct);
+
+            // 持续高负载时仅趋势线 2s 柔和呼吸（Opacity 0.6 ↔ 1.0），数字保持常亮清晰
+            double breath = (pulseKind == TrayPulseKind.HighLoad)
                 ? (0.5 - 0.5 * Math.Cos(2.0 * Math.PI * (animPhase % 6) / 6.0))
-                : 0.0;
+                : 1.0;
+            double trendOpacity = (pulseKind == TrayPulseKind.HighLoad) ? (0.60 + 0.40 * breath) : 1.0;
+
+            Color col = ResolveTrayColor(pct, darkTaskbar, hasError);
 
             Bitmap bmp = new Bitmap(size, size);
             using (Graphics g = Graphics.FromImage(bmp))
             {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 g.Clear(Color.Transparent);
 
-                Color lineColor = ResolveTrayAccentColor(fallback, darkTaskbar, hasError, perfTier, pulseKind);
+                // 下半部：1px 趋势折线 + 28% 透明面积填充
+                DrawTrendArea(bmp, g, vals, x0, sy, sh, col, trendOpacity);
 
-                // 底部整数像素对齐微柱：由 ComputeTrayBarLayout 随画布尺寸自适应推导
-                g.SmoothingMode = SmoothingMode.None;
-                for (int i = 0; i < lo.Bars; i++)
+                // 上半部：16/20px 用 3×5 点阵手绘数字；24/32px 用矢量粗体数字
+                string txt = pct.ToString();
+                if (size <= 20)
                 {
-                    int bh = ComputeBarHeight(vals[i], lo.BarMaxH);
-                    int bx = lo.StartX + i * (lo.BarW + lo.GapX);
-                    int by = lo.BotY - bh;
-
-                    // 常态由旧到新稳定渐亮；持续高负载时整排微柱同相位柔和呼吸
-                    int baseAlpha = (i == lo.Bars - 1) ? 255 : (130 + (int)Math.Round(i * (105.0 / Math.Max(1, lo.Bars - 1))));
-                    if (pulseKind == TrayPulseKind.HighLoad)
-                    {
-                        double dim = 0.58 + 0.42 * breath;
-                        baseAlpha = (int)Math.Round(baseAlpha * dim);
-                    }
-                    using (SolidBrush bb = new SolidBrush(Color.FromArgb(Math.Max(75, Math.Min(255, baseAlpha)), lineColor)))
-                    {
-                        g.FillRectangle(bb, bx, by, lo.BarW, bh);
-                    }
+                    int y0 = (size <= 16) ? 1 : 2;
+                    DrawBitmapDigits3x5(bmp, txt, y0, col);
                 }
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-
-                // 顶部数字区：按可用高度 lo.DigitZoneH 与实际实测字宽 MeasureString 自适应字号和水平压缩，零裁切零重叠
-                string txt = fallback.ToString();
-                float fontPx = Math.Max(9.5f, lo.DigitZoneH * 1.12f);
-                Color textColor = darkTaskbar ? Color.FromArgb(250, 251, 253) : Color.FromArgb(14, 17, 23);
-
-                using (Font font = new Font("Segoe UI", fontPx, FontStyle.Bold, GraphicsUnit.Pixel))
-                using (SolidBrush sb = new SolidBrush(textColor))
-                using (StringFormat sf = new StringFormat(StringFormat.GenericTypographic))
+                else
                 {
-                    sf.FormatFlags |= StringFormatFlags.NoClip | StringFormatFlags.NoWrap;
-                    sf.Alignment = StringAlignment.Center;
-                    sf.LineAlignment = StringAlignment.Center;
-
-                    SizeF measured = g.MeasureString(txt, font, PointF.Empty, sf);
-                    float maxTextW = size * 0.96f;
-                    float scaleX = (measured.Width > maxTextW && measured.Width > 0.1f)
-                        ? Math.Max(0.68f, maxTextW / measured.Width)
-                        : 1.0f;
-
-                    float ty = -Math.Max(0.5f, lo.DigitZoneH * 0.08f);
-                    float boxH = lo.DigitZoneH + Math.Max(1.0f, size * 0.08f);
-                    RectangleF rect = new RectangleF(-size * 0.25f, ty, size * 1.50f, boxH);
-
-                    GraphicsState gs = g.Save();
-                    if (scaleX < 0.99f)
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    float fontPx = (size <= 24) ? 12.0f : (size * 0.53f);
+                    using (Font font = new Font("Segoe UI", fontPx, FontStyle.Bold, GraphicsUnit.Pixel))
+                    using (SolidBrush sb = new SolidBrush(col))
+                    using (StringFormat sf = new StringFormat(StringFormat.GenericTypographic))
                     {
-                        g.TranslateTransform(size * 0.5f, 0f);
-                        g.ScaleTransform(scaleX, 1.0f);
-                        g.TranslateTransform(-size * 0.5f, 0f);
-                    }
-                    g.DrawString(txt, font, sb, rect, sf);
-                    g.Restore(gs);
-                }
-
-                // 重点关注呼吸微标（右上角，柔和明暗呼吸不死亮，按画布像素自适应）
-                if (pulseKind == TrayPulseKind.FocusAlert)
-                {
-                    Color warnC = darkTaskbar ? Color.FromArgb(245, 174, 48) : Color.FromArgb(217, 119, 6);
-                    float bx = size - Math.Max(2.2f, size * 0.14f);
-                    float by = Math.Max(2.2f, size * 0.14f);
-                    float haloR = Math.Max(1.8f, size * (0.09f + (float)(breath * 0.06f)));
-                    int hAlpha = (int)Math.Round(50 + breath * 110);
-                    using (SolidBrush hb = new SolidBrush(Color.FromArgb(hAlpha, warnC)))
-                    {
-                        g.FillEllipse(hb, bx - haloR, by - haloR, haloR * 2f, haloR * 2f);
-                    }
-                    float coreR = Math.Max(1.3f, size * 0.07f);
-                    int cAlpha = (int)Math.Round(140 + breath * 115);
-                    using (SolidBrush cb = new SolidBrush(Color.FromArgb(Math.Min(255, cAlpha), warnC)))
-                    {
-                        g.FillEllipse(cb, bx - coreR, by - coreR, coreR * 2f, coreR * 2f);
-                    }
-                }
-
-                // 保持亮屏微型锚点（左上角，按画布像素自适应）
-                if (keepAwake)
-                {
-                    byte ar, ag, ab;
-                    SettingsStore.GetFluentAccentRgb(darkTaskbar, out ar, out ag, out ab);
-                    float dr = Math.Max(1.2f, size * 0.06f);
-                    float dx = Math.Max(2.0f, size * 0.12f);
-                    float dy = Math.Max(2.0f, size * 0.12f);
-                    using (SolidBrush db = new SolidBrush(Color.FromArgb(ar, ag, ab)))
-                    {
-                        g.FillEllipse(db, dx - dr, dy - dr, dr * 2f, dr * 2f);
+                        sf.FormatFlags |= StringFormatFlags.NoClip | StringFormatFlags.NoWrap;
+                        sf.Alignment = StringAlignment.Center;
+                        sf.LineAlignment = StringAlignment.Center;
+                        SizeF m = g.MeasureString(txt, font, PointF.Empty, sf);
+                        float maxW = size * 0.94f;
+                        float sx = (m.Width > maxW && m.Width > 0.1f) ? Math.Max(0.72f, maxW / m.Width) : 1.0f;
+                        RectangleF rect = new RectangleF(-size * 0.25f, -0.5f, size * 1.50f, sy + 1.0f);
+                        GraphicsState gs = g.Save();
+                        if (sx < 0.99f)
+                        {
+                            g.TranslateTransform(size * 0.5f, 0f);
+                            g.ScaleTransform(sx, 1.0f);
+                            g.TranslateTransform(-size * 0.5f, 0f);
+                        }
+                        g.DrawString(txt, font, sb, rect, sf);
+                        g.Restore(gs);
                     }
                 }
             }
@@ -330,124 +318,76 @@ namespace HwCharge
 
         public static Bitmap RenderCpuBadgeBitmap(int cpuPercent, bool darkTaskbar, bool hasError, bool keepAwake, int size, PerfTier perfTier = PerfTier.BalancedOffice)
         {
-            return RenderCpuBadgeBitmap(cpuPercent, darkTaskbar, hasError, keepAwake, size, perfTier, TrayPulseKind.None, 0);
+            return RenderRingTrendBitmap(null, cpuPercent, darkTaskbar, hasError, keepAwake, size, TrayPulseKind.None, 0);
         }
 
-        public static Bitmap RenderCpuBadgeBitmap(int cpuPercent, bool darkTaskbar, bool hasError, bool keepAwake, int size, PerfTier perfTier, TrayPulseKind pulseKind, int animPhase)
+        public static Bitmap RenderRingTrendBitmap(double[] recentCpu, int cpuPercent, bool darkTaskbar, bool hasError, bool keepAwake, int size, TrayPulseKind pulseKind, int animPhase)
         {
+            // 圆环模式仅 32px 可用，小尺寸自动回落为数字+趋势
+            if (size < 32)
+                return RenderCpuSparklineBitmap(recentCpu, cpuPercent, darkTaskbar, hasError, keepAwake, size, PerfTier.BalancedOffice, pulseKind, animPhase);
+
             int pct = Math.Max(0, Math.Min(100, cpuPercent));
+            double breath = (pulseKind == TrayPulseKind.HighLoad)
+                ? (0.5 - 0.5 * Math.Cos(2.0 * Math.PI * (animPhase % 6) / 6.0))
+                : 1.0;
+            double trendOpacity = (pulseKind == TrayPulseKind.HighLoad) ? (0.60 + 0.40 * breath) : 1.0;
+            Color col = ResolveTrayColor(pct, darkTaskbar, hasError);
+            Color trackCol = darkTaskbar ? Color.FromArgb(64, 255, 255, 255) : Color.FromArgb(56, 27, 27, 27);
+
             Bitmap bmp = new Bitmap(size, size);
             using (Graphics g = Graphics.FromImage(bmp))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 g.Clear(Color.Transparent);
 
-                // 基础色与 Win11 系统图标统一（提高底环对比度，低负载时仍保持完整圆环轮廓与视觉分量）
-                Color textColor  = darkTaskbar ? Color.FromArgb(250, 251, 253) : Color.FromArgb(20, 23, 30);
-                Color trackColor = darkTaskbar ? Color.FromArgb(128, 255, 255, 255) : Color.FromArgb(108, 24, 27, 34);
-
-                byte ar, ag, ab;
-                SettingsStore.GetFluentAccentRgb(darkTaskbar, out ar, out ag, out ab);
-                Color ringColor = ResolveTrayAccentColor(pct, darkTaskbar, hasError, perfTier, pulseKind);
-                if (pulseKind == TrayPulseKind.HighLoad)
-                {
-                    double breath = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * (animPhase % 6) / 6.0);
-                    int alpha = (int)Math.Round(135 + breath * 120);
-                    ringColor = Color.FromArgb(Math.Min(255, alpha), ringColor);
-                }
-
-                // 270° 开口圆环几何：贴边撑满图标画布，大小与系统托盘图标（中 / Wi-Fi / 音量）视觉对齐
-                float stroke = Math.Max(2.0f, size * 0.125f);
-                float pad = stroke * 0.52f + size * 0.005f;
+                float stroke = Math.Max(2.8f, size * 0.094f);
+                float pad = stroke * 0.5f + 1.0f;
                 float diam = size - pad * 2f;
                 RectangleF arcRect = new RectangleF(pad, pad, diam, diam);
                 const float startAngle = 135f;
                 const float maxSweep = 270f;
 
-                using (Pen trackPen = new Pen(trackColor, stroke))
-                {
-                    trackPen.StartCap = LineCap.Round;
-                    trackPen.EndCap = LineCap.Round;
+                using (Pen trackPen = new Pen(trackCol, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                     g.DrawArc(trackPen, arcRect, startAngle, maxSweep);
-                }
 
                 if (pct > 0)
                 {
-                    float sweep = Math.Max(10f, maxSweep * (pct / 100f));
-                    using (Pen activePen = new Pen(ringColor, stroke))
-                    {
-                        activePen.StartCap = LineCap.Round;
-                        activePen.EndCap = LineCap.Round;
+                    float sweep = Math.Max(8f, maxSweep * (pct / 100f));
+                    using (Pen activePen = new Pen(col, stroke) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                         g.DrawArc(activePen, arcRect, startAngle, sweep);
-                    }
                 }
 
-                // 保持亮屏指示点：落在底部圆环开口正中，不破坏外轮廓
-                if (keepAwake)
-                {
-                    float dotSz = Math.Max(2.4f, stroke * 1.12f);
-                    float dotX = (size - dotSz) / 2f;
-                    float dotY = size - pad - dotSz * 0.62f;
-                    using (SolidBrush db = new SolidBrush(Color.FromArgb(ar, ag, ab)))
-                    {
-                        g.FillEllipse(db, dotX, dotY, dotSz, dotSz);
-                    }
-                }
-
-                // 中央粗体数字（3 位数 100 保持高字形并横向紧凑缩放，杜绝缩小发糊）
+                // 中央数字
                 string txt = pct.ToString();
-                bool threeDigits = (txt.Length >= 3);
-                float fontRatio = (txt.Length == 1) ? 0.57f : (threeDigits ? 0.44f : 0.48f);
-                float fontPx = Math.Max(9.0f, size * fontRatio);
-
+                float fontPx = (txt.Length >= 3) ? (size * 0.34f) : (size * 0.41f);
                 using (Font font = new Font("Segoe UI", fontPx, FontStyle.Bold, GraphicsUnit.Pixel))
-                using (SolidBrush sb = new SolidBrush(textColor))
+                using (SolidBrush sb = new SolidBrush(col))
                 using (StringFormat sf = new StringFormat(StringFormat.GenericTypographic))
                 {
                     sf.FormatFlags |= StringFormatFlags.NoClip | StringFormatFlags.NoWrap;
                     sf.Alignment = StringAlignment.Center;
                     sf.LineAlignment = StringAlignment.Center;
-                    float optOffsetY = -size * 0.01f;
-                    RectangleF textRect = new RectangleF(-size * 0.25f, optOffsetY, size * 1.50f, size);
-                    GraphicsState gs = g.Save();
-                    if (threeDigits)
-                    {
-                        g.TranslateTransform(size * 0.5f, 0f);
-                        g.ScaleTransform(0.76f, 1.0f);
-                        g.TranslateTransform(-size * 0.5f, 0f);
-                    }
+                    RectangleF textRect = new RectangleF(0, size * 0.14f, size, size * 0.50f);
                     g.DrawString(txt, font, sb, textRect, sf);
-                    g.Restore(gs);
                 }
 
-                // 数字圆环模式下的重点关注呼吸微标（右上角）
-                if (pulseKind == TrayPulseKind.FocusAlert)
-                {
-                    double breath = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * (animPhase % 6) / 6.0);
-                    Color warnC = darkTaskbar ? Color.FromArgb(245, 174, 48) : Color.FromArgb(217, 119, 6);
-                    float bx = size - Math.Max(4.2f, size * 0.15f);
-                    float by = Math.Max(4.2f, size * 0.15f);
-                    float coreR = Math.Max(2.0f, size * 0.072f);
-                    int cAlpha = (int)Math.Round(120 + breath * 135);
-                    using (SolidBrush cb = new SolidBrush(Color.FromArgb(Math.Min(255, cAlpha), warnC)))
-                    {
-                        g.FillEllipse(cb, bx - coreR, by - coreR, coreR * 2f, coreR * 2f);
-                    }
-                }
+                // 底部缺口迷你趋势线（x0=10, n=12, sy=21, sh=6 @ 32px）
+                int miniCols = Math.Max(10, (int)Math.Round(size * 0.375));
+                int miniX0 = (size - miniCols) / 2;
+                int miniSy = (int)Math.Round(size * 0.66);
+                int miniSh = Math.Max(5, (int)Math.Round(size * 0.20));
+                double[] miniVals = ExtractWindow(recentCpu, miniCols, pct);
+                DrawTrendArea(bmp, g, miniVals, miniX0, miniSy, miniSh, col, trendOpacity);
             }
             return bmp;
         }
     }
 
     /// <summary>
-    /// 零闪烁 Win32 原生托盘图标宿主（直调 Shell_NotifyIconW）：
-    /// 1. 仅提示文案变化时只发 NIF_TIP（绝不附带 NIF_ICON，根治 Win11 任务栏图标每 2 秒重绘闪烁）；
-    /// 2. 图标与文案同时变化时合并为单次原子 NIM_MODIFY（杜绝 WinForms NotifyIcon 连续两次 NIM_MODIFY）；
-    /// 3. 延迟一拍 DestroyIcon（保留上一帧 HICON 至下一次图标替换），避免 Win11 XAML 任务栏异步取图竞态；
-    /// 4. 监听 WM_TASKBARCREATED，Explorer 重启后自动恢复托盘图标；支持 127 字符提示文案。
+    /// 零闪烁 Win32 原生托盘图标宿主（直调 Shell_NotifyIconW）。
     /// </summary>
     internal sealed class NativeTrayIcon : IDisposable
     {
@@ -636,7 +576,6 @@ namespace HwCharge
 
             if (!ok)
             {
-                // 任务栏刷新、RDP 重连或 Explorer 短暂异常后 NIM_MODIFY 可能失败；无论图标还是文案更新都立刻尝试重注册
                 IntPtr hFallback = iconChanged ? newHIcon : _currentHIcon;
                 if (hFallback != IntPtr.Zero)
                 {

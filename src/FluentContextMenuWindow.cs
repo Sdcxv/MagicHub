@@ -3,13 +3,13 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Windows.Shell;
-using Forms = System.Windows.Forms;
 
 namespace HwCharge
 {
@@ -34,21 +34,41 @@ namespace HwCharge
         public bool AutoClose = true;
         public Action OnClick;
 
-        // 可选：单行分段选择组（省电/平衡/高能、充电模式、音效等）
+        // 顶部实时读数摘要行
+        public bool IsSummaryHeader;
+        public string SummaryLine1;
+        public string SummaryLine2;
+        public Func<string> ReadSummaryLine1;
+        public Func<string> ReadSummaryLine2;
+
+        // 单行分段选择组
         public string GroupHeader;
         public List<FluentMenuOption> Options;
         public int SelectedOptionIndex = -1;
 
-        // 可选：菜单保持打开时用于回读真实状态
-        public Func<bool> ReadChecked;
-        public Func<string> ReadText;
-        public Func<string> ReadIconGlyph;
+        // 菜单保持打开时回读真实状态
+        public Func<bool> ReadChecked = null;
+        public Func<string> ReadText = null;
+        public Func<string> ReadIconGlyph = null;
         public Func<bool> ReadEnabled = null;
         public Func<int> ReadSelectedIndex;
 
         public bool IsSegmented { get { return Options != null && Options.Count > 0; } }
 
         public static FluentMenuItem Separator() { return new FluentMenuItem { IsSeparator = true }; }
+
+        public static FluentMenuItem Summary(string line1, string line2, Func<string> read1 = null, Func<string> read2 = null)
+        {
+            return new FluentMenuItem
+            {
+                IsSummaryHeader = true,
+                SummaryLine1 = line1,
+                SummaryLine2 = line2,
+                ReadSummaryLine1 = read1,
+                ReadSummaryLine2 = read2,
+                AutoClose = false
+            };
+        }
 
         public static FluentMenuItem Segmented(string header, List<FluentMenuOption> options, int selectedIndex, Func<int> readSelectedIndex = null)
         {
@@ -64,10 +84,10 @@ namespace HwCharge
     }
 
     /// <summary>
-    /// 紧凑 Windows 11 原生 Fluent 2 Acrylic 右键菜单：
-    /// - 204 dip 紧凑宽度，外圆角 8px / 内边距 4px / 行圆角 4px 同心
-    /// - 支持单行分段切换（性能 / 充电 / 音效）与原地确认开关（点击不直接关闭，点外部或 Esc 关闭）
-    /// - 完全由 WPF SizeToContent 自动算高 + SWP_NOSIZE 定位，杜绝跨 DPI 高度截断
+    /// Quiet Fluent 280 dip 原生 Acrylic 右键菜单：
+    /// - 顶部实时读数摘要，中间按机型动态显示分段与开关，点击分段/开关不关闭菜单
+    /// - 仅点击「打开 MagicHub / 退出」或失焦/Esc 时关闭
+    /// - 按 SHAppBarMessage(ABM_GETTASKBARPOS) 与当前显示器 DPI 精准贴边弹出
     /// </summary>
     internal sealed class FluentContextMenuWindow : Window
     {
@@ -87,16 +107,23 @@ namespace HwCharge
         private const int DWMWCP_ROUND = 2;
         private const int DWMSBT_TRANSIENTWINDOW = 3;
 
-        private const double MenuWidth = 204.0;
-        private const double RowHeight = 26.0;
-        private const double SegHeaderHeight = 14.0;
-        private const double SegGap = 3.0;
-        private const double SegTrackHeight = 26.0;
-        private const double SegMarginTop = 3.0;
-        private const double SegMarginBottom = 4.0;
-        private const double SepTotalHeight = 7.0;
-        private const double OuterPad = 4.0;
+        private const double MenuWidth = 280.0;
+        private const double RowHeight = 32.0;
+        private const double SegHeaderHeight = 16.0;
+        private const double SegGap = 4.0;
+        private const double SegTrackHeight = 32.0;
+        private const double SegMarginTop = 4.0;
+        private const double SegMarginBottom = 6.0;
+        private const double SepTotalHeight = 9.0;
+        private const double OuterPad = 8.0;
         private const double SegTrackPad = 2.0;
+
+        private sealed class SummaryBinding
+        {
+            public FluentMenuItem Item;
+            public TextBlock Txt1;
+            public TextBlock Txt2;
+        }
 
         private sealed class RowBinding
         {
@@ -133,6 +160,7 @@ namespace HwCharge
 
         private readonly StackPanel _panel;
         private readonly Border _outerBorder;
+        private readonly List<SummaryBinding> _summaries = new List<SummaryBinding>();
         private readonly List<RowBinding> _rows = new List<RowBinding>();
         private readonly List<SegBinding> _segs = new List<SegBinding>();
         private readonly double _estimatedDipHeight;
@@ -170,32 +198,71 @@ namespace HwCharge
             byte ar, ag, ab;
             SettingsStore.GetFluentAccentRgb(dark, out ar, out ag, out ab);
             SolidColorBrush accentBrush   = new SolidColorBrush(Color.FromRgb(ar, ag, ab));
-            SolidColorBrush bgTint        = new SolidColorBrush(dark ? Color.FromArgb(0xE8, 0x20, 0x21, 0x25) : Color.FromArgb(0xEE, 0xF9, 0xF9, 0xFB));
-            SolidColorBrush borderBrush   = new SolidColorBrush(dark ? Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x1C, 0x00, 0x00, 0x00));
-            SolidColorBrush fgBrush       = new SolidColorBrush(dark ? Color.FromRgb(0xF3, 0xF4, 0xF6) : Color.FromRgb(0x18, 0x1A, 0x20));
-            SolidColorBrush mutedBrush    = new SolidColorBrush(dark ? Color.FromArgb(0xA6, 0xE5, 0xE7, 0xEB) : Color.FromArgb(0xA8, 0x2B, 0x30, 0x3A));
-            SolidColorBrush iconIdle      = new SolidColorBrush(dark ? Color.FromArgb(0xC8, 0xE5, 0xE7, 0xEB) : Color.FromArgb(0xC8, 0x28, 0x2C, 0x34));
-            SolidColorBrush hoverBrush    = new SolidColorBrush(dark ? Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x0E, 0x00, 0x00, 0x00));
-            SolidColorBrush segTrackBg    = new SolidColorBrush(dark ? Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x0C, 0x00, 0x00, 0x00));
+            SolidColorBrush bgTint        = new SolidColorBrush(dark ? Color.FromArgb(0xF0, 0x20, 0x23, 0x27) : Color.FromArgb(0xF2, 0xF3, 0xF3, 0xF3));
+            SolidColorBrush borderBrush   = new SolidColorBrush(dark ? Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x1C, 0x00, 0x00, 0x00));
+            SolidColorBrush fgBrush       = new SolidColorBrush(dark ? Color.FromRgb(0xFF, 0xFF, 0xFF) : Color.FromRgb(0x1B, 0x1B, 0x1B));
+            SolidColorBrush mutedBrush    = new SolidColorBrush(dark ? Color.FromRgb(0xA9, 0xB0, 0xB8) : Color.FromRgb(0x5B, 0x63, 0x6D));
+            SolidColorBrush iconIdle      = new SolidColorBrush(dark ? Color.FromRgb(0xA9, 0xB0, 0xB8) : Color.FromRgb(0x5B, 0x63, 0x6D));
+            SolidColorBrush hoverBrush    = new SolidColorBrush(dark ? Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x0E, 0x00, 0x00, 0x00));
+            SolidColorBrush segTrackBg    = new SolidColorBrush(dark ? Color.FromArgb(0x12, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x10, 0x00, 0x00, 0x00));
             SolidColorBrush segHoverBg    = new SolidColorBrush(dark ? Color.FromArgb(0x12, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x09, 0x00, 0x00, 0x00));
             Color neutralPillBg           = dark ? Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF) : Color.FromRgb(0xFF, 0xFF, 0xFF);
             Color neutralPillRim          = dark ? Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x1A, 0x00, 0x00, 0x00);
-            SolidColorBrush sepBrush      = new SolidColorBrush(dark ? Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x14, 0x00, 0x00, 0x00));
-            SolidColorBrush dangerBrush   = new SolidColorBrush(dark ? Color.FromRgb(0xF2, 0x6B, 0x6B) : Color.FromRgb(0xC4, 0x2B, 0x1C));
+            SolidColorBrush sepBrush      = new SolidColorBrush(dark ? Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x1A, 0x00, 0x00, 0x00));
+            SolidColorBrush dangerBrush   = new SolidColorBrush(dark ? Color.FromRgb(0xFF, 0x6F, 0x61) : Color.FromRgb(0xC4, 0x2B, 0x1C));
 
             _panel = new StackPanel { Margin = new Thickness(OuterPad) };
             FontFamily iconFont = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
 
-            double calcH = OuterPad * 2 + 2; // 外边距 + 1px 上下边框
+            double calcH = OuterPad * 2 + 2;
 
             foreach (FluentMenuItem item in items)
             {
+                if (item.IsSummaryHeader)
+                {
+                    StackPanel sp = new StackPanel { Margin = new Thickness(8, 4, 8, 4) };
+                    TextBlock t1 = new TextBlock
+                    {
+                        Text = item.SummaryLine1 ?? "",
+                        FontSize = 12,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = fgBrush,
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    };
+                    Typography.SetNumeralAlignment(t1, FontNumeralAlignment.Tabular);
+                    sp.Children.Add(t1);
+
+                    TextBlock t2 = null;
+                    if (!string.IsNullOrEmpty(item.SummaryLine2) || item.ReadSummaryLine2 != null)
+                    {
+                        t2 = new TextBlock
+                        {
+                            Text = item.SummaryLine2 ?? "",
+                            FontSize = 12,
+                            Foreground = mutedBrush,
+                            Margin = new Thickness(0, 2, 0, 0),
+                            TextTrimming = TextTrimming.CharacterEllipsis
+                        };
+                        Typography.SetNumeralAlignment(t2, FontNumeralAlignment.Tabular);
+                        sp.Children.Add(t2);
+                        calcH += 44;
+                    }
+                    else
+                    {
+                        calcH += 26;
+                    }
+
+                    _summaries.Add(new SummaryBinding { Item = item, Txt1 = t1, Txt2 = t2 });
+                    _panel.Children.Add(sp);
+                    continue;
+                }
+
                 if (item.IsSeparator)
                 {
                     _panel.Children.Add(new Border
                     {
                         Height = 1,
-                        Margin = new Thickness(8, 3, 8, 3),
+                        Margin = new Thickness(6, 4, 6, 4),
                         Background = sepBrush
                     });
                     calcH += SepTotalHeight;
@@ -206,24 +273,24 @@ namespace HwCharge
                 {
                     StackPanel grp = new StackPanel
                     {
-                        Margin = new Thickness(5, SegMarginTop, 5, SegMarginBottom)
+                        Margin = new Thickness(6, SegMarginTop, 6, SegMarginBottom)
                     };
                     TextBlock hdr = new TextBlock
                     {
                         Text = item.GroupHeader ?? "",
-                        FontSize = 11,
+                        FontSize = 12,
                         Height = SegHeaderHeight,
                         LineHeight = SegHeaderHeight,
                         LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
                         Foreground = mutedBrush,
-                        Margin = new Thickness(3, 0, 0, SegGap)
+                        Margin = new Thickness(2, 0, 0, SegGap)
                     };
                     grp.Children.Add(hdr);
 
                     Border track = new Border
                     {
                         Height = SegTrackHeight,
-                        CornerRadius = new CornerRadius(5),
+                        CornerRadius = new CornerRadius(6),
                         Background = segTrackBg,
                         Padding = new Thickness(SegTrackPad)
                     };
@@ -238,7 +305,7 @@ namespace HwCharge
                     SolidColorBrush pillRim = new SolidColorBrush(neutralPillRim);
                     Border pill = new Border
                     {
-                        CornerRadius = new CornerRadius(3.5),
+                        CornerRadius = new CornerRadius(4),
                         Background = pillBg,
                         BorderBrush = pillRim,
                         BorderThickness = new Thickness(1),
@@ -268,7 +335,7 @@ namespace HwCharge
                         MutedBrush = mutedBrush
                     };
 
-                    double cellW = (MenuWidth - 2 - OuterPad * 2 - 10 - SegTrackPad * 2) / optCount;
+                    double cellW = (MenuWidth - 2 - OuterPad * 2 - 12 - SegTrackPad * 2) / optCount;
                     for (int i = 0; i < optCount; i++)
                     {
                         int optIdx = i;
@@ -277,18 +344,15 @@ namespace HwCharge
                         Border cell = new Border
                         {
                             Background = Brushes.Transparent,
-                            CornerRadius = new CornerRadius(3.5),
+                            CornerRadius = new CornerRadius(4),
                             Cursor = opt.IsEnabled ? Cursors.Hand : Cursors.Arrow,
-                            Opacity = opt.IsEnabled ? 1.0 : 0.36,
-                            RenderTransformOrigin = new Point(0.5, 0.5)
+                            Opacity = opt.IsEnabled ? 1.0 : 0.40
                         };
-                        ScaleTransform cellSc = new ScaleTransform(1.0, 1.0);
-                        cell.RenderTransform = cellSc;
 
                         Grid cellGrid = new Grid();
                         Border segHover = new Border
                         {
-                            CornerRadius = new CornerRadius(3.5),
+                            CornerRadius = new CornerRadius(4),
                             Background = segHoverBg,
                             Opacity = 0.0,
                             IsHitTestVisible = false
@@ -298,7 +362,7 @@ namespace HwCharge
                         TextBlock lbl = new TextBlock
                         {
                             Text = opt.Text ?? "",
-                            FontSize = 11.5,
+                            FontSize = 12,
                             HorizontalAlignment = HorizontalAlignment.Center,
                             VerticalAlignment = VerticalAlignment.Center,
                             TextTrimming = TextTrimming.CharacterEllipsis
@@ -314,32 +378,26 @@ namespace HwCharge
                         cell.MouseEnter += delegate
                         {
                             if (!opt.IsEnabled || sb.CurrentIndex == optIdx) return;
-                            FluentAnim.AnimateOpacity(segHover, 1.0, 80, PanelWindow.AnimationsAllowed);
+                            FluentAnim.AnimateOpacity(segHover, 1.0, 120, PanelWindow.AnimationsAllowed);
                         };
                         cell.MouseLeave += delegate
                         {
-                            FluentAnim.AnimateOpacity(segHover, 0.0, 110, PanelWindow.AnimationsAllowed);
-                            if (pressed)
-                            {
-                                pressed = false;
-                                AnimateScale(cellSc, 1.0, 140);
-                            }
+                            FluentAnim.AnimateOpacity(segHover, 0.0, 140, PanelWindow.AnimationsAllowed);
+                            pressed = false;
                         };
                         cell.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
                         {
                             if (!opt.IsEnabled) return;
                             pressed = true;
-                            AnimateScale(cellSc, 0.94, 55);
                             e.Handled = true;
                         };
                         cell.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
                         {
                             if (!pressed) return;
                             pressed = false;
-                            AnimateScale(cellSc, 1.0, 160);
                             e.Handled = true;
                             if (!opt.IsEnabled) return;
-                            FluentAnim.AnimateOpacity(segHover, 0.0, 80, PanelWindow.AnimationsAllowed);
+                            FluentAnim.AnimateOpacity(segHover, 0.0, 100, PanelWindow.AnimationsAllowed);
                             ApplySegSelection(sb, optIdx, true);
                             if (opt.OnSelect != null) opt.OnSelect();
                         };
@@ -348,7 +406,6 @@ namespace HwCharge
                         trackGrid.Children.Add(cell);
                     }
 
-                    // 初始静态定位（无动画），Loaded 后若宽度变化再精准校正一次
                     ApplySegSelection(sb, item.SelectedOptionIndex, false, cellW);
                     trackGrid.SizeChanged += delegate
                     {
@@ -365,7 +422,6 @@ namespace HwCharge
                     continue;
                 }
 
-                // 普通行（切换项 / 操作项）
                 FluentMenuItem captured = item;
                 calcH += RowHeight;
 
@@ -374,23 +430,20 @@ namespace HwCharge
                     Height = RowHeight,
                     Background = Brushes.Transparent,
                     Cursor = captured.IsEnabled ? Cursors.Hand : Cursors.Arrow,
-                    Opacity = captured.IsEnabled ? 1.0 : 0.40,
-                    RenderTransformOrigin = new Point(0.5, 0.5)
+                    Opacity = captured.IsEnabled ? 1.0 : 0.40
                 };
-                ScaleTransform rowSc = new ScaleTransform(1.0, 1.0);
-                rowRoot.RenderTransform = rowSc;
 
                 Border hoverLayer = new Border
                 {
-                    CornerRadius = new CornerRadius(4),
+                    CornerRadius = new CornerRadius(6),
                     Background = hoverBrush,
                     Opacity = 0.0,
                     IsHitTestVisible = false
                 };
                 rowRoot.Children.Add(hoverLayer);
 
-                Grid g = new Grid { Margin = new Thickness(9, 0, 9, 0) };
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
+                Grid g = new Grid { Margin = new Thickness(10, 0, 10, 0) };
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
@@ -398,7 +451,7 @@ namespace HwCharge
                 {
                     FontFamily = iconFont,
                     Text = captured.IconGlyph ?? "",
-                    FontSize = 12,
+                    FontSize = 13,
                     Foreground = captured.IsDanger ? dangerBrush : (captured.IsChecked ? accentBrush : iconIdle),
                     VerticalAlignment = VerticalAlignment.Center
                 };
@@ -417,32 +470,16 @@ namespace HwCharge
                 Grid.SetColumn(label, 1);
                 g.Children.Add(label);
 
-                FrameworkElement checkMark;
-                if (captured.IsRadio)
+                FrameworkElement checkMark = new TextBlock
                 {
-                    checkMark = new Ellipse
-                    {
-                        Width = 5,
-                        Height = 5,
-                        Fill = accentBrush,
-                        VerticalAlignment = VerticalAlignment.Center,
-                        Margin = new Thickness(8, 0, 2, 0),
-                        Opacity = captured.IsChecked ? 1.0 : 0.0
-                    };
-                }
-                else
-                {
-                    checkMark = new TextBlock
-                    {
-                        FontFamily = iconFont,
-                        Text = "\uE73E",
-                        FontSize = 10,
-                        Foreground = accentBrush,
-                        VerticalAlignment = VerticalAlignment.Center,
-                        Margin = new Thickness(8, 0, 0, 0),
-                        Opacity = captured.IsChecked ? 1.0 : 0.0
-                    };
-                }
+                    FontFamily = iconFont,
+                    Text = "\uE73E",
+                    FontSize = 11,
+                    Foreground = accentBrush,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(8, 0, 0, 0),
+                    Opacity = captured.IsChecked ? 1.0 : 0.0
+                };
                 Grid.SetColumn(checkMark, 2);
                 g.Children.Add(checkMark);
 
@@ -472,24 +509,18 @@ namespace HwCharge
                 rowRoot.MouseLeave += delegate
                 {
                     if (_selectedIndex == rowIdx) SetSelectedRow(-1);
-                    if (_pressedIndex == rowIdx)
-                    {
-                        _pressedIndex = -1;
-                        AnimateScale(rowSc, 1.0, 140);
-                    }
+                    if (_pressedIndex == rowIdx) _pressedIndex = -1;
                 };
                 rowRoot.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
                 {
                     if (!captured.IsEnabled) return;
                     _pressedIndex = rowIdx;
-                    AnimateScale(rowSc, 0.975, 60);
                     e.Handled = true;
                 };
                 rowRoot.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
                 {
                     if (_pressedIndex != rowIdx) return;
                     _pressedIndex = -1;
-                    AnimateScale(rowSc, 1.0, 160);
                     e.Handled = true;
                     if (!captured.IsEnabled) return;
                     ActivateRow(rb);
@@ -552,11 +583,9 @@ namespace HwCharge
                 return;
             }
 
-            // 原地切换开关：立即反馈视觉变化，菜单保持打开等待用户确认
             if (rb.Item.ReadChecked != null)
             {
-                bool next = !rb.Item.IsChecked;
-                rb.Item.IsChecked = next;
+                rb.Item.IsChecked = !rb.Item.IsChecked;
                 ApplyRowVisual(rb, true);
             }
             if (rb.Item.OnClick != null) rb.Item.OnClick();
@@ -576,7 +605,7 @@ namespace HwCharge
 
             double targetOp = it.IsChecked ? 1.0 : 0.0;
             if (animateCheck)
-                FluentAnim.AnimateOpacity(rb.CheckMark, targetOp, 140, PanelWindow.AnimationsAllowed);
+                FluentAnim.AnimateOpacity(rb.CheckMark, targetOp, 150, PanelWindow.AnimationsAllowed);
             else
                 rb.CheckMark.Opacity = targetOp;
         }
@@ -595,28 +624,18 @@ namespace HwCharge
             if (semantic.HasValue)
             {
                 Color c = semantic.Value;
-                targetBg = Color.FromArgb(sb.Dark ? (byte)0x38 : (byte)0x20, c.R, c.G, c.B);
-                targetRim = Color.FromArgb(sb.Dark ? (byte)0x6E : (byte)0x4D, c.R, c.G, c.B);
+                targetBg = Color.FromArgb(sb.Dark ? (byte)0x30 : (byte)0x20, c.R, c.G, c.B);
+                targetRim = Color.FromArgb(sb.Dark ? (byte)0x66 : (byte)0x48, c.R, c.G, c.B);
             }
 
-            if (animate && PanelWindow.AnimationsAllowed)
-            {
-                sb.PillBg.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(targetBg, TimeSpan.FromMilliseconds(180)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-                sb.PillRim.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(targetRim, TimeSpan.FromMilliseconds(180)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-            }
-            else
-            {
-                sb.PillBg.BeginAnimation(SolidColorBrush.ColorProperty, null);
-                sb.PillRim.BeginAnimation(SolidColorBrush.ColorProperty, null);
-                sb.PillBg.Color = targetBg;
-                sb.PillRim.Color = targetRim;
-            }
+            sb.PillBg.Color = targetBg;
+            sb.PillRim.Color = targetRim;
 
             for (int i = 0; i < n; i++)
             {
                 FluentMenuOption opt = sb.Item.Options[i];
                 bool isSel = (i == idx);
-                sb.Cells[i].Opacity = opt.IsEnabled ? 1.0 : 0.36;
+                sb.Cells[i].Opacity = opt.IsEnabled ? 1.0 : 0.40;
                 sb.Cells[i].Cursor = opt.IsEnabled ? Cursors.Hand : Cursors.Arrow;
                 sb.Labels[i].FontWeight = isSel ? FontWeights.SemiBold : FontWeights.Normal;
                 if (isSel && semantic.HasValue)
@@ -639,9 +658,9 @@ namespace HwCharge
             double targetX = idx * cellW;
             if (animate && PanelWindow.AnimationsAllowed)
             {
-                DoubleAnimation anim = new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(220))
+                DoubleAnimation anim = new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(170))
                 {
-                    EasingFunction = new BackEase { Amplitude = 0.22, EasingMode = EasingMode.EaseOut }
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
                 };
                 sb.PillTx.BeginAnimation(TranslateTransform.XProperty, anim);
             }
@@ -652,11 +671,14 @@ namespace HwCharge
             }
         }
 
-        /// <summary>
-        /// 从真实硬件快照同步所有分段组和开关行状态（异步操作成功或回滚后自动校正）
-        /// </summary>
         public void SyncState()
         {
+            foreach (SummaryBinding sum in _summaries)
+            {
+                if (sum.Item.ReadSummaryLine1 != null) sum.Txt1.Text = sum.Item.ReadSummaryLine1() ?? "";
+                if (sum.Txt2 != null && sum.Item.ReadSummaryLine2 != null) sum.Txt2.Text = sum.Item.ReadSummaryLine2() ?? "";
+            }
+
             foreach (SegBinding sb in _segs)
             {
                 for (int i = 0; i < sb.Item.Options.Count; i++)
@@ -679,21 +701,6 @@ namespace HwCharge
                 }
                 ApplyRowVisual(rb, changed);
             }
-        }
-
-        private static void AnimateScale(ScaleTransform sc, double to, int ms)
-        {
-            if (!PanelWindow.AnimationsAllowed)
-            {
-                sc.ScaleX = to;
-                sc.ScaleY = to;
-                return;
-            }
-            IEasingFunction ease = (to < 1.0)
-                ? (IEasingFunction)new QuadraticEase { EasingMode = EasingMode.EaseOut }
-                : new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut };
-            sc.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = ease });
-            sc.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = ease });
         }
 
         private void MoveSelection(int dir)
@@ -719,7 +726,7 @@ namespace HwCharge
                 FluentAnim.AnimateOpacity(_rows[_selectedIndex].HoverLayer, 0.0, 120, PanelWindow.AnimationsAllowed);
             _selectedIndex = idx;
             if (_selectedIndex >= 0 && _selectedIndex < _rows.Count)
-                FluentAnim.AnimateOpacity(_rows[_selectedIndex].HoverLayer, 1.0, 90, PanelWindow.AnimationsAllowed);
+                FluentAnim.AnimateOpacity(_rows[_selectedIndex].HoverLayer, 1.0, 100, PanelWindow.AnimationsAllowed);
         }
 
         public void ShowAtCursor()
@@ -739,7 +746,6 @@ namespace HwCharge
             Show();
             UpdateLayout();
 
-            // 窗口真正落到目标屏后用 GetDpiForWindow 二次校准真实物理尺寸，防止混合 DPI 副屏偏移或截断
             double winScale = TaskbarAnchorHelper.GetWindowDpiScale(hwnd, dpiScale);
             int realW = (int)Math.Round((ActualWidth > 10 ? ActualWidth : MenuWidth) * winScale);
             int realH = (int)Math.Round((ActualHeight > 10 ? ActualHeight : _estimatedDipHeight) * winScale);

@@ -12,9 +12,14 @@ namespace HwCharge
     {
         public string Label;
         public int TempC;
+        public ThermalSensorItem(string label, int tempC) { Label = label; TempC = tempC; }
     }
 
-    /// <summary>MagicHub 矢量图表绘制器：折线、双曲线、智能自适应功率动态图、热源排行。</summary>
+    /// <summary>
+    /// MagicHub 矢量图表绘制器（Quiet Fluent 性能红线版）：
+    /// - 全部曲线与面积填充一律使用 StreamGeometry + Freeze()，严禁 BlurEffect / DropShadowEffect
+    /// - 支持实时折线、双曲线、双向供电图、风扇曲线画布、M600 迷你风扇曲线、热源排行
+    /// </summary>
     internal static class Charts
     {
         private static void AddScaleLabel(Canvas canvas, string text, double left, double top, Brush brush, double opacity)
@@ -44,7 +49,51 @@ namespace HwCharge
             return num + (refUnit ?? "");
         }
 
-        public static void DrawSparkline(Canvas canvas, double[] data, Color strokeColor, double minVal, double maxVal, bool autoScale, double fallbackWidth, double fallbackHeight, string refUnit = null, Brush refLabelBrush = null, double strokeThickness = 1.5, int headGlowTier = -1)
+        private static SolidColorBrush FrozenBrush(Color c)
+        {
+            SolidColorBrush b = new SolidColorBrush(c);
+            b.Freeze();
+            return b;
+        }
+
+        private static LinearGradientBrush FrozenVerticalFill(Color c, byte topAlpha)
+        {
+            LinearGradientBrush lg = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(0, 1)
+            };
+            lg.GradientStops.Add(new GradientStop(Color.FromArgb(topAlpha, c.R, c.G, c.B), 0.0));
+            lg.GradientStops.Add(new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1.0));
+            lg.Freeze();
+            return lg;
+        }
+
+        private static StreamGeometry BuildPolylineGeometry(List<Point> pts, bool closedToBottom, double bottomY)
+        {
+            StreamGeometry geo = new StreamGeometry();
+            using (StreamGeometryContext ctx = geo.Open())
+            {
+                if (closedToBottom)
+                {
+                    ctx.BeginFigure(new Point(pts[0].X, bottomY), true, true);
+                    ctx.LineTo(pts[0], true, false);
+                    for (int i = 1; i < pts.Count; i++)
+                        ctx.LineTo(pts[i], true, false);
+                    ctx.LineTo(new Point(pts[pts.Count - 1].X, bottomY), true, false);
+                }
+                else
+                {
+                    ctx.BeginFigure(pts[0], false, false);
+                    for (int i = 1; i < pts.Count; i++)
+                        ctx.LineTo(pts[i], true, true);
+                }
+            }
+            geo.Freeze();
+            return geo;
+        }
+
+        public static void DrawSparkline(Canvas canvas, double[] data, Color strokeColor, double minVal, double maxVal, bool autoScale, double fallbackWidth, double fallbackHeight, string refUnit = null, Brush refLabelBrush = null, double strokeThickness = 1.6, int headGlowTier = -1)
         {
             canvas.Children.Clear();
             double w = canvas.ActualWidth > 10 ? canvas.ActualWidth : fallbackWidth;
@@ -62,7 +111,7 @@ namespace HwCharge
             }
             if (hi <= lo) hi = lo + 1.0;
 
-            if (refLabelBrush != null && h >= 42)
+            if (refLabelBrush != null && h >= 38)
             {
                 AddScaleLabel(canvas, FormatScaleVal(hi, refUnit), 2, 0, refLabelBrush, 0.72);
                 if (lo > 0.01)
@@ -72,7 +121,6 @@ namespace HwCharge
             PlotSeries(canvas, data, strokeColor, lo, hi, w, h, true, false, strokeThickness, headGlowTier);
         }
 
-        /// <summary>双通道实时曲线（主通道带面积填充 + 次通道虚线，共享紧致自适应量程）。</summary>
         public static void DrawDualSparkline(
             Canvas canvas,
             double[] primary, Color primaryColor,
@@ -96,7 +144,7 @@ namespace HwCharge
                     if (!double.IsNaN(secondary[i]) && secondary[i] > peak) peak = secondary[i];
 
             double hi = Math.Max(minRangeMax, peak * 1.18);
-            if (refLabelBrush != null && h >= 42)
+            if (refLabelBrush != null && h >= 38)
                 AddScaleLabel(canvas, FormatScaleVal(hi, refUnit), 2, 0, refLabelBrush, 0.72);
 
             if (secondary != null && secondary.Length > 0)
@@ -105,7 +153,6 @@ namespace HwCharge
                 PlotSeries(canvas, primary, primaryColor, 0, hi, w, h, true, false, 1.6);
         }
 
-        /// <summary>双实线对比曲线（CPU + GPU 共享量程，均带柔和渐变填充和端点圆点）。</summary>
         public static void DrawDualSeries(
             Canvas canvas,
             double[] seriesA, Color colorA,
@@ -135,7 +182,7 @@ namespace HwCharge
             }
             if (hi <= lo) hi = lo + 1.0;
 
-            if (refLabelBrush != null && h >= 42)
+            if (refLabelBrush != null && h >= 38)
             {
                 AddScaleLabel(canvas, FormatScaleVal(hi, refUnit), 2, 0, refLabelBrush, 0.72);
                 if (showMinLabel)
@@ -143,12 +190,110 @@ namespace HwCharge
             }
 
             if (seriesB != null && seriesB.Length > 0)
-                PlotSeries(canvas, seriesB, colorB, lo, hi, w, h, true, false, 1.55);
+                PlotSeries(canvas, seriesB, colorB, lo, hi, w, h, true, false, 1.5);
             if (seriesA != null && seriesA.Length > 0)
-                PlotSeries(canvas, seriesA, colorA, lo, hi, w, h, true, false, 1.75);
+                PlotSeries(canvas, seriesA, colorA, lo, hi, w, h, true, false, 1.7);
         }
 
-        /// <summary>风扇温控曲线图（30°C..90°C × 0%..100%，含网格线、节点、实时工作点投影与读数徽章）。</summary>
+        /// <summary>M600 控制页紧凑 44px 迷你风扇曲线（StreamGeometry + 实时工作点）。</summary>
+        public static void DrawMiniFanCurve(
+            Canvas canvas,
+            List<FanCurvePoint> points,
+            double liveTempC,
+            Color curveColor,
+            Color liveColor,
+            Brush gridBrush,
+            double fallbackWidth,
+            double fallbackHeight)
+        {
+            canvas.Children.Clear();
+            double w = canvas.ActualWidth > 20 ? canvas.ActualWidth : fallbackWidth;
+            double h = canvas.ActualHeight > 16 ? canvas.ActualHeight : fallbackHeight;
+            if (points == null || points.Count < 2) return;
+
+            List<FanCurvePoint> sorted = new List<FanCurvePoint>(points.Count);
+            for (int i = 0; i < points.Count; i++)
+                if (points[i] != null) sorted.Add(points[i]);
+            sorted.Sort(delegate(FanCurvePoint a, FanCurvePoint b) { return a.TempC.CompareTo(b.TempC); });
+            if (sorted.Count < 2) return;
+
+            const double minT = 30.0;
+            const double maxT = 100.0;
+            double padY = 4.0;
+            double plotH = Math.Max(8.0, h - padY * 2.0);
+
+            if (gridBrush != null)
+            {
+                double midY = Math.Round(padY + plotH * 0.5) + 0.5;
+                canvas.Children.Add(new Line
+                {
+                    X1 = 0, Y1 = midY, X2 = w, Y2 = midY,
+                    Stroke = gridBrush, StrokeThickness = 1,
+                    StrokeDashArray = new DoubleCollection { 2, 3 },
+                    IsHitTestVisible = false
+                });
+            }
+
+            List<Point> pts = new List<Point>(sorted.Count + 1);
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                double tx = Math.Max(minT, Math.Min(maxT, (double)sorted[i].TempC));
+                double ty = Math.Max(0.0, Math.Min(100.0, (double)sorted[i].DutyPct));
+                double x = ((tx - minT) / (maxT - minT)) * w;
+                double y = padY + (1.0 - ty / 100.0) * plotH;
+                pts.Add(new Point(x, y));
+            }
+            if (sorted[sorted.Count - 1].TempC < maxT)
+            {
+                double endY = padY + (1.0 - Math.Max(0.0, Math.Min(100.0, (double)sorted[sorted.Count - 1].DutyPct)) / 100.0) * plotH;
+                pts.Add(new Point(w, endY));
+            }
+
+            canvas.Children.Add(new Path
+            {
+                Data = BuildPolylineGeometry(pts, true, h),
+                Fill = FrozenVerticalFill(curveColor, 44),
+                IsHitTestVisible = false
+            });
+            canvas.Children.Add(new Path
+            {
+                Data = BuildPolylineGeometry(pts, false, h),
+                Stroke = FrozenBrush(curveColor),
+                StrokeThickness = 1.6,
+                StrokeLineJoin = PenLineJoin.Round,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                IsHitTestVisible = false
+            });
+
+            if (liveTempC > 0 && !double.IsNaN(liveTempC) && !double.IsInfinity(liveTempC))
+            {
+                double clampedT = Math.Max(minT, Math.Min(maxT, liveTempC));
+                double duty = InterpolateDuty(sorted, clampedT);
+                double lx = ((clampedT - minT) / (maxT - minT)) * w;
+                double ly = padY + (1.0 - duty / 100.0) * plotH;
+
+                canvas.Children.Add(new Line
+                {
+                    X1 = lx, Y1 = ly, X2 = lx, Y2 = h,
+                    Stroke = FrozenBrush(Color.FromArgb(140, liveColor.R, liveColor.G, liveColor.B)),
+                    StrokeThickness = 1,
+                    StrokeDashArray = new DoubleCollection { 2, 2 },
+                    IsHitTestVisible = false
+                });
+                Ellipse dot = new Ellipse
+                {
+                    Width = 7, Height = 7,
+                    Fill = FrozenBrush(liveColor),
+                    IsHitTestVisible = false
+                };
+                Canvas.SetLeft(dot, lx - 3.5);
+                Canvas.SetTop(dot, ly - 3.5);
+                canvas.Children.Add(dot);
+            }
+        }
+
+        /// <summary>风扇温控曲线图（30°C..100°C × 0%..100%，StreamGeometry + Freeze）。</summary>
         public static void DrawFanCurveChart(
             Canvas canvas,
             List<FanCurvePoint> points,
@@ -166,17 +311,16 @@ namespace HwCharge
             double h = canvas.ActualHeight > 30 ? canvas.ActualHeight : fallbackHeight;
             if (points == null || points.Count < 2) return;
 
-            double padL = 28.0;
+            double padL = 30.0;
             double padR = 10.0;
-            double padT = 10.0;
-            double padB = 15.0;
+            double padT = 12.0;
+            double padB = 18.0;
             double plotW = Math.Max(40.0, w - padL - padR);
             double plotH = Math.Max(30.0, h - padT - padB);
 
             const double minT = 30.0;
             const double maxT = 100.0;
 
-            // Grid lines
             double[] yTicks = new double[] { 0, 50, 100 };
             for (int i = 0; i < yTicks.Length; i++)
             {
@@ -184,7 +328,8 @@ namespace HwCharge
                 Line ln = new Line
                 {
                     X1 = padL, Y1 = y, X2 = padL + plotW, Y2 = y,
-                    Stroke = gridBrush, StrokeThickness = 1, Opacity = (i == 0 ? 0.9 : 0.55)
+                    Stroke = gridBrush, StrokeThickness = 1, Opacity = (i == 0 ? 0.9 : 0.55),
+                    IsHitTestVisible = false
                 };
                 if (i == 1) ln.StrokeDashArray = new DoubleCollection { 3, 3 };
                 canvas.Children.Add(ln);
@@ -192,8 +337,9 @@ namespace HwCharge
                 TextBlock yl = new TextBlock
                 {
                     Text = ((int)yTicks[i]).ToString() + "%",
-                    FontSize = 9,
-                    Foreground = labelBrush
+                    FontSize = 10,
+                    Foreground = labelBrush,
+                    IsHitTestVisible = false
                 };
                 Typography.SetNumeralAlignment(yl, FontNumeralAlignment.Tabular);
                 Canvas.SetLeft(yl, 0);
@@ -211,88 +357,62 @@ namespace HwCharge
                     {
                         X1 = Math.Round(x) + 0.5, Y1 = padT,
                         X2 = Math.Round(x) + 0.5, Y2 = padT + plotH,
-                        Stroke = gridBrush, StrokeThickness = 1, Opacity = 0.35
+                        Stroke = gridBrush, StrokeThickness = 1, Opacity = 0.35,
+                        IsHitTestVisible = false
                     });
                 }
                 TextBlock xl = new TextBlock
                 {
-                    Text = ((int)xTicks[i]).ToString() + "°C",
-                    FontSize = 9,
-                    Foreground = labelBrush
+                    Text = ((int)xTicks[i]).ToString() + "°",
+                    FontSize = 10,
+                    Foreground = labelBrush,
+                    IsHitTestVisible = false
                 };
                 Typography.SetNumeralAlignment(xl, FontNumeralAlignment.Tabular);
-                double xOff = (i == xTicks.Length - 1) ? (x - 26) : ((i == 0) ? x : (x - 10));
+                double xOff = (i == xTicks.Length - 1) ? (x - 22) : ((i == 0) ? x : (x - 8));
                 Canvas.SetLeft(xl, xOff);
-                Canvas.SetTop(xl, padT + plotH + 2);
+                Canvas.SetTop(xl, padT + plotH + 3);
                 canvas.Children.Add(xl);
             }
 
-            // Curve polyline & fill
             List<FanCurvePoint> sorted = new List<FanCurvePoint>(points.Count);
             for (int i = 0; i < points.Count; i++)
                 if (points[i] != null) sorted.Add(points[i]);
             sorted.Sort(delegate(FanCurvePoint a, FanCurvePoint b) { return a.TempC.CompareTo(b.TempC); });
             if (sorted.Count < 2) return;
 
-            PointCollection linePts = new PointCollection();
-            PointCollection areaPts = new PointCollection();
-            double firstX = padL;
-            double lastX = padL + plotW;
+            List<Point> pts = new List<Point>(sorted.Count + 1);
             for (int i = 0; i < sorted.Count; i++)
             {
                 double tx = Math.Max(minT, Math.Min(maxT, (double)sorted[i].TempC));
                 double ty = Math.Max(0.0, Math.Min(100.0, (double)sorted[i].DutyPct));
                 double x = padL + ((tx - minT) / (maxT - minT)) * plotW;
                 double y = padT + (1.0 - ty / 100.0) * plotH;
-                if (i == 0)
-                {
-                    firstX = x;
-                    areaPts.Add(new Point(firstX, padT + plotH));
-                }
-                Point p = new Point(x, y);
-                linePts.Add(p);
-                areaPts.Add(p);
-                lastX = x;
+                pts.Add(new Point(x, y));
             }
             if (sorted[sorted.Count - 1].TempC < maxT)
             {
                 double endY = padT + (1.0 - Math.Max(0.0, Math.Min(100.0, (double)sorted[sorted.Count - 1].DutyPct)) / 100.0) * plotH;
-                Point endP = new Point(padL + plotW, endY);
-                linePts.Add(endP);
-                areaPts.Add(endP);
-                lastX = endP.X;
+                pts.Add(new Point(padL + plotW, endY));
             }
-            areaPts.Add(new Point(lastX, padT + plotH));
 
-            LinearGradientBrush fill = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-            fill.GradientStops.Add(new GradientStop(Color.FromArgb(48, curveColor.R, curveColor.G, curveColor.B), 0.0));
-            fill.GradientStops.Add(new GradientStop(Color.FromArgb(0, curveColor.R, curveColor.G, curveColor.B), 1.0));
-            canvas.Children.Add(new Polygon { Points = areaPts, Fill = fill });
-            canvas.Children.Add(new Polyline
+            canvas.Children.Add(new Path
             {
-                Points = linePts,
-                Stroke = new SolidColorBrush(curveColor),
-                StrokeThickness = 1.9,
+                Data = BuildPolylineGeometry(pts, true, padT + plotH),
+                Fill = FrozenVerticalFill(curveColor, 46),
+                IsHitTestVisible = false
+            });
+            canvas.Children.Add(new Path
+            {
+                Data = BuildPolylineGeometry(pts, false, padT + plotH),
+                Stroke = FrozenBrush(curveColor),
+                StrokeThickness = 2.0,
                 StrokeLineJoin = PenLineJoin.Round,
                 StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round
+                StrokeEndLineCap = PenLineCap.Round,
+                IsHitTestVisible = false
             });
 
-            for (int i = 0; i < linePts.Count; i++)
-            {
-                Ellipse nd = new Ellipse
-                {
-                    Width = 5, Height = 5,
-                    Fill = badgeBg,
-                    Stroke = new SolidColorBrush(curveColor),
-                    StrokeThickness = 1.5
-                };
-                Canvas.SetLeft(nd, linePts[i].X - 2.5);
-                Canvas.SetTop(nd, linePts[i].Y - 2.5);
-                canvas.Children.Add(nd);
-            }
-
-            // Live operating point projection & badge
             if (liveTempC > 0 && !double.IsNaN(liveTempC) && !double.IsInfinity(liveTempC))
             {
                 double clampedT = Math.Max(minT, Math.Min(maxT, liveTempC));
@@ -300,69 +420,40 @@ namespace HwCharge
                 double lx = padL + ((clampedT - minT) / (maxT - minT)) * plotW;
                 double ly = padT + (1.0 - duty / 100.0) * plotH;
 
-                Line vx = new Line
+                canvas.Children.Add(new Line
                 {
                     X1 = lx, Y1 = ly, X2 = lx, Y2 = padT + plotH,
-                    Stroke = new SolidColorBrush(Color.FromArgb(140, liveColor.R, liveColor.G, liveColor.B)),
+                    Stroke = FrozenBrush(Color.FromArgb(165, liveColor.R, liveColor.G, liveColor.B)),
                     StrokeThickness = 1,
-                    StrokeDashArray = new DoubleCollection { 2.5, 2.5 }
-                };
-                Line hx = new Line
-                {
-                    X1 = padL, Y1 = ly, X2 = lx, Y2 = ly,
-                    Stroke = new SolidColorBrush(Color.FromArgb(120, liveColor.R, liveColor.G, liveColor.B)),
-                    StrokeThickness = 1,
-                    StrokeDashArray = new DoubleCollection { 2.5, 2.5 }
-                };
-                canvas.Children.Add(vx);
-                canvas.Children.Add(hx);
+                    StrokeDashArray = new DoubleCollection { 2.5, 2.5 },
+                    IsHitTestVisible = false
+                });
 
                 Ellipse halo = new Ellipse
                 {
-                    Width = 11, Height = 11,
-                    Fill = new SolidColorBrush(Color.FromArgb(56, liveColor.R, liveColor.G, liveColor.B))
+                    Width = 12, Height = 12,
+                    Fill = FrozenBrush(Color.FromArgb(56, liveColor.R, liveColor.G, liveColor.B)),
+                    IsHitTestVisible = false
                 };
-                Canvas.SetLeft(halo, lx - 5.5);
-                Canvas.SetTop(halo, ly - 5.5);
+                Canvas.SetLeft(halo, lx - 6);
+                Canvas.SetTop(halo, ly - 6);
                 canvas.Children.Add(halo);
 
                 Ellipse liveDot = new Ellipse
                 {
-                    Width = 6.5, Height = 6.5,
-                    Fill = badgeBg,
-                    Stroke = new SolidColorBrush(liveColor),
-                    StrokeThickness = 2
+                    Width = 7, Height = 7,
+                    Fill = FrozenBrush(liveColor),
+                    IsHitTestVisible = false
                 };
-                Canvas.SetLeft(liveDot, lx - 3.25);
-                Canvas.SetTop(liveDot, ly - 3.25);
+                Canvas.SetLeft(liveDot, lx - 3.5);
+                Canvas.SetTop(liveDot, ly - 3.5);
                 canvas.Children.Add(liveDot);
-
-                string badgeText = string.Format("{0:F0}°C · {1:F0}%", Math.Round(liveTempC), Math.Round(duty));
-                Border badge = new Border
-                {
-                    Background = badgeBg,
-                    BorderBrush = new SolidColorBrush(Color.FromArgb(120, liveColor.R, liveColor.G, liveColor.B)),
-                    BorderThickness = new Thickness(0.9),
-                    CornerRadius = new CornerRadius(4),
-                    Padding = new Thickness(5, 1, 5, 1),
-                    Child = new TextBlock
-                    {
-                        Text = badgeText,
-                        FontSize = 9.5,
-                        FontWeight = FontWeights.SemiBold,
-                        Foreground = new SolidColorBrush(liveColor)
-                    }
-                };
-                double bx = (lx > padL + plotW * 0.55) ? Math.Max(padL + 4, lx - 72) : Math.Min(padL + plotW - 68, lx + 8);
-                double by = Math.Max(1, ly - 22);
-                Canvas.SetLeft(badge, bx);
-                Canvas.SetTop(badge, by);
-                canvas.Children.Add(badge);
             }
         }
 
-        private static double InterpolateDuty(List<FanCurvePoint> sorted, double tempC)
+        public static double InterpolateDuty(List<FanCurvePoint> sorted, double tempC)
         {
+            if (sorted == null || sorted.Count == 0) return 0;
             if (tempC <= sorted[0].TempC) return sorted[0].DutyPct;
             if (tempC >= sorted[sorted.Count - 1].TempC) return sorted[sorted.Count - 1].DutyPct;
             for (int i = 0; i < sorted.Count - 1; i++)
@@ -379,14 +470,6 @@ namespace HwCharge
             return sorted[sorted.Count - 1].DutyPct;
         }
 
-        /// <summary>
-        /// 智能自适应供电功率动态图（绝不画死板平直线）：
-        /// 1. 60s 内同时有输入(+W)与输出(-W) -> 0W 居中双向图（上绿输入 / 下琥珀输出），带正负量程标注与柔和面积填充；
-        /// 2. 充电态 -> 0..Max 紧致量程，绿实线填充=电池输入(+W) + 蓝虚线=CPU 功耗(W)；
-        /// 3. 放电态 -> 0..Max 紧致量程，琥珀实线填充=电池输出/整机耗电(W) + 蓝虚线=CPU 功耗(W)；
-        /// 4. 插电未充放电(电池=0W) -> 紧致缩放绘制 CPU 实时功耗动态曲线（不画死平 0W 线）。
-        /// 返回 true 表示当前处于双向输入/输出混合模式（调用方据此同步图例）。
-        /// </summary>
         public static bool DrawPowerDynamicsChart(
             Canvas canvas,
             double[] netBatW,
@@ -424,14 +507,12 @@ namespace HwCharge
             peakPosW = maxPos;
             peakNegW = maxNeg;
 
-            // 模式 1：60 秒内出现插拔切换（同时包含充电输入与放电输出）-> 双向 0W 居中图
             if (hasPos && hasNeg)
             {
                 DrawBidirectionalWithScale(canvas, netBatW, chargeColor, dischargeColor, zeroLineBrush, refLabelBrush, w, h, Math.Max(maxPos, maxNeg));
                 return true;
             }
 
-            // 模式 2：充电输入（绿=电池输入，蓝虚线=CPU 功耗）
             if (flowKind == PowerFlowKind.AcCharging || hasPos)
             {
                 double[] mag = ExtractMagnitude(netBatW, true);
@@ -439,7 +520,6 @@ namespace HwCharge
                 return false;
             }
 
-            // 模式 3：放电输出（琥珀=电池输出/整机，蓝虚线=CPU 功耗）
             if (flowKind == PowerFlowKind.DcDischarging || hasNeg)
             {
                 double[] mag = ExtractMagnitude(netBatW, false);
@@ -447,7 +527,6 @@ namespace HwCharge
                 return false;
             }
 
-            // 模式 4：插电未充放电（电池=0W）-> 紧致动态量程绘制 CPU 实时功耗，避免死平直线
             double minC = double.MaxValue, maxC = 0;
             if (cpuPkgW != null)
             {
@@ -463,7 +542,7 @@ namespace HwCharge
             double lo = (minC > 5.0) ? Math.Floor(minC * 0.55) : 0.0;
             double hi = Math.Max(lo + 8.0, Math.Ceiling(maxC * 1.28));
 
-            if (refLabelBrush != null && h >= 42)
+            if (refLabelBrush != null && h >= 38)
                 AddScaleLabel(canvas, FormatScaleVal(hi, " W"), 2, 0, refLabelBrush, 0.72);
             if (!HasValidPoint(cpuPkgW))
             {
@@ -490,7 +569,8 @@ namespace HwCharge
             {
                 X1 = 0, Y1 = ry, X2 = w, Y2 = ry,
                 Stroke = brush, StrokeThickness = 1,
-                StrokeDashArray = new DoubleCollection { 3, 3 }
+                StrokeDashArray = new DoubleCollection { 3, 3 },
+                IsHitTestVisible = false
             });
         }
 
@@ -517,11 +597,12 @@ namespace HwCharge
                 X1 = 0, Y1 = midY, X2 = w, Y2 = midY,
                 Stroke = zeroLineBrush,
                 StrokeThickness = 1,
-                StrokeDashArray = new DoubleCollection { 3, 3 }
+                StrokeDashArray = new DoubleCollection { 3, 3 },
+                IsHitTestVisible = false
             });
 
             double absMax = Math.Max(10.0, Math.Ceiling(peakAbs * 1.38));
-            if (refLabelBrush != null && h >= 42)
+            if (refLabelBrush != null && h >= 38)
             {
                 AddScaleLabel(canvas, string.Format("+{0:F0} W", absMax), 2, 0, refLabelBrush, 0.72);
                 AddScaleLabel(canvas, "0 W", 2, Math.Max(12, midY - 12), refLabelBrush, 0.55);
@@ -533,8 +614,10 @@ namespace HwCharge
             Point? prev = null, last = null;
             double prevVal = 0, lastVal = 0;
 
-            SolidColorBrush posFill = new SolidColorBrush(Color.FromArgb(26, posColor.R, posColor.G, posColor.B));
-            SolidColorBrush negFill = new SolidColorBrush(Color.FromArgb(26, negColor.R, negColor.G, negColor.B));
+            SolidColorBrush posFill = FrozenBrush(Color.FromArgb(26, posColor.R, posColor.G, posColor.B));
+            SolidColorBrush negFill = FrozenBrush(Color.FromArgb(26, negColor.R, negColor.G, negColor.B));
+            SolidColorBrush posStroke = FrozenBrush(posColor);
+            SolidColorBrush negStroke = FrozenBrush(negColor);
 
             for (int i = 0; i < n; i++)
             {
@@ -551,13 +634,13 @@ namespace HwCharge
                     {
                         double ratio = Math.Abs(prevVal) / (Math.Abs(prevVal) + Math.Abs(v));
                         Point cross = new Point(prev.Value.X + (cur.X - prev.Value.X) * ratio, midY);
-                        DrawBidirSegment(canvas, prev.Value, cross, midY, prevVal >= 0 ? posColor : negColor, prevVal >= 0 ? posFill : negFill);
-                        DrawBidirSegment(canvas, cross, cur, midY, v >= 0 ? posColor : negColor, v >= 0 ? posFill : negFill);
+                        DrawBidirSegment(canvas, prev.Value, cross, midY, prevVal >= 0 ? posStroke : negStroke, prevVal >= 0 ? posFill : negFill);
+                        DrawBidirSegment(canvas, cross, cur, midY, v >= 0 ? posStroke : negStroke, v >= 0 ? posFill : negFill);
                     }
                     else
                     {
                         bool isPos = (v > 0) || (v == 0 && prevVal >= 0);
-                        DrawBidirSegment(canvas, prev.Value, cur, midY, isPos ? posColor : negColor, isPos ? posFill : negFill);
+                        DrawBidirSegment(canvas, prev.Value, cur, midY, isPos ? posStroke : negStroke, isPos ? posFill : negFill);
                     }
                 }
                 prev = cur;
@@ -568,114 +651,98 @@ namespace HwCharge
 
             if (last.HasValue)
             {
-                Color dotC = lastVal >= 0 ? posColor : negColor;
-                Ellipse dot = new Ellipse { Width = 5, Height = 5, Fill = new SolidColorBrush(dotC) };
+                Ellipse dot = new Ellipse { Width = 5, Height = 5, Fill = (lastVal >= 0) ? posStroke : negStroke, IsHitTestVisible = false };
                 Canvas.SetLeft(dot, last.Value.X - 2.5);
                 Canvas.SetTop(dot, last.Value.Y - 2.5);
                 canvas.Children.Add(dot);
             }
         }
 
-        private static void DrawBidirSegment(Canvas canvas, Point a, Point b, double midY, Color strokeColor, Brush fillBrush)
+        private static void DrawBidirSegment(Canvas canvas, Point a, Point b, double midY, Brush strokeBrush, Brush fillBrush)
         {
             if (Math.Abs(a.Y - midY) > 0.3 || Math.Abs(b.Y - midY) > 0.3)
             {
-                Polygon poly = new Polygon { Fill = fillBrush };
-                poly.Points = new PointCollection { new Point(a.X, midY), a, b, new Point(b.X, midY) };
-                canvas.Children.Add(poly);
+                StreamGeometry fg = new StreamGeometry();
+                using (StreamGeometryContext ctx = fg.Open())
+                {
+                    ctx.BeginFigure(new Point(a.X, midY), true, true);
+                    ctx.LineTo(a, true, false);
+                    ctx.LineTo(b, true, false);
+                    ctx.LineTo(new Point(b.X, midY), true, false);
+                }
+                fg.Freeze();
+                canvas.Children.Add(new Path { Data = fg, Fill = fillBrush, IsHitTestVisible = false });
             }
             canvas.Children.Add(new Line
             {
                 X1 = a.X, Y1 = a.Y,
                 X2 = b.X, Y2 = b.Y,
-                Stroke = new SolidColorBrush(strokeColor),
+                Stroke = strokeBrush,
                 StrokeThickness = 1.6,
                 StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round
+                StrokeEndLineCap = PenLineCap.Round,
+                IsHitTestVisible = false
             });
         }
 
         private static void PlotSeries(Canvas canvas, double[] data, Color strokeColor, double lo, double hi, double w, double h, bool withFill, bool dashed, double thickness, int headGlowTier = -1)
         {
             if (data == null || data.Length == 0) return;
-            double padY = 5.0;
+            double padY = Math.Min(4.0, h * 0.14);
             double usableH = Math.Max(4.0, h - padY * 2.0);
             int n = data.Length;
 
-            PointCollection linePts = new PointCollection();
-            PointCollection areaPts = new PointCollection();
-            Point? firstPt = null, lastPt = null;
-
+            List<Point> pts = new List<Point>(n);
             for (int i = 0; i < n; i++)
             {
                 double v = data[i];
                 if (double.IsNaN(v)) continue;
                 double clamped = Math.Max(lo, Math.Min(hi, v));
-                double x = (n == 1) ? w - 6 : (i * (w - 6.0) / (n - 1));
+                double x = (n == 1) ? w - 4 : (i * (w - 4.0) / (n - 1));
                 double y = padY + (1.0 - (clamped - lo) / (hi - lo)) * usableH;
-                Point p = new Point(x, y);
-                if (!firstPt.HasValue)
-                {
-                    firstPt = p;
-                    areaPts.Add(new Point(p.X, h));
-                }
-                linePts.Add(p);
-                areaPts.Add(p);
-                lastPt = p;
+                pts.Add(new Point(x, y));
             }
 
-            if (linePts.Count == 0 || !lastPt.HasValue) return;
+            if (pts.Count == 0) return;
+            Point lastPt = pts[pts.Count - 1];
 
-            if (linePts.Count >= 2)
+            if (pts.Count >= 2)
             {
                 if (withFill)
                 {
-                    areaPts.Add(new Point(lastPt.Value.X, h));
-                    byte topA = (headGlowTier == 2) ? (byte)54 : (headGlowTier == 0 ? (byte)26 : (byte)36);
-                    LinearGradientBrush fill = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-                    fill.GradientStops.Add(new GradientStop(Color.FromArgb(topA, strokeColor.R, strokeColor.G, strokeColor.B), 0.0));
-                    fill.GradientStops.Add(new GradientStop(Color.FromArgb(0, strokeColor.R, strokeColor.G, strokeColor.B), 1.0));
-                    canvas.Children.Add(new Polygon { Points = areaPts, Fill = fill });
+                    byte topA = (headGlowTier == 2) ? (byte)54 : (headGlowTier == 0 ? (byte)28 : (byte)38);
+                    canvas.Children.Add(new Path
+                    {
+                        Data = BuildPolylineGeometry(pts, true, h),
+                        Fill = FrozenVerticalFill(strokeColor, topA),
+                        IsHitTestVisible = false
+                    });
                 }
 
-                Polyline pl = new Polyline
+                Path linePath = new Path
                 {
-                    Points = linePts,
-                    Stroke = new SolidColorBrush(dashed ? Color.FromArgb(200, strokeColor.R, strokeColor.G, strokeColor.B) : strokeColor),
+                    Data = BuildPolylineGeometry(pts, false, h),
+                    Stroke = FrozenBrush(dashed ? Color.FromArgb(200, strokeColor.R, strokeColor.G, strokeColor.B) : strokeColor),
                     StrokeThickness = thickness,
                     StrokeLineJoin = PenLineJoin.Round,
                     StrokeStartLineCap = PenLineCap.Round,
-                    StrokeEndLineCap = PenLineCap.Round
+                    StrokeEndLineCap = PenLineCap.Round,
+                    IsHitTestVisible = false
                 };
-                if (dashed) pl.StrokeDashArray = new DoubleCollection { 3, 2 };
-                canvas.Children.Add(pl);
+                if (dashed) linePath.StrokeDashArray = new DoubleCollection { 3, 2 };
+                canvas.Children.Add(linePath);
             }
 
             if (withFill)
             {
-                if (headGlowTier >= 0)
-                {
-                    double haloSz = (headGlowTier == 2) ? 13.0 : (headGlowTier == 1 ? 10.5 : 9.0);
-                    byte haloA = (headGlowTier == 2) ? (byte)78 : (headGlowTier == 1 ? (byte)52 : (byte)38);
-                    Ellipse halo = new Ellipse
-                    {
-                        Width = haloSz, Height = haloSz,
-                        Fill = new SolidColorBrush(Color.FromArgb(haloA, strokeColor.R, strokeColor.G, strokeColor.B))
-                    };
-                    Canvas.SetLeft(halo, lastPt.Value.X - haloSz / 2.0);
-                    Canvas.SetTop(halo, lastPt.Value.Y - haloSz / 2.0);
-                    canvas.Children.Add(halo);
-                }
-
-                double dotSz = (headGlowTier == 2) ? 6.0 : 5.0;
-                Ellipse dot = new Ellipse { Width = dotSz, Height = dotSz, Fill = new SolidColorBrush(strokeColor) };
-                Canvas.SetLeft(dot, lastPt.Value.X - dotSz / 2.0);
-                Canvas.SetTop(dot, lastPt.Value.Y - dotSz / 2.0);
+                double dotSz = (headGlowTier == 2) ? 5.5 : 4.5;
+                Ellipse dot = new Ellipse { Width = dotSz, Height = dotSz, Fill = FrozenBrush(strokeColor), IsHitTestVisible = false };
+                Canvas.SetLeft(dot, lastPt.X - dotSz / 2.0);
+                Canvas.SetTop(dot, lastPt.Y - dotSz / 2.0);
                 canvas.Children.Add(dot);
             }
         }
 
-        /// <summary>散热热源排行横向条形图：最多 8 个传感器，按温度分色（<60℃ 中性、60–79℃ 琥珀、>=80℃ 红），支持切换入场交错动画。</summary>
         public static void RenderHeatBars(StackPanel host, List<ThermalSensorItem> items, Brush coolBar, Brush warmBar, Brush hotBar, Brush trackBg, Brush textPrimary, Brush textMuted, bool animateBars = false)
         {
             host.Children.Clear();
@@ -687,20 +754,20 @@ namespace HwCharge
             for (int i = 0; i < maxCount; i++)
             {
                 ThermalSensorItem it = items[i];
-                bool hot = it.TempC >= 80;
+                bool hot = it.TempC >= 85;
                 bool warm = it.TempC >= 60 && !hot;
                 Brush barBrush = hot ? hotBar : (warm ? warmBar : coolBar);
                 double ratio = Math.Max(0.06, Math.Min(1.0, (it.TempC - 20.0) / 80.0));
 
-                Grid row = new Grid { Height = 16, Margin = new Thickness(0, i == 0 ? 0 : 1, 0, 0) };
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(60) });
+                Grid row = new Grid { Height = 18, Margin = new Thickness(0, i == 0 ? 0 : 1, 0, 0) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(64) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(42) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
 
                 TextBlock lbl = new TextBlock
                 {
                     Text = it.Label,
-                    FontSize = 11,
+                    FontSize = 12,
                     Foreground = textMuted,
                     VerticalAlignment = VerticalAlignment.Center
                 };
@@ -719,15 +786,15 @@ namespace HwCharge
                 barHost.Children.Add(fillGrid);
 
                 if (animateBars)
-                    FluentAnim.ScaleBarX(fill, true, 300, i * 24);
+                    FluentAnim.ScaleBarX(fill, true, 180, i * 16);
 
                 Grid.SetColumn(barHost, 1);
                 row.Children.Add(barHost);
 
                 TextBlock val = new TextBlock
                 {
-                    Text = it.TempC + " ℃",
-                    FontSize = 11,
+                    Text = it.TempC + " °C",
+                    FontSize = 12,
                     FontWeight = hot ? FontWeights.SemiBold : FontWeights.Normal,
                     Foreground = hot ? hotBar : (warm ? warmBar : textPrimary),
                     HorizontalAlignment = HorizontalAlignment.Right,

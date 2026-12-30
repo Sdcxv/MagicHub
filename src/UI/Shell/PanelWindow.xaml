@@ -6,37 +6,32 @@
             BorderBrush="{DynamicResource PanelRim}" BorderThickness="1" ClipToBounds="True">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="36"/>
+                <RowDefinition x:Name="RowHeader" Height="32"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="48"/>
             </Grid.RowDefinitions>
 
-            <!-- 高能模式顶部 14% 极轻红晕 -->
-            <Border x:Name="TurboTopGlow" Grid.RowSpan="2" Height="48" VerticalAlignment="Top"
-                    CornerRadius="8,8,0,0" IsHitTestVisible="False" Opacity="0"/>
+            <!-- 顶部极简栏：控制页 32px（设备名 + 钉住）；监控/设置页 38px（文字型二级 Tab + 钉住） -->
+            <Border x:Name="HeaderBorder" Grid.Row="0" Background="Transparent"
+                    BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0">
+                <Grid x:Name="HeaderBar" Background="Transparent" Margin="20,0,8,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
 
-            <!-- 顶部公共标题栏（36px，支持拖动） -->
-            <Grid x:Name="HeaderBar" Grid.Row="0" Background="Transparent" Margin="14,0,10,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
+                    <!-- 控制页设备名 -->
+                    <TextBlock x:Name="TxtDeviceHeader" Grid.Column="0" Text="MagicHub" FontSize="12"
+                               Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"/>
 
-                <TextBlock x:Name="TxtHeaderTitle" Grid.Column="0" Text="MagicHub" FontSize="13" FontWeight="SemiBold"
-                           Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                    <!-- 监控/设置页文字型二级 Tab 容器 -->
+                    <StackPanel x:Name="HeaderTabsHost" Grid.Column="0" Orientation="Horizontal"
+                                VerticalAlignment="Stretch" Margin="-9,0,0,0" Visibility="Collapsed"/>
 
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="BtnHeaderAction" Style="{StaticResource FlatBtn}" Visibility="Collapsed"
-                            Height="26" Padding="8,0" Margin="0,0,4,0">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock x:Name="IcoHeaderAction" FontFamily="Segoe Fluent Icons" FontSize="11"
-                                       VerticalAlignment="Center" Margin="0,0,5,0" Visibility="Collapsed"/>
-                            <TextBlock x:Name="TxtHeaderAction" FontSize="11" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
-
-                    <Button x:Name="BtnPin" Width="26" Height="26" Padding="0"
-                            Background="Transparent" BorderThickness="0"
+                    <!-- 钉住按钮（32×32 命中区） -->
+                    <Button x:Name="BtnPin" Grid.Column="1" Width="32" Height="32" Padding="0"
+                            Background="Transparent" BorderThickness="0" VerticalAlignment="Center"
                             Cursor="Hand" ToolTip="固定窗口" FocusVisualStyle="{StaticResource FluentFocusVisual}">
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
@@ -50,16 +45,16 @@
                                 </ControlTemplate.Triggers>
                             </ControlTemplate>
                         </Button.Template>
-                        <TextBlock x:Name="IcoPin" FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE718;"
+                        <TextBlock x:Name="IcoPin" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Text="&#xE718;"
                                    Foreground="{DynamicResource TextSecondary}"/>
                     </Button>
-                </StackPanel>
-            </Grid>
+                </Grid>
+            </Border>
 
             <!-- 页面宿主 -->
             <Grid x:Name="PageHost" Grid.Row="1"/>
 
-            <!-- 底部常驻 48px 导航坞（3 等分：控制 | 监控 | 设置） -->
+            <!-- 底部常驻 48px 导航坞（3 等分：控制 | 监控 | 设置，切换页面永不跳动） -->
             <Border Grid.Row="2" Background="{DynamicResource DockBg}"
                     BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0"
                     Padding="8,0">
@@ -70,46 +65,43 @@
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
 
-                    <!-- 控制 -->
                     <Button x:Name="BtnDockControl" Grid.Column="0" Style="{StaticResource DockBtn}">
                         <Grid>
                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-2,0,2">
-                                <TextBlock x:Name="IcoDockControl" FontFamily="Segoe Fluent Icons" FontSize="14"
+                                <TextBlock x:Name="IcoDockControl" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
                                            Text="&#xE9E9;" HorizontalAlignment="Center" Foreground="{DynamicResource TextMuted}"/>
                                 <TextBlock x:Name="LblDockControl" Text="控制" FontSize="11"
                                            HorizontalAlignment="Center" Margin="0,2,0,0" Foreground="{DynamicResource TextMuted}"/>
                             </StackPanel>
-                            <Border x:Name="IndDockControl" Width="18" Height="2.5" CornerRadius="1.25"
+                            <Border x:Name="IndDockControl" Width="18" Height="2" CornerRadius="1"
                                     Background="{DynamicResource AccentBrush}" HorizontalAlignment="Center"
                                     VerticalAlignment="Bottom" Margin="0,0,0,1" Visibility="Collapsed"/>
                         </Grid>
                     </Button>
 
-                    <!-- 监控 -->
                     <Button x:Name="BtnDockMonitor" Grid.Column="1" Style="{StaticResource DockBtn}">
                         <Grid>
                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-2,0,2">
-                                <TextBlock x:Name="IcoDockMonitor" FontFamily="Segoe Fluent Icons" FontSize="14"
+                                <TextBlock x:Name="IcoDockMonitor" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
                                            Text="&#xE9D9;" HorizontalAlignment="Center" Foreground="{DynamicResource TextMuted}"/>
                                 <TextBlock x:Name="LblDockMonitor" Text="监控" FontSize="11"
                                            HorizontalAlignment="Center" Margin="0,2,0,0" Foreground="{DynamicResource TextMuted}"/>
                             </StackPanel>
-                            <Border x:Name="IndDockMonitor" Width="18" Height="2.5" CornerRadius="1.25"
+                            <Border x:Name="IndDockMonitor" Width="18" Height="2" CornerRadius="1"
                                     Background="{DynamicResource AccentBrush}" HorizontalAlignment="Center"
                                     VerticalAlignment="Bottom" Margin="0,0,0,1" Visibility="Collapsed"/>
                         </Grid>
                     </Button>
 
-                    <!-- 设置 -->
                     <Button x:Name="BtnDockSettings" Grid.Column="2" Style="{StaticResource DockBtn}">
                         <Grid>
                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,-2,0,2">
-                                <TextBlock x:Name="IcoDockSettings" FontFamily="Segoe Fluent Icons" FontSize="14"
+                                <TextBlock x:Name="IcoDockSettings" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
                                            Text="&#xE713;" HorizontalAlignment="Center" Foreground="{DynamicResource TextMuted}"/>
                                 <TextBlock x:Name="LblDockSettings" Text="设置" FontSize="11"
                                            HorizontalAlignment="Center" Margin="0,2,0,0" Foreground="{DynamicResource TextMuted}"/>
                             </StackPanel>
-                            <Border x:Name="IndDockSettings" Width="18" Height="2.5" CornerRadius="1.25"
+                            <Border x:Name="IndDockSettings" Width="18" Height="2" CornerRadius="1"
                                     Background="{DynamicResource AccentBrush}" HorizontalAlignment="Center"
                                     VerticalAlignment="Bottom" Margin="0,0,0,1" Visibility="Collapsed"/>
                         </Grid>
@@ -117,31 +109,28 @@
                 </Grid>
             </Border>
 
-            <!-- 浮动通知层（永远浮于 Dock 上方，完全不透明实底，不挤压布局） -->
+            <!-- 浮动通知层（无 DropShadowEffect，1px 描边 + 不透明底） -->
             <Border x:Name="ToastBar" Grid.RowSpan="3" Visibility="Collapsed" Panel.ZIndex="50"
-                    VerticalAlignment="Bottom" Margin="14,0,14,56" Padding="12,9"
-                    CornerRadius="8" Background="{DynamicResource ToastInfoBg}"
+                    VerticalAlignment="Bottom" Margin="16,0,16,56" Padding="12,9"
+                    CornerRadius="6" Background="{DynamicResource ToastInfoBg}"
                     BorderBrush="{DynamicResource ToastInfoRim}" BorderThickness="1">
                 <Border.RenderTransform>
                     <TranslateTransform x:Name="ToastTx" Y="8"/>
                 </Border.RenderTransform>
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="14" ShadowDepth="4" Direction="270" Opacity="0.32" Color="#000000"/>
-                </Border.Effect>
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="IcoToast" Grid.Column="0" FontFamily="Segoe Fluent Icons" FontSize="13"
+                    <TextBlock x:Name="IcoToast" Grid.Column="0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13"
                                Text="&#xE946;" VerticalAlignment="Center" Margin="0,0,8,0"
                                Foreground="{DynamicResource AccentBrush}"/>
                     <TextBlock x:Name="TxtToast" Grid.Column="1" FontSize="12" TextWrapping="Wrap"
                                VerticalAlignment="Center" Foreground="{DynamicResource TextPrimary}"/>
                     <Button x:Name="BtnToastClose" Grid.Column="2" Style="{StaticResource FlatBtn}"
-                            Padding="4,2" Margin="6,0,-4,0" ToolTip="关闭">
-                        <TextBlock FontFamily="Segoe Fluent Icons" FontSize="10" Text="&#xE711;"/>
+                            MinHeight="24" Height="24" Padding="4,0" Margin="6,0,-4,0" ToolTip="关闭">
+                        <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Text="&#xE711;"/>
                     </Button>
                 </Grid>
             </Border>

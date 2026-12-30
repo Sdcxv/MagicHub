@@ -128,7 +128,11 @@ namespace HwCharge
         private DateTime _lastFanTickUtc = DateTime.MinValue;
         private DateTime _lastDimmTempUtc = DateTime.MinValue;
         private int _lastDimmTempC = -1;
+        private string _lastDimmTempDetail = "";
         private int _lastSysBoardTempC = -1;
+        private string _testDimmTempDetailOverride;
+        private List<DataSourceStatusItem> _testDataSourcesOverride;
+        private bool? _testElevatedOverride;
         private bool _hotplugProbePending;
 
         private int _lastFastCpuLoad = 0;
@@ -172,6 +176,14 @@ namespace HwCharge
             _testAbSlotsOverride = slots;
             _testAbActiveOverride = activeProfile;
             _testAbBindingsOverride = bindings;
+            NotifyUiUpdated();
+        }
+
+        internal void SetQuietFluentExtrasForTest(string dimmDetail, List<DataSourceStatusItem> dataSources, bool? elevated)
+        {
+            _testDimmTempDetailOverride = dimmDetail;
+            _testDataSourcesOverride = dataSources;
+            _testElevatedOverride = elevated;
             NotifyUiUpdated();
         }
 
@@ -278,8 +290,8 @@ namespace HwCharge
 
             _trayIconStyle = (TrayIconStyle)SettingsStore.GetTrayIconStyle();
 
-            // 仅在持续高负载或有重点关注项且会话可见时启动的 3 秒柔和呼吸动画定时器（500ms × 6 相位，常态完全停止）
-            _trayAnimTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            // 仅在持续高负载且会话可见时启动的 2 秒柔和呼吸动画定时器（333ms × 6 相位，常态完全停止）
+            _trayAnimTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(333) };
             _trayAnimTimer.Tick += delegate
             {
                 if (_disposed || _currentTrayPulse == TrayPulseKind.None || !IsUiSessionActive())
@@ -411,10 +423,55 @@ namespace HwCharge
                 FocusHighMem             = _focusHighMem,
                 FocusLowDisk             = _focusLowDisk,
                 FocusSmartWarn           = _focusSmartWarn,
-                FocusHighUsage           = _focusHighUsage
+                FocusHighUsage           = _focusHighUsage,
+                IsElevated               = _testElevatedOverride.HasValue ? _testElevatedOverride.Value : WmiBatteryClient.IsElevated(),
+                DimmTempDetail           = (_testDimmTempDetailOverride != null) ? _testDimmTempDetailOverride : (_lastDimmTempDetail ?? ""),
+                DataSources              = BuildEffectiveDataSources()
             };
             _ring.CopyTo(s);
             return s;
+        }
+
+        private List<DataSourceStatusItem> BuildEffectiveDataSources()
+        {
+            if (_testDataSourcesOverride != null) return _testDataSourcesOverride;
+            List<DataSourceStatusItem> list = new List<DataSourceStatusItem>(6);
+            DeviceCapabilities caps = EffectiveCapabilities;
+            bool isIntel = (Hw != null && Hw.Fingerprint != null && Hw.Fingerprint.CpuVendor == CpuVendorKind.Intel);
+            bool isAmd = (Hw != null && Hw.Fingerprint != null && Hw.Fingerprint.CpuVendor == CpuVendorKind.Amd);
+
+            if (isIntel)
+            {
+                bool msrOk = (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits);
+                list.Add(new DataSourceStatusItem("PawnIO IntelMSR", msrOk ? "已加载" : "未就绪", msrOk));
+                bool lpcOk = (Hw != null && Hw.NuvotonFans != null && Hw.NuvotonFans.CanRead);
+                list.Add(new DataSourceStatusItem("PawnIO LpcIO", lpcOk ? "已加载" : "未就绪", lpcOk));
+                bool smbusOk = WinRing0Bus.Instance.HasSmbus;
+                list.Add(new DataSourceStatusItem("PawnIO SmbusI801", smbusOk ? "已加载" : "未就绪", smbusOk));
+            }
+            if (caps.HasFlag(DeviceCapabilities.HasDiscreteGpu))
+            {
+                bool nvOk = (Hw != null && Hw.NvidiaGpu != null && Hw.NvidiaGpu.IsAvailable) || (_testGpuOverride != null);
+                list.Add(new DataSourceStatusItem("NVIDIA NVML", nvOk ? "可用" : "不可用", nvOk));
+                bool abOk = GetEffectiveAbAvailable();
+                list.Add(new DataSourceStatusItem("Afterburner MAHM", abOk ? "运行中" : "未运行", abOk));
+            }
+            if (caps.HasFlag(DeviceCapabilities.HasChargeLimit))
+            {
+                bool wmiOk = HasLimit || (Hw != null && Hw.Fingerprint != null && Hw.Fingerprint.HasHonorWmi);
+                list.Add(new DataSourceStatusItem("HONOR WMI", wmiOk ? "可用" : "不可用", wmiOk));
+            }
+            if (isAmd)
+            {
+                bool smuOk = SmuTuner.IsInitialized || (LastSmu != null && LastSmu.Ok);
+                list.Add(new DataSourceStatusItem("AMD SMU", smuOk ? "已加载" : "未就绪", smuOk));
+            }
+            if (Hw != null && Hw.MorefineFan != null)
+            {
+                bool ecOk = Hw.MorefineFan.CanRead;
+                list.Add(new DataSourceStatusItem("ITE EC", ecOk ? "已加载" : "未就绪", ecOk));
+            }
+            return list;
         }
 
         private bool GetEffectiveAbAvailable()
@@ -906,17 +963,44 @@ namespace HwCharge
             if (_flyout != null && _flyout.IsVisible) _flyout.HideFlyout();
             if (_ctxMenu != null) { try { _ctxMenu.Close(); } catch { } }
 
-            // 弹出前轻量刷新状态，避免过期显示
             LastPower = WmiBatteryClient.GetBatteryPowerStatus();
             CurrentPerfTier = HardwareControls.ReadCurrentPerfTier(IsEffectivelyOnAc(LastPower));
             LastDisplay = HardwareControls.QueryDisplayTopology();
             RefreshMicState();
+
             bool dark = SettingsStore.IsTaskbarDark();
             byte ar, ag, ab;
             SettingsStore.GetFluentAccentRgb(dark, out ar, out ag, out ab);
-            var ecoColor = dark ? System.Windows.Media.Color.FromRgb(46, 196, 168) : System.Windows.Media.Color.FromRgb(13, 148, 136);
-            var balColor = System.Windows.Media.Color.FromRgb(ar, ag, ab);
-            var boostColor = dark ? System.Windows.Media.Color.FromRgb(229, 62, 91) : System.Windows.Media.Color.FromRgb(220, 38, 38);
+            var accColor = System.Windows.Media.Color.FromRgb(ar, ag, ab);
+
+            bool hasChgLim = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasChargeLimit);
+            bool hasBat = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasBattery);
+            bool hasDgpu = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasDiscreteGpu);
+            bool hasFanCtrl = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl);
+            bool hasAb = GetEffectiveAbAvailable();
+
+            Func<string> readSum1 = delegate
+            {
+                HardwareTelemetry t = LastTelemetry;
+                string wStr = (t.CpuPackageWatts > 0.2) ? string.Format(" · {0:F0} W", t.CpuPackageWatts) : "";
+                string tStr = (t.CpuTempC > 0) ? string.Format(" · {0} °C", t.CpuTempC) : "";
+                return string.Format("CPU {0}%{1}{2}", t.CpuLoadPct, wStr, tStr);
+            };
+            Func<string> readSum2 = delegate
+            {
+                if (hasDgpu)
+                {
+                    GpuSample g = GetEffectivePrimaryGpu();
+                    if (g != null && g.IsDiscrete)
+                        return string.Format("GPU {0}% · {1:F0} W · {2} °C", g.Load3dPct, g.PowerWatts, g.TempC);
+                }
+                if (hasBat && LastPower.Percent >= 0)
+                {
+                    string lim = HasLimit ? string.Format(" · 上限 {0}%", LastLimit.Upper) : "";
+                    return string.Format("电池 {0}% · {1}{2}", LastPower.Percent, LastPower.OnAc ? "交流供电" : "电池供电", lim);
+                }
+                return string.Format("内存 {0}% · {1:F1}/{2:F0} GB", LastTelemetry.RamLoadPct, LastTelemetry.RamUsedGb, LastTelemetry.RamTotalGb);
+            };
 
             Func<int> readPerfIdx = delegate
             {
@@ -929,64 +1013,71 @@ namespace HwCharge
                 return m == ChargeControlMode.Protect70 ? 1
                      : m == ChargeControlMode.FullOnce ? 2 : 0;
             };
-            Func<int> readAudioIdx = delegate
-            {
-                return AudioMode == NahimicAudioMode.Communication ? 1
-                     : AudioMode == NahimicAudioMode.Music ? 2
-                     : AudioMode == NahimicAudioMode.PureOff ? 3
-                     : AudioMode == NahimicAudioMode.Smart ? 0 : -1;
-            };
             Func<int> readFanIdx = delegate
             {
                 if (_fanAutoPaused) return -1;
                 return CurrentFanPreset == FanPreset.Silent ? 0
                      : CurrentFanPreset == FanPreset.Performance ? 2 : 1;
             };
-            Func<bool> readAudOk = delegate { return AudioMode != NahimicAudioMode.Unavailable; };
+            Func<int> readAbIdx = delegate
+            {
+                int p = GetEffectiveAbActiveProfile();
+                return (p >= 0 && p <= 5) ? p : 0;
+            };
             Func<bool> readNotLowBat = delegate { return !_rules.LowBatteryLocked; };
 
             var perfOpts = new List<FluentMenuOption>
             {
-                new FluentMenuOption { Text = "省电", AccentColor = ecoColor, OnSelect = delegate { SetPerfTierAsync(PerfTier.QuietMeeting); } },
-                new FluentMenuOption { Text = "平衡", AccentColor = balColor, IsEnabled = !_rules.LowBatteryLocked, ReadEnabled = readNotLowBat, OnSelect = delegate { SetPerfTierAsync(PerfTier.BalancedOffice); } },
-                new FluentMenuOption { Text = "高能", AccentColor = boostColor, IsEnabled = !_rules.LowBatteryLocked, ReadEnabled = readNotLowBat, OnSelect = delegate { SetPerfTierAsync(PerfTier.FullBoost); } }
-            };
-            var chargeOpts = new List<FluentMenuOption>
-            {
-                new FluentMenuOption { Text = "自适应", OnSelect = delegate { SwitchChargeModeAsync(ChargeControlMode.Adaptive); } },
-                new FluentMenuOption { Text = "保护", OnSelect = delegate { SwitchChargeModeAsync(ChargeControlMode.Protect70); } },
-                new FluentMenuOption { Text = "充满一次", OnSelect = delegate { SwitchChargeModeAsync(ChargeControlMode.FullOnce); } }
-            };
-            var audioOpts = new List<FluentMenuOption>
-            {
-                new FluentMenuOption { Text = "智能", IsEnabled = readAudOk(), ReadEnabled = readAudOk, OnSelect = delegate { SetAudioModeAsync(NahimicAudioMode.Smart); } },
-                new FluentMenuOption { Text = "人声", IsEnabled = readAudOk(), ReadEnabled = readAudOk, OnSelect = delegate { SetAudioModeAsync(NahimicAudioMode.Communication); } },
-                new FluentMenuOption { Text = "音乐", IsEnabled = readAudOk(), ReadEnabled = readAudOk, OnSelect = delegate { SetAudioModeAsync(NahimicAudioMode.Music); } },
-                new FluentMenuOption { Text = "原声", IsEnabled = readAudOk(), ReadEnabled = readAudOk, OnSelect = delegate { SetAudioModeAsync(NahimicAudioMode.PureOff); } }
+                new FluentMenuOption { Text = "省电", AccentColor = accColor, OnSelect = delegate { SetPerfTierAsync(PerfTier.QuietMeeting); } },
+                new FluentMenuOption { Text = "平衡", AccentColor = accColor, IsEnabled = !_rules.LowBatteryLocked, ReadEnabled = readNotLowBat, OnSelect = delegate { SetPerfTierAsync(PerfTier.BalancedOffice); } },
+                new FluentMenuOption { Text = "高能", AccentColor = accColor, IsEnabled = !_rules.LowBatteryLocked, ReadEnabled = readNotLowBat, OnSelect = delegate { SetPerfTierAsync(PerfTier.FullBoost); } }
             };
             var fanOpts = new List<FluentMenuOption>
             {
-                new FluentMenuOption { Text = "静谧", OnSelect = delegate { SetFanPresetAsync(FanPreset.Silent); } },
-                new FluentMenuOption { Text = "常规", OnSelect = delegate { SetFanPresetAsync(FanPreset.Normal); } },
-                new FluentMenuOption { Text = "性能", OnSelect = delegate { SetFanPresetAsync(FanPreset.Performance); } }
+                new FluentMenuOption { Text = "静谧", AccentColor = accColor, OnSelect = delegate { SetFanPresetAsync(FanPreset.Silent); } },
+                new FluentMenuOption { Text = "常规", AccentColor = accColor, OnSelect = delegate { SetFanPresetAsync(FanPreset.Normal); } },
+                new FluentMenuOption { Text = "性能", AccentColor = accColor, OnSelect = delegate { SetFanPresetAsync(FanPreset.Performance); } }
             };
-
-            bool hasChgLim = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasChargeLimit);
-            bool hasAud = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasAudioProfiles);
-            bool hasFanCtrl = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl);
-            bool canHz = (LastDisplay.HasInternalPanel && !LastDisplay.IsCloned && LastDisplay.MaxHz > LastDisplay.MinHz)
-                      || (!LastDisplay.HasInternalPanel && LastDisplay.HasPrimaryExternalSwitchableHz);
+            var chargeOpts = new List<FluentMenuOption>
+            {
+                new FluentMenuOption { Text = "自适应", AccentColor = accColor, OnSelect = delegate { SwitchChargeModeAsync(ChargeControlMode.Adaptive); } },
+                new FluentMenuOption { Text = "保护", AccentColor = accColor, OnSelect = delegate { SwitchChargeModeAsync(ChargeControlMode.Protect70); } },
+                new FluentMenuOption { Text = "满电", AccentColor = accColor, OnSelect = delegate { SwitchChargeModeAsync(ChargeControlMode.FullOnce); } }
+            };
 
             var items = new List<FluentMenuItem>
             {
-                FluentMenuItem.Segmented("性能", perfOpts, readPerfIdx(), readPerfIdx)
+                FluentMenuItem.Summary(readSum1(), readSum2(), readSum1, readSum2),
+                FluentMenuItem.Separator(),
+                FluentMenuItem.Segmented("性能档位", perfOpts, readPerfIdx(), readPerfIdx)
             };
-            if (hasChgLim)
-                items.Add(FluentMenuItem.Segmented("充电", chargeOpts, readChargeIdx(), readChargeIdx));
+
             if (hasFanCtrl)
-                items.Add(FluentMenuItem.Segmented("风扇", fanOpts, readFanIdx(), readFanIdx));
-            if (hasAud)
-                items.Add(FluentMenuItem.Segmented("音效", audioOpts, readAudioIdx(), readAudioIdx));
+                items.Add(FluentMenuItem.Segmented("风扇档位", fanOpts, readFanIdx(), readFanIdx));
+
+            if (hasDgpu && hasAb)
+            {
+                bool[] slots = GetEffectiveAbSlots();
+                var abOpts = new List<FluentMenuOption>();
+                abOpts.Add(new FluentMenuOption { Text = "不切", AccentColor = accColor, OnSelect = delegate { ApplyAfterburnerProfileAsync(0); } });
+                for (int s = 1; s <= 5; s++)
+                {
+                    int slotNum = s;
+                    bool en = (slots != null && s - 1 < slots.Length && slots[s - 1]);
+                    abOpts.Add(new FluentMenuOption
+                    {
+                        Text = s.ToString(),
+                        AccentColor = accColor,
+                        IsEnabled = en,
+                        OnSelect = delegate { ApplyAfterburnerProfileAsync(slotNum); }
+                    });
+                }
+                items.Add(FluentMenuItem.Segmented("显卡档案", abOpts, readAbIdx(), readAbIdx));
+            }
+            else if (hasChgLim)
+            {
+                items.Add(FluentMenuItem.Segmented("电池护电", chargeOpts, readChargeIdx(), readChargeIdx));
+            }
 
             items.Add(FluentMenuItem.Separator());
             if (MicAvailable)
@@ -1011,24 +1102,9 @@ namespace HwCharge
                 ReadChecked = delegate { return KeepAwakeOn; },
                 OnClick = delegate { ToggleKeepAwake(); }
             });
-            if (canHz)
-            {
-                Func<string> readHzText = delegate
-                {
-                    int hz = LastDisplay.HasInternalPanel ? LastDisplay.CurrentHz : LastDisplay.PrimaryExternalHz;
-                    return string.Format("刷新率 · {0} Hz", hz);
-                };
-                items.Add(new FluentMenuItem
-                {
-                    IconGlyph = "\uE7F4",
-                    Text = readHzText(),
-                    AutoClose = false,
-                    ReadText = readHzText,
-                    OnClick = delegate { ToggleRefreshRateAsync(); }
-                });
-            }
+
             items.Add(FluentMenuItem.Separator());
-            items.Add(new FluentMenuItem { IconGlyph = "\uE713", Text = "打开面板", AutoClose = true, OnClick = delegate { ShowFlyout(); } });
+            items.Add(new FluentMenuItem { IconGlyph = "\uE8A7", Text = "打开 MagicHub", AutoClose = true, OnClick = delegate { ShowFlyout(); } });
             items.Add(new FluentMenuItem { IconGlyph = "\uE7E8", Text = "退出", IsDanger = true, AutoClose = true, OnClick = delegate { ExitApplication(); } });
 
             _ctxMenu = new FluentContextMenuWindow(items);
@@ -1651,7 +1727,10 @@ namespace HwCharge
                     int dimmT;
                     string dimmDetail;
                     if (WinRing0Bus.Instance.TryReadDimmMaxTempC(out dimmT, out dimmDetail) && dimmT > 0)
+                    {
                         _lastDimmTempC = dimmT;
+                        _lastDimmTempDetail = dimmDetail ?? "";
+                    }
                 }
             }
             catch { }
@@ -3014,6 +3093,27 @@ namespace HwCharge
             });
             t.IsBackground = true;
             t.Start();
+        }
+
+        public void RestartElevated()
+        {
+            try
+            {
+                string exe = System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName;
+                System.Diagnostics.ProcessStartInfo psi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = exe,
+                    Arguments = "--tray",
+                    UseShellExecute = true,
+                    Verb = "runas"
+                };
+                System.Diagnostics.Process.Start(psi);
+                ExitApplication();
+            }
+            catch
+            {
+                ShowNotice("已取消管理员提权", false);
+            }
         }
 
         public void ExitApplication()

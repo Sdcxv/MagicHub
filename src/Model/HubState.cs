@@ -3,6 +3,20 @@ using System.Collections.Generic;
 
 namespace HwCharge
 {
+    internal sealed class DataSourceStatusItem
+    {
+        public string Name;
+        public string StatusText;
+        public bool IsOk;
+
+        public DataSourceStatusItem(string name, string statusText, bool isOk)
+        {
+            Name = name;
+            StatusText = statusText;
+            IsOk = isOk;
+        }
+    }
+
     /// <summary>MagicHub 只读界面快照，供各页面直接渲染。</summary>
     internal sealed class HubState
     {
@@ -66,6 +80,11 @@ namespace HwCharge
         public bool FocusLowDisk;
         public bool FocusSmartWarn;
         public bool FocusHighUsage;
+
+        // Quiet Fluent 扩展字段（均来自真实硬件接口）
+        public bool IsElevated;
+        public string DimmTempDetail;
+        public List<DataSourceStatusItem> DataSources;
 
         public double[] CpuLoadHist;
         public double[] PowerHist;
