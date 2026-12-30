@@ -1623,10 +1623,18 @@ namespace HwCharge
 
         public void ApplyAfterburnerProfileAsync(int slot)
         {
+            int tierIdx = (int)CurrentPerfTier;
+            bool bindable = tierIdx >= 0 && tierIdx <= 2;
             if (slot == 0)
             {
                 ActiveAfterburnerProfile = 0;
                 SettingsStore.SetActiveAfterburnerProfile(0);
+                // 显式选择「不切」= 解除当前性能档位与档案槽的绑定，避免下次切档/开机自动应用时被旧绑定静默改回档案 N
+                if (bindable)
+                {
+                    SettingsStore.SetAfterburnerProfileForTier(tierIdx, 0);
+                    if (_testAbBindingsOverride != null && _testAbBindingsOverride.Length == 3) _testAbBindingsOverride[tierIdx] = 0;
+                }
                 if (_testAbActiveOverride.HasValue) _testAbActiveOverride = 0;
                 NotifyUiUpdated();
                 return;
@@ -1634,8 +1642,14 @@ namespace HwCharge
             if (slot < 1 || slot > 5) return;
             int prev = ActiveAfterburnerProfile;
             int? prevTest = _testAbActiveOverride;
+            int prevBinding = bindable ? GetEffectiveAbBindings()[tierIdx] : 0;
             ActiveAfterburnerProfile = slot;
             SettingsStore.SetActiveAfterburnerProfile(slot);
+            if (bindable)
+            {
+                SettingsStore.SetAfterburnerProfileForTier(tierIdx, slot);
+                if (_testAbBindingsOverride != null && _testAbBindingsOverride.Length == 3) _testAbBindingsOverride[tierIdx] = slot;
+            }
             if (_testAbActiveOverride.HasValue) _testAbActiveOverride = slot;
             NotifyUiUpdated();
             Task.Run(delegate
@@ -1645,6 +1659,11 @@ namespace HwCharge
                 {
                     ActiveAfterburnerProfile = prev;
                     SettingsStore.SetActiveAfterburnerProfile(prev);
+                    if (bindable)
+                    {
+                        SettingsStore.SetAfterburnerProfileForTier(tierIdx, prevBinding);
+                        if (_testAbBindingsOverride != null && _testAbBindingsOverride.Length == 3) _testAbBindingsOverride[tierIdx] = prevBinding;
+                    }
                     if (prevTest.HasValue) _testAbActiveOverride = prevTest;
                     if (Hw != null && Hw.Afterburner != null && Hw.Afterburner.IsInstalled)
                         ShowNotice("切换 Afterburner 档案失败", true);
