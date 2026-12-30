@@ -33,6 +33,8 @@ namespace HwCharge
 
         // 功耗
         private readonly Border _warnPowerNoAdmin;
+        private readonly TextBlock _txtPowerWarn;
+        private readonly Button _btnElevatePow;
         private readonly TextBlock _lblRb0, _valRb0, _lblRb1, _valRb1, _lblRb2, _valRb2;
         private readonly StackPanel _powerEditBody, _blockSldTctl, _blockPowerAb;
         private readonly Grid _tunePresetTrack;
@@ -112,6 +114,8 @@ namespace HwCharge
 
             // 功耗
             _warnPowerNoAdmin = (Border)Root.FindName("WarnPowerNoAdmin");
+            _txtPowerWarn     = (TextBlock)Root.FindName("TxtPowerWarn");
+            _btnElevatePow    = (Button)Root.FindName("BtnElevatePow");
             _lblRb0           = (TextBlock)Root.FindName("LblRb0");
             _valRb0           = (TextBlock)Root.FindName("ValRb0");
             _lblRb1           = (TextBlock)Root.FindName("LblRb1");
@@ -469,13 +473,30 @@ namespace HwCharge
             bool hasDgpu = s.Capabilities.HasFlag(DeviceCapabilities.HasDiscreteGpu);
             bool isIntel = hasDgpu || (s.ProfileId != null && s.ProfileId.IndexOf("b760m", StringComparison.OrdinalIgnoreCase) >= 0);
 
-            _warnPowerNoAdmin.Visibility = s.IsElevated ? Visibility.Collapsed : Visibility.Visible;
-            _powerEditBody.Opacity = s.IsElevated ? 1.0 : 0.4;
-            _powerEditBody.IsEnabled = s.IsElevated;
-            _btnPowerReset.IsEnabled = s.IsElevated && !s.LowBatteryLocked;
-            _btnPowerApply.IsEnabled = s.IsElevated && !s.LowBatteryLocked && _tuningDirty;
-
             bool smuOk = (s.Smu != null && s.Smu.Ok);
+            bool canEditPower = s.IsElevated && smuOk;
+            if (!s.IsElevated)
+            {
+                _warnPowerNoAdmin.Visibility = Visibility.Visible;
+                _txtPowerWarn.Text = "需要管理员权限";
+                _btnElevatePow.Visibility = Visibility.Visible;
+            }
+            else if (!smuOk)
+            {
+                _warnPowerNoAdmin.Visibility = Visibility.Visible;
+                _txtPowerWarn.Text = "功耗墙驱动未就绪";
+                _btnElevatePow.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                _warnPowerNoAdmin.Visibility = Visibility.Collapsed;
+            }
+
+            _powerEditBody.Opacity = canEditPower ? 1.0 : 0.4;
+            _powerEditBody.IsEnabled = canEditPower;
+            _btnPowerReset.IsEnabled = canEditPower && !s.LowBatteryLocked;
+            _btnPowerApply.IsEnabled = canEditPower && !s.LowBatteryLocked && _tuningDirty;
+
             // 顶部真实回读行
             _lblRb0.Text = isIntel ? "PL1 回读" : "持续墙";
             _valRb0.Text = smuOk ? string.Format("{0:F0} W", s.Smu.StapmLimit) : "—";

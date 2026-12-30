@@ -2984,9 +2984,8 @@ namespace HwCharge
             }
 
             int phaseKey = (pulse != TrayPulseKind.None) ? (_trayAnimPhase % 6) : 0;
-            string key = (style == TrayIconStyle.Sparkline)
-                ? TrayIconRenderer.BuildSparklineCacheKey(cpuHist, shownCpu, hasError, KeepAwakeOn, darkTb, iconPx, tier, pulse, phaseKey)
-                : string.Format("R|{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}", shownCpu, hasError ? 1 : 0, KeepAwakeOn ? 1 : 0, darkTb ? 1 : 0, iconPx, (int)tier, (int)pulse, phaseKey);
+            // Sparkline 与 Ring（32px 含底缺口趋势 / <32px 回落趋势）统一纳入趋势窗口作为缓存键，确保每 2 秒真实左移刷新
+            string key = TrayIconRenderer.BuildSparklineCacheKey(style, cpuHist, shownCpu, hasError, KeepAwakeOn, darkTb, iconPx, tier, pulse, phaseKey);
 
             IntPtr nextHIcon = IntPtr.Zero;
             if (key != _lastIconKey)

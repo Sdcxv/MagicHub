@@ -192,7 +192,7 @@ namespace HwCharge
                 {
                     Height = 1,
                     Background = (Brush)_win.Resources["DividerBrush"],
-                    Margin = new Thickness(0, 6, 0, 6)
+                    Margin = new Thickness(0, 5, 0, 5)
                 });
             }
             host.Children.Add(new TextBlock
@@ -201,7 +201,7 @@ namespace HwCharge
                 FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = (Brush)_win.Resources["TextSecondary"],
-                Margin = new Thickness(0, 0, 0, 4)
+                Margin = new Thickness(0, 0, 0, 3)
             });
         }
 
@@ -232,7 +232,7 @@ namespace HwCharge
 
             for (int r = 0; r < rows; r++)
             {
-                g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(24) });
+                g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(22) });
                 int idxL = r * 2;
                 int idxR = r * 2 + 1;
 
@@ -394,9 +394,9 @@ namespace HwCharge
             Color accCol = (Color)_win.Resources["AccentColor"];
             Color gpuCol = (Color)_win.Resources["GpuColor"];
             if (hasDgpu)
-                Charts.DrawDualSeries(_thermSparkCanvas, s.TempHist, accCol, s.GpuTempHist, gpuCol, 20, 95, true, 320, 40, "°", (Brush)_win.Resources["TextMuted"], true);
+                Charts.DrawDualSeries(_thermSparkCanvas, s.TempHist, accCol, s.GpuTempHist, gpuCol, 20, 95, true, 320, 28, null, null, false);
             else
-                Charts.DrawSparkline(_thermSparkCanvas, s.TempHist, accCol, 20, 95, true, 320, 40, "°", (Brush)_win.Resources["TextMuted"], 1.7);
+                Charts.DrawSparkline(_thermSparkCanvas, s.TempHist, accCol, 20, 95, true, 320, 28, null, null, 1.7);
 
             // 1. 温度区在上
             _thermTempHost.Children.Clear();
@@ -498,7 +498,7 @@ namespace HwCharge
                     else
                         valText = f.DutyPct + "%";
 
-                    StackPanel fanRow = new StackPanel { Margin = new Thickness(0, i == 0 ? 0 : 6, 0, 0) };
+                    StackPanel fanRow = new StackPanel { Margin = new Thickness(0, i == 0 ? 0 : 4, 0, 0) };
                     Grid top = new Grid();
                     top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                     top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

@@ -67,7 +67,7 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="需要管理员权限" FontSize="12" Foreground="{DynamicResource WarnBrush}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="TxtPowerWarn" Grid.Column="0" Text="需要管理员权限" FontSize="12" Foreground="{DynamicResource WarnBrush}" VerticalAlignment="Center"/>
                         <Button x:Name="BtnElevatePow" Grid.Column="1" Style="{StaticResource FlatBtn}" MinHeight="24" Height="24" Padding="6,0" Foreground="{DynamicResource WarnBrush}">
                             <TextBlock Text="以管理员运行" FontSize="12" FontWeight="SemiBold"/>
                         </Button>
@@ -239,7 +239,7 @@
 
                 <!-- 交互式曲线画布（高 164dip，4 节点视觉 11px / 命中 24px，拖动浮出气泡，方向键微调） -->
                 <Grid Margin="0,2,0,8">
-                    <Canvas x:Name="FanCurveCanvas" Height="164" Background="Transparent" ClipToBounds="False" Focusable="True"/>
+                    <Canvas x:Name="FanCurveCanvas" Height="152" Background="Transparent" ClipToBounds="False" Focusable="True"/>
                 </Grid>
 
                 <CheckBox x:Name="ChkFanLinkPerf" Style="{StaticResource FluentSwitch}" Content="随性能档位联动" Margin="0,2,0,0"/>

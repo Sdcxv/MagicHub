@@ -158,33 +158,52 @@ namespace HwCharge
         }
 
         /// <summary>
-        /// 温和的幂次纵轴映射（0..100% 固定量程，无跳变）：
-        /// 解决 16/20/24px 仅 7-9px 高度下线性映射导致日常 3%-15% 负载完全贴底成死直线的问题。
+        /// 托盘趋势动态顶棚（下限 30%，上限 100%）：
+        /// - 日常 2%-25% 低负载时按 30% 顶棚铺开，每 2 秒左移波动肉眼清晰可见；
+        /// - 中高负载时平滑抬高至峰值×1.15（封顶 100%），高低对比直观不贴底也不挤顶。
         /// </summary>
-        private static int MapTrendPixelHeight(double pct, int sh)
+        private static double ComputeTrayScaleMax(double[] vals)
         {
-            if (sh <= 1) return 0;
-            double clamped = Math.Max(0.0, Math.Min(100.0, pct));
+            double peak = 0.0;
+            if (vals != null)
+            {
+                for (int i = 0; i < vals.Length; i++)
+                    if (vals[i] > peak) peak = vals[i];
+            }
+            if (peak >= 60.0) return 100.0;
+            return Math.Max(30.0, Math.Min(100.0, Math.Ceiling(peak * 1.15 / 5.0) * 5.0));
+        }
+
+        private static int MapTrendPixelHeight(double pct, double scaleMax, int sh)
+        {
+            if (sh <= 1 || scaleMax <= 0.1) return 0;
+            double clamped = Math.Max(0.0, Math.Min(scaleMax, pct));
             if (clamped < 0.5) return 0;
-            double norm = Math.Pow(clamped / 100.0, 0.58);
+            double norm = clamped / scaleMax;
             return Math.Max(1, Math.Min(sh - 1, (int)Math.Round(norm * (sh - 1))));
         }
 
-        public static string BuildSparklineCacheKey(double[] recentCpu, int currentCpu, bool hasError, bool keepAwake, bool darkTb, int iconPx, PerfTier tier, TrayPulseKind pulseKind, int animPhase)
+        public static string BuildSparklineCacheKey(TrayIconStyle style, double[] recentCpu, int currentCpu, bool hasError, bool keepAwake, bool darkTb, int iconPx, PerfTier tier, TrayPulseKind pulseKind, int animPhase)
         {
             int x0, cols, sy, sh;
             GetTrendGeometry(iconPx, out x0, out cols, out sy, out sh);
             int fallback = Math.Max(0, Math.Min(100, currentCpu));
             double[] vals = ExtractWindow(recentCpu, cols, fallback);
+            double scaleMax = ComputeTrayScaleMax(vals);
             char[] q = new char[cols];
             for (int i = 0; i < cols; i++)
             {
-                int hPx = MapTrendPixelHeight(vals[i], sh);
+                int hPx = MapTrendPixelHeight(vals[i], scaleMax, sh);
                 q[i] = (char)('0' + Math.Max(0, Math.Min(15, hPx)));
             }
             int phaseKey = (pulseKind != TrayPulseKind.None) ? (animPhase % 6) : 0;
-            return string.Format("QF|{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}",
-                new string(q), fallback, hasError ? 1 : 0, keepAwake ? 1 : 0, darkTb ? 1 : 0, iconPx, (int)pulseKind, phaseKey);
+            return string.Format("QF|{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}",
+                (int)style, new string(q), fallback, hasError ? 1 : 0, keepAwake ? 1 : 0, darkTb ? 1 : 0, iconPx, (int)pulseKind, phaseKey);
+        }
+
+        public static string BuildSparklineCacheKey(double[] recentCpu, int currentCpu, bool hasError, bool keepAwake, bool darkTb, int iconPx, PerfTier tier, TrayPulseKind pulseKind, int animPhase)
+        {
+            return BuildSparklineCacheKey(TrayIconStyle.Sparkline, recentCpu, currentCpu, hasError, keepAwake, darkTb, iconPx, tier, pulseKind, animPhase);
         }
 
         private static void DrawBitmapDigits3x5(Bitmap bmp, string txt, int y0, Color col)
@@ -225,11 +244,12 @@ namespace HwCharge
             Color lineCol = Color.FromArgb(lineAlpha, baseCol);
             Color fillCol = Color.FromArgb(fillAlpha, baseCol);
 
+            double scaleMax = ComputeTrayScaleMax(vals);
             int botY = sy + sh - 1;
             int[] ys = new int[n];
             for (int i = 0; i < n; i++)
             {
-                int py = botY - MapTrendPixelHeight(vals[i], sh);
+                int py = botY - MapTrendPixelHeight(vals[i], scaleMax, sh);
                 ys[i] = Math.Max(sy, Math.Min(botY, py));
             }
 

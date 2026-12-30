@@ -69,8 +69,8 @@
                        TextTrimming="CharacterEllipsis"/>
         </Grid>
 
-        <!-- 紧凑波形（34px 高，紧致动态量程，StreamGeometry + Freeze） -->
-        <Canvas x:Name="HeroSparkCanvas" Grid.Row="2" Height="34" ClipToBounds="True" Margin="0,2,0,2"/>
+        <!-- 紧凑波形（28px 高，紧致动态量程，不挤占下方控件预算） -->
+        <Canvas x:Name="HeroSparkCanvas" Grid.Row="2" Height="28" ClipToBounds="True" Margin="0,2,0,2"/>
 
         <!-- 图例 + GPU 限速琥珀标签（未限速时折叠） -->
         <Grid x:Name="HeroLegendRow" Grid.Row="3" Margin="0,4,0,0" Visibility="Collapsed">
@@ -137,8 +137,9 @@
         </Grid>
     </Border>
 
-    <!-- 3. 设备控制行 + 快捷开关区 -->
-    <StackPanel Grid.Row="3" VerticalAlignment="Top">
+    <!-- 3. 设备控制行 + 快捷开关区（自带细滚动条兜底，防止无权限条或外接 DDC 出现时裁切底部档位） -->
+    <ScrollViewer Grid.Row="3" Style="{StaticResource SlimScrollViewer}" Padding="0">
+    <StackPanel VerticalAlignment="Top">
         <!-- 3A. 机箱风扇行（≤3 项：右侧紧凑分段，B760M） -->
         <Grid x:Name="RowChassisFan" Margin="0,0,0,10" Visibility="Collapsed">
             <Grid.ColumnDefinitions>
@@ -287,6 +288,7 @@
         <CheckBox x:Name="ChkAwakeSolo" Style="{StaticResource FluentSwitch}" Content="保持亮屏"
                   Margin="0,2,0,0" Visibility="Collapsed"/>
     </StackPanel>
+    </ScrollViewer>
 
     <!-- 4. 底部性能档位（紧贴 Dock 上方） -->
     <Border x:Name="PerfTierBlock" Grid.Row="4" BorderBrush="{DynamicResource DividerBrush}"
