@@ -939,6 +939,7 @@ namespace HwCharge
                 }
             }
             if (t.SocTempC > 0)                    temps.Add(new KeyValuePair<string, int>("供电模块", t.SocTempC));
+            if (t.MemTempC > 0)                    temps.Add(new KeyValuePair<string, int>("内存", t.MemTempC));
             if (t.BoardTempC > 0)                  temps.Add(new KeyValuePair<string, int>("主板", t.BoardTempC));
             temps.Sort(delegate(KeyValuePair<string, int> a, KeyValuePair<string, int> b) { return b.Value.CompareTo(a.Value); });
 

@@ -359,41 +359,38 @@
                 <!-- 桌面供电详情（处理器 + 独立显卡 + 占比横条） -->
                 <Grid x:Name="PanelDesktopPowerDetail" Visibility="Collapsed">
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="0.9*"/>
+                        <RowDefinition Height="0.95*"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition x:Name="RowDeskGpuPower" Height="1.15*"/>
                     </Grid.RowDefinitions>
 
                     <StackPanel Grid.Row="0" VerticalAlignment="Center">
-                        <TextBlock Text="功耗限制" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,9"/>
+                        <TextBlock Text="功耗限制" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,7"/>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="14"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
-                            <StackPanel Grid.Row="0" Grid.Column="0">
+                            <StackPanel Grid.Column="0">
                                 <TextBlock x:Name="LblDeskPl1" Text="持续" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                                <TextBlock x:Name="MDeskPl1" Text="--" FontSize="15" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                <TextBlock x:Name="MDeskPl1" Text="--" FontSize="13" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                                            Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
                             </StackPanel>
-                            <StackPanel Grid.Row="0" Grid.Column="1">
+                            <StackPanel Grid.Column="1">
                                 <TextBlock x:Name="LblDeskPl2" Text="瞬时" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                                <TextBlock x:Name="MDeskPl2" Text="--" FontSize="15" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                <TextBlock x:Name="MDeskPl2" Text="--" FontSize="13" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                                            Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
                             </StackPanel>
-                            <StackPanel Grid.Row="2" Grid.Column="0">
+                            <StackPanel Grid.Column="2">
                                 <TextBlock Text="慢速" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                                <TextBlock x:Name="MDeskPl3" Text="--" FontSize="15" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                <TextBlock x:Name="MDeskPl3" Text="--" FontSize="13" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                                            Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
                             </StackPanel>
-                            <StackPanel Grid.Row="2" Grid.Column="1">
+                            <StackPanel Grid.Column="3">
                                 <TextBlock Text="温度墙" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                                <TextBlock x:Name="MDeskPl4" Text="--" FontSize="15" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                <TextBlock x:Name="MDeskPl4" Text="--" FontSize="13" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
                                            Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
                             </StackPanel>
                         </Grid>
