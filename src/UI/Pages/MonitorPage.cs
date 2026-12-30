@@ -827,6 +827,7 @@ namespace HwCharge
             nicItems.Add(new KvItem("类型", string.IsNullOrEmpty(s.Telemetry.NetKind) ? "离线" : s.Telemetry.NetKind));
             if (s.Telemetry.NetConnected && s.Telemetry.NetLinkMbps > 0)
                 nicItems.Add(new KvItem("协商速率", s.Telemetry.NetLinkMbps + " Mbps"));
+            nicItems.Add(new KvItem("实时下行", FormatKBs(s.Telemetry.NetDownKBs)));
             nicItems.Add(new KvItem("实时上行", FormatKBs(s.Telemetry.NetUpKBs)));
             nicItems.Add(new KvItem("下行峰值", FormatKBs(_netDownPeakKBs)));
             nicItems.Add(new KvItem("上行峰值", FormatKBs(_netUpPeakKBs)));
