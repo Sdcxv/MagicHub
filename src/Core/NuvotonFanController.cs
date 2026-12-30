@@ -56,6 +56,9 @@ namespace HwCharge
         private readonly string[] _labels;
         private readonly byte[] _origModeBytes = new byte[CHANNEL_COUNT];
         private readonly bool[] _modeSaved = new bool[CHANNEL_COUNT];
+        private int _lastSysTempC = -1;
+
+        public int LastSysTempC { get { return _lastSysTempC; } }
 
         private NuvotonFanController(
             IRing0Bus bus,
@@ -297,6 +300,13 @@ namespace HwCharge
                     FanChannelSample s = new FanChannelSample(id, _labels[i], rpm, dutyPct, !isPump);
                     s.IsPump = isPump;
                     list.Add(s);
+                }
+                // 白名单只读主板 SYSTIN（bank 0x00, reg 0x27，忽略悬空 AUXTIN0..4 与 115C MON2..4）
+                byte rawSysT;
+                if (ReadHwmReg(0x0027, out rawSysT))
+                {
+                    int tc = (sbyte)rawSysT;
+                    if (tc >= 10 && tc <= 105) _lastSysTempC = tc;
                 }
             }
             return list;

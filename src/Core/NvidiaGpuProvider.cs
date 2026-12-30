@@ -13,6 +13,7 @@ namespace HwCharge
         private const int NVML_ERROR_NO_PERMISSION = 4;
         private const int NVML_TEMPERATURE_GPU = 0;
         private const int NVML_CLOCK_GRAPHICS = 0;
+        private const int NVML_CLOCK_MEM = 2;
 
         private static readonly string[] NvmlCandidatePaths = new string[]
         {
@@ -81,6 +82,9 @@ namespace HwCharge
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         private delegate int NvmlSetDefaultFanSpeedV2Fn(IntPtr device, uint fan);
 
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int NvmlGetUlongFn(IntPtr device, out ulong val);
+
         private readonly object _lock = new object();
         private IntPtr _hMod = IntPtr.Zero;
         private bool _inited;
@@ -94,6 +98,8 @@ namespace HwCharge
         private NvmlGetNameFn _fnName;
         private NvmlGetTempFn _fnTemp;
         private NvmlGetUintFn _fnPower;
+        private NvmlGetUintFn _fnPowerLimit;
+        private NvmlGetUlongFn _fnThrottle;
         private NvmlGetUtilFn _fnUtil;
         private NvmlGetMemFn _fnMem;
         private NvmlGetClockFn _fnClock;
@@ -147,6 +153,8 @@ namespace HwCharge
                     _fnName = LoadProc<NvmlGetNameFn>(_hMod, "nvmlDeviceGetName", null);
                     _fnTemp = LoadProc<NvmlGetTempFn>(_hMod, "nvmlDeviceGetTemperature", null);
                     _fnPower = LoadProc<NvmlGetUintFn>(_hMod, "nvmlDeviceGetPowerUsage", null);
+                    _fnPowerLimit = LoadProc<NvmlGetUintFn>(_hMod, "nvmlDeviceGetEnforcedPowerLimit", "nvmlDeviceGetPowerManagementLimit");
+                    _fnThrottle = LoadProc<NvmlGetUlongFn>(_hMod, "nvmlDeviceGetCurrentClocksThrottleReasons", null);
                     _fnUtil = LoadProc<NvmlGetUtilFn>(_hMod, "nvmlDeviceGetUtilizationRates", null);
                     _fnMem = LoadProc<NvmlGetMemFn>(_hMod, "nvmlDeviceGetMemoryInfo", null);
                     _fnClock = LoadProc<NvmlGetClockFn>(_hMod, "nvmlDeviceGetClockInfo", null);
@@ -241,6 +249,19 @@ namespace HwCharge
                     {
                         sample.PowerWatts = val / 1000.0;
                     }
+                    if (_fnPowerLimit != null && _fnPowerLimit(_primaryDevice, out val) == NVML_SUCCESS && val > 10000)
+                    {
+                        sample.PowerLimitWatts = val / 1000.0;
+                    }
+                    if (_fnThrottle != null)
+                    {
+                        ulong tr;
+                        if (_fnThrottle(_primaryDevice, out tr) == NVML_SUCCESS)
+                        {
+                            if ((tr & 0x60UL) != 0) sample.ThrottleHint = "温控限频";
+                            else if ((tr & 0x04UL) != 0) sample.ThrottleHint = "功耗上限";
+                        }
+                    }
 
                     NvmlUtilization util;
                     if (_fnUtil != null && _fnUtil(_primaryDevice, out util) == NVML_SUCCESS)
@@ -261,6 +282,10 @@ namespace HwCharge
                         if (_fnClock(_primaryDevice, NVML_CLOCK_GRAPHICS, out clk) == NVML_SUCCESS)
                         {
                             sample.CoreClockMHz = (int)clk;
+                        }
+                        if (_fnClock(_primaryDevice, NVML_CLOCK_MEM, out clk) == NVML_SUCCESS)
+                        {
+                            sample.MemoryClockMHz = (int)clk;
                         }
                     }
 

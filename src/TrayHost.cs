@@ -126,6 +126,9 @@ namespace HwCharge
         private GpuSample _lastPrimaryGpu;
         private List<FanChannelSample> _lastFans;
         private DateTime _lastFanTickUtc = DateTime.MinValue;
+        private DateTime _lastDimmTempUtc = DateTime.MinValue;
+        private int _lastDimmTempC = -1;
+        private int _lastSysBoardTempC = -1;
         private bool _hotplugProbePending;
 
         private int _lastFastCpuLoad = 0;
@@ -1071,6 +1074,10 @@ namespace HwCharge
                     int m600T2 = Hw.MorefineFan.LastTemp2C;
                     if (m600T2 > 0 && m600T2 < 130) tele.BoardTempC = m600T2;
                 }
+                if (tele.BoardTempC <= 0 && _lastSysBoardTempC > 0)
+                    tele.BoardTempC = _lastSysBoardTempC;
+                if (tele.MemTempC <= 0 && _lastDimmTempC > 0)
+                    tele.MemTempC = _lastDimmTempC;
                 LastTelemetry = tele;
                 bool canRefreshLimits = SmuTuner.IsInitialized || (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits);
                 if (canRefreshLimits && (now - _lastSmuRefreshUtc).TotalSeconds >= 4.0)
@@ -1427,6 +1434,55 @@ namespace HwCharge
             NotifyUiUpdated();
         }
 
+        public List<FanCurvePoint> GetActiveFanCurve(FanPreset preset)
+        {
+            List<FanCurvePoint> custom = SettingsStore.GetCustomFanCurve(preset);
+            if (custom != null && custom.Count >= 2) return custom;
+            return FanCurveEngine.GetDefaultCurve(preset, "Cpu");
+        }
+
+        public void SetCustomFanCurve(FanPreset preset, List<FanCurvePoint> pts)
+        {
+            if (pts == null || pts.Count < 2) return;
+            SettingsStore.SaveCustomFanCurve(preset, pts);
+            if (Hw != null && Hw.FanService != null)
+            {
+                Hw.FanService.ApplyCustomCurve(preset, pts);
+            }
+            ShowNotice("已更新风扇曲线", false);
+            NotifyUiUpdated();
+        }
+
+        public void ResetCustomFanCurve(FanPreset preset)
+        {
+            SettingsStore.ClearCustomFanCurve(preset);
+            if (Hw != null && Hw.FanService != null)
+            {
+                Hw.FanService.ApplyPreset(preset);
+            }
+            ShowNotice("已还原默认曲线", false);
+            NotifyUiUpdated();
+        }
+
+        public double ComputeSystemMaxTempC(double cpuT, double gpuT)
+        {
+            double best = Math.Max(cpuT, gpuT);
+            if (_lastSysBoardTempC > best) best = _lastSysBoardTempC;
+            if (_lastDimmTempC > best) best = _lastDimmTempC;
+            if (LastTelemetry.BoardTempC > best) best = LastTelemetry.BoardTempC;
+            if (LastTelemetry.MemTempC > best) best = LastTelemetry.MemTempC;
+            List<PhysicalDiskSmartSample> smarts = _lastSmarts;
+            if (smarts != null)
+            {
+                for (int i = 0; i < smarts.Count; i++)
+                {
+                    if (smarts[i] != null && smarts[i].TempC > best && smarts[i].TempC < 110)
+                        best = smarts[i].TempC;
+                }
+            }
+            return best;
+        }
+
         public void CycleFanPresetAsync()
         {
             FanPreset next = (CurrentFanPreset == FanPreset.Silent) ? FanPreset.Normal
@@ -1580,6 +1636,22 @@ namespace HwCharge
                         }
                     }
                     _lastFans = fans;
+                    if (Hw.NuvotonFans != null && Hw.NuvotonFans.LastSysTempC > 0)
+                        _lastSysBoardTempC = Hw.NuvotonFans.LastSysTempC;
+                }
+            }
+            catch { }
+
+            // PawnIO SmbusI801 内存温度（4 秒缓存，与 HWiNFO 共用 Global\Access_SMBUS.HTP.Method 锁）
+            try
+            {
+                if (WinRing0Bus.Instance.HasSmbus && (_lastDimmTempUtc == DateTime.MinValue || (nowUtc - _lastDimmTempUtc).TotalSeconds >= 4.0))
+                {
+                    _lastDimmTempUtc = nowUtc;
+                    int dimmT;
+                    string dimmDetail;
+                    if (WinRing0Bus.Instance.TryReadDimmMaxTempC(out dimmT, out dimmDetail) && dimmT > 0)
+                        _lastDimmTempC = dimmT;
                 }
             }
             catch { }
@@ -1604,7 +1676,9 @@ namespace HwCharge
                     {
                         _lastFanTickUtc = nowUtc;
                         double gpuT = (_lastPrimaryGpu != null && _lastPrimaryGpu.TempC > 0) ? (double)_lastPrimaryGpu.TempC : -1.0;
-                        Hw.FanService.Tick(cpuTempC > 0 ? (double)cpuTempC : -1.0, gpuT, dt);
+                        double cT = cpuTempC > 0 ? (double)cpuTempC : -1.0;
+                        double sysMaxT = ComputeSystemMaxTempC(cT, gpuT);
+                        Hw.FanService.Tick(cT, gpuT, sysMaxT, dt);
                     }
                 }
             }

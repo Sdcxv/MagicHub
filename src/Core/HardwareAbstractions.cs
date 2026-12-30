@@ -63,12 +63,15 @@ namespace HwCharge
         public int TempC = -1;
         public int HotspotTempC = -1;
         public double PowerWatts = -1;
+        public double PowerLimitWatts = -1;
         public int VramUsedMb;
         public int VramTotalMb;
         public int CoreClockMHz = 0;
+        public int MemoryClockMHz = 0;
         public int CoreVoltageMv = 0;
         public int FanRpm = -1;
         public int FanDutyPct = -1;
+        public string ThrottleHint = "";
         public bool FromAfterburner = false;
     }
 

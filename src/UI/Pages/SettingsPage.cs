@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -32,17 +33,22 @@ namespace HwCharge
         private bool _hasFanTab = false;
 
         // --- 子切页 3：风扇 ---
-        private readonly Button _btnFanSilent, _btnFanNormal, _btnFanPerf, _btnFanRestoreAuto;
+        private readonly Button _btnFanSilent, _btnFanNormal, _btnFanPerf, _btnFanRestoreAuto, _btnFanResetCurve;
         private readonly Ellipse _dotFanSilent, _dotFanNormal, _dotFanPerf;
         private readonly Border _fanSrcSegBorder;
         private readonly Grid _fanSrcTrack;
         private readonly TranslateTransform _fanSrcPillTx;
-        private readonly TextBlock _lblFanSrcCpu, _lblFanSrcGpu, _lblFanSrcMax;
+        private readonly TextBlock _lblFanSrcCpu, _lblFanSrcGpu, _lblFanSrcMax, _lblFanSrcSys;
         private readonly Canvas _fanCurveCanvas;
         private readonly CheckBox _chkFanLinked;
         private readonly StackPanel _fanChannelsHost;
         private readonly TextBlock _txtFanChannelsEmpty;
         private int _lastFanSrcIdx = -1;
+        private int _dragNodeIdx = -1;
+        private List<FanCurvePoint> _dragCurvePts;
+        private FanPreset _dragPreset;
+        private double _lastFanLiveT = -1.0;
+        private Color _lastFanLiveColor;
 
         public int ActiveTab { get { return _activeTab; } }
 
@@ -352,19 +358,27 @@ namespace HwCharge
             _lblFanSrcCpu        = (TextBlock)Root.FindName("LblFanSrcCpu");
             _lblFanSrcGpu        = (TextBlock)Root.FindName("LblFanSrcGpu");
             _lblFanSrcMax        = (TextBlock)Root.FindName("LblFanSrcMax");
+            _lblFanSrcSys        = (TextBlock)Root.FindName("LblFanSrcSys");
             _fanCurveCanvas      = (Canvas)Root.FindName("FanCurveCanvas");
             _chkFanLinked        = (CheckBox)Root.FindName("ChkFanLinked");
             _btnFanRestoreAuto   = (Button)Root.FindName("BtnFanRestoreAuto");
+            _btnFanResetCurve    = (Button)Root.FindName("BtnFanResetCurve");
             _fanChannelsHost     = (StackPanel)Root.FindName("FanChannelsHost");
             _txtFanChannelsEmpty = (TextBlock)Root.FindName("TxtFanChannelsEmpty");
 
             _fanSrcTrack.SizeChanged += delegate
             {
-                if (_lastFanSrcIdx >= 0) PanelWindow.MoveSegmentedPill(_fanSrcTrack, _fanSrcPillTx, 3, _lastFanSrcIdx, false, 104.0);
+                if (_lastFanSrcIdx >= 0) PanelWindow.MoveSegmentedPill(_fanSrcTrack, _fanSrcPillTx, 4, _lastFanSrcIdx, false, 144.0);
             };
             ((Button)Root.FindName("BtnFanSrcCpu")).Click += delegate { _host.SetFanTempSource(FanTempSourceMode.Cpu); };
             ((Button)Root.FindName("BtnFanSrcGpu")).Click += delegate { _host.SetFanTempSource(FanTempSourceMode.Gpu); };
             ((Button)Root.FindName("BtnFanSrcMax")).Click += delegate { _host.SetFanTempSource(FanTempSourceMode.MaxCpuGpu); };
+            ((Button)Root.FindName("BtnFanSrcSys")).Click += delegate { _host.SetFanTempSource(FanTempSourceMode.SystemMax); };
+            _btnFanResetCurve.Click += delegate { _host.ResetCustomFanCurve(_host.CurrentFanPreset); };
+
+            _fanCurveCanvas.MouseLeftButtonDown += OnFanCurveMouseDown;
+            _fanCurveCanvas.MouseMove           += OnFanCurveMouseMove;
+            _fanCurveCanvas.MouseLeftButtonUp   += OnFanCurveMouseUp;
 
             _btnFanSilent.Click      += delegate { _host.SetFanPresetAsync(FanPreset.Silent); };
             _btnFanNormal.Click      += delegate { _host.SetFanPresetAsync(FanPreset.Normal); };
@@ -701,28 +715,39 @@ namespace HwCharge
             bool hasDgpu = (s.PrimaryGpu != null && s.PrimaryGpu.IsDiscrete);
             _fanSrcSegBorder.Visibility = hasDgpu ? Visibility.Visible : Visibility.Collapsed;
             int srcIdx = (s.FanTempSource == FanTempSourceMode.Cpu) ? 0
-                       : (s.FanTempSource == FanTempSourceMode.Gpu) ? 1 : 2;
+                       : (s.FanTempSource == FanTempSourceMode.Gpu) ? 1
+                       : (s.FanTempSource == FanTempSourceMode.SystemMax) ? 3 : 2;
             if (hasDgpu)
             {
                 bool animSrc = (_lastFanSrcIdx >= 0 && _lastFanSrcIdx != srcIdx && _win.IsVisible && PanelWindow.AnimationsAllowed);
-                PanelWindow.MoveSegmentedPill(_fanSrcTrack, _fanSrcPillTx, 3, srcIdx, animSrc, 104.0);
+                PanelWindow.MoveSegmentedPill(_fanSrcTrack, _fanSrcPillTx, 4, srcIdx, animSrc, 144.0);
                 _lastFanSrcIdx = srcIdx;
                 SetSegText(_lblFanSrcCpu, srcIdx == 0, pri, sec);
                 SetSegText(_lblFanSrcGpu, srcIdx == 1, pri, sec);
                 SetSegText(_lblFanSrcMax, srcIdx == 2, pri, sec);
+                SetSegText(_lblFanSrcSys, srcIdx == 3, pri, sec);
             }
 
             // 实时工作温度按所选参考源决定
             double cpuT = (s.Telemetry.CpuTempC > 0) ? (double)s.Telemetry.CpuTempC : -1.0;
             double gpuT = (hasDgpu && s.PrimaryGpu.TempC > 0) ? (double)s.PrimaryGpu.TempC : -1.0;
+            double sysMaxT = _host.ComputeSystemMaxTempC(cpuT, gpuT);
             double liveT = (s.FanTempSource == FanTempSourceMode.Cpu) ? cpuT
                          : (s.FanTempSource == FanTempSourceMode.Gpu) ? (gpuT > 0 ? gpuT : cpuT)
-                                                                       : Math.Max(cpuT, gpuT);
+                         : (s.FanTempSource == FanTempSourceMode.SystemMax) ? sysMaxT
+                                                                            : Math.Max(cpuT, gpuT);
 
-            List<FanCurvePoint> curvePts = FanCurveEngine.GetDefaultCurve(s.FanPreset, "Cpu");
+            List<FanCurvePoint> curvePts = (_dragNodeIdx >= 0 && _dragCurvePts != null)
+                ? _dragCurvePts
+                : _host.GetActiveFanCurve(s.FanPreset);
+            bool hasCustomCurve = (SettingsStore.GetCustomFanCurve(s.FanPreset) != null);
+            _btnFanResetCurve.Visibility = hasCustomCurve ? Visibility.Visible : Visibility.Collapsed;
+
             Color liveColor = (gpuT >= cpuT && gpuT > 0 && s.FanTempSource != FanTempSourceMode.Cpu)
                 ? (Color)_win.Resources["GpuTempColor"]
                 : (Color)_win.Resources["WarnColor"];
+            _lastFanLiveT = liveT;
+            _lastFanLiveColor = liveColor;
             Charts.DrawFanCurveChart(
                 _fanCurveCanvas,
                 curvePts,
@@ -1116,6 +1141,89 @@ namespace HwCharge
             dot.Visibility  = selected ? Visibility.Visible : Visibility.Collapsed;
             if (selected && !wasVisible && _win.IsVisible && PanelWindow.AnimationsAllowed)
                 FluentAnim.PopIn(dot, true, 200);
+        }
+
+        private void OnFanCurveMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            List<FanCurvePoint> src = _host.GetActiveFanCurve(_host.CurrentFanPreset);
+            if (src == null || src.Count < 2) return;
+
+            double w = _fanCurveCanvas.ActualWidth > 40 ? _fanCurveCanvas.ActualWidth : 308.0;
+            double h = _fanCurveCanvas.ActualHeight > 30 ? _fanCurveCanvas.ActualHeight : 64.0;
+            const double padL = 28.0, padR = 10.0, padT = 10.0, padB = 15.0;
+            double plotW = Math.Max(40.0, w - padL - padR);
+            double plotH = Math.Max(30.0, h - padT - padB);
+
+            Point pos = e.GetPosition(_fanCurveCanvas);
+            int bestIdx = -1;
+            double bestDist = 26.0;
+            for (int i = 0; i < src.Count; i++)
+            {
+                double nx = padL + ((src[i].TempC - 30.0) / 70.0) * plotW;
+                double ny = padT + (1.0 - src[i].DutyPct / 100.0) * plotH;
+                double d = Math.Sqrt((pos.X - nx) * (pos.X - nx) + (pos.Y - ny) * (pos.Y - ny));
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    bestIdx = i;
+                }
+            }
+            if (bestIdx < 0) return;
+
+            _dragPreset = _host.CurrentFanPreset;
+            _dragCurvePts = new List<FanCurvePoint>(src.Count);
+            for (int i = 0; i < src.Count; i++)
+                _dragCurvePts.Add(new FanCurvePoint(src[i].TempC, src[i].DutyPct));
+            _dragNodeIdx = bestIdx;
+            _fanCurveCanvas.CaptureMouse();
+            UpdateDraggedFanNode(pos.Y, plotH, padT);
+            e.Handled = true;
+        }
+
+        private void OnFanCurveMouseMove(object sender, MouseEventArgs e)
+        {
+            if (_dragNodeIdx < 0 || _dragCurvePts == null) return;
+            double h = _fanCurveCanvas.ActualHeight > 30 ? _fanCurveCanvas.ActualHeight : 64.0;
+            const double padT = 10.0, padB = 15.0;
+            double plotH = Math.Max(30.0, h - padT - padB);
+            UpdateDraggedFanNode(e.GetPosition(_fanCurveCanvas).Y, plotH, padT);
+        }
+
+        private void OnFanCurveMouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (_dragNodeIdx < 0 || _dragCurvePts == null) return;
+            List<FanCurvePoint> committed = _dragCurvePts;
+            FanPreset preset = _dragPreset;
+            _dragNodeIdx = -1;
+            _dragCurvePts = null;
+            _fanCurveCanvas.ReleaseMouseCapture();
+            _host.SetCustomFanCurve(preset, committed);
+            e.Handled = true;
+        }
+
+        private void UpdateDraggedFanNode(double mouseY, double plotH, double padT)
+        {
+            if (_dragNodeIdx < 0 || _dragCurvePts == null || _dragNodeIdx >= _dragCurvePts.Count) return;
+            double norm = 1.0 - (mouseY - padT) / plotH;
+            int duty = (int)Math.Round(norm * 100.0);
+            int minD = (_dragNodeIdx > 0) ? _dragCurvePts[_dragNodeIdx - 1].DutyPct : 15;
+            int maxD = (_dragNodeIdx + 1 < _dragCurvePts.Count) ? _dragCurvePts[_dragNodeIdx + 1].DutyPct : 100;
+            if (duty < minD) duty = minD;
+            if (duty > maxD) duty = maxD;
+            if (duty < 15) duty = 15;
+            if (duty > 100) duty = 100;
+            _dragCurvePts[_dragNodeIdx].DutyPct = duty;
+
+            Charts.DrawFanCurveChart(
+                _fanCurveCanvas,
+                _dragCurvePts,
+                _lastFanLiveT,
+                (Color)_win.Resources["AccentColor"],
+                _lastFanLiveColor,
+                (Brush)_win.Resources["DividerBrush"],
+                (Brush)_win.Resources["TextMuted"],
+                (Brush)_win.Resources["PanelBg"],
+                308.0, 68.0);
         }
 
         private static void SetSegText(TextBlock tb, bool active, Brush activeBrush, Brush idleBrush)

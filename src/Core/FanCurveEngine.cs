@@ -15,7 +15,8 @@ namespace HwCharge
     {
         Cpu = 0,
         Gpu = 1,
-        MaxCpuGpu = 2
+        MaxCpuGpu = 2,
+        SystemMax = 3
     }
 
     internal sealed class FanCurveConfig

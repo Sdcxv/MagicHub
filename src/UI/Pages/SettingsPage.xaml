@@ -348,14 +348,15 @@
                 </Button>
             </Grid>
 
-            <!-- 2. 可视化温控曲线卡（右上可切参考源：CPU | GPU | 高值） -->
+            <!-- 2. 可视化温控曲线卡（右上可切参考源：CPU | GPU | 高值 | 整机，支持直接拖动节点调速） -->
             <Border Grid.Row="1" Style="{StaticResource CardBorder}" Padding="10,7,10,5" Margin="0,0,0,7">
                 <StackPanel>
                     <Grid Margin="0,0,0,3">
                         <TextBlock Text="温控曲线" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
                         <Border x:Name="FanSrcSegBorder" Style="{StaticResource SegTrack}" Height="22" Padding="2" HorizontalAlignment="Right">
-                            <Grid x:Name="FanSrcTrack" Width="108">
+                            <Grid x:Name="FanSrcTrack" Width="148">
                                 <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="*"/>
@@ -368,10 +369,11 @@
                                 <Button x:Name="BtnFanSrcCpu" Grid.Column="0" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblFanSrcCpu" Text="CPU" FontSize="10"/></Button>
                                 <Button x:Name="BtnFanSrcGpu" Grid.Column="1" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblFanSrcGpu" Text="GPU" FontSize="10"/></Button>
                                 <Button x:Name="BtnFanSrcMax" Grid.Column="2" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblFanSrcMax" Text="高值" FontSize="10"/></Button>
+                                <Button x:Name="BtnFanSrcSys" Grid.Column="3" Style="{StaticResource SegBtn}"><TextBlock x:Name="LblFanSrcSys" Text="整机" FontSize="10"/></Button>
                             </Grid>
                         </Border>
                     </Grid>
-                    <Canvas x:Name="FanCurveCanvas" Height="64" ClipToBounds="True"/>
+                    <Canvas x:Name="FanCurveCanvas" Height="64" ClipToBounds="True" Background="Transparent" Cursor="Hand" ToolTip="拖动曲线节点可微调转速"/>
                 </StackPanel>
             </Border>
 
@@ -382,7 +384,10 @@
                     <Border Height="1" Background="{DynamicResource DividerBrush}" Margin="0,5,0,5"/>
                     <Grid>
                         <TextBlock Text="风扇接管" FontSize="12" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
-                        <Button x:Name="BtnFanRestoreAuto" Style="{StaticResource ActionBtn}" Content="恢复自动" Height="22" Padding="10,0" FontSize="10.5" HorizontalAlignment="Right"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button x:Name="BtnFanResetCurve" Style="{StaticResource FlatBtn}" Content="重置曲线" Height="22" Padding="6,0" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" Margin="0,0,6,0" Visibility="Collapsed"/>
+                            <Button x:Name="BtnFanRestoreAuto" Style="{StaticResource ActionBtn}" Content="恢复自动" Height="22" Padding="10,0" FontSize="10.5"/>
+                        </StackPanel>
                     </Grid>
                 </StackPanel>
             </Border>

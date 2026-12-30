@@ -1590,7 +1590,7 @@ namespace HwCharge
                             lower.Contains("wireguard") || lower.Contains("tap-") || lower.Contains("bluetooth") ||
                             lower.Contains("zerotier") || lower.Contains("hamachi") || lower.Contains("radmin") ||
                             lower.Contains("openvpn") || lower.Contains("loopback") || lower.Contains("npcap") ||
-                            lower.Contains("rndis"))
+                            lower.Contains("rndis") || lower.Contains("xbox"))
                             continue;
 
                         string id = nic.Id ?? name;

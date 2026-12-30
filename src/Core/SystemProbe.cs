@@ -255,7 +255,16 @@ namespace HwCharge
                         }
                         else
                         {
+                            nct.ReadFans();
                             sb.Append(nct.ReadChipSummary());
+                            if (nct.LastSysTempC > 0)
+                                sb.AppendLine(string.Format("SYSTIN (Board): {0} C", nct.LastSysTempC));
+                        }
+                        int dimmMaxT;
+                        string dimmDetail;
+                        if (bus.TryReadDimmMaxTempC(out dimmMaxT, out dimmDetail))
+                        {
+                            sb.AppendLine(string.Format("SMBus DIMM Temp: max {0} C ({1})", dimmMaxT, dimmDetail));
                         }
                     }
                     catch (Exception ex)

@@ -123,7 +123,7 @@ Write-Host ("  -> {0} ({1:N0} bytes)" -f $guiOut, (Get-Item $guiOut).Length) -Fo
 
 # Copy optional native helper modules from native/ into bin/ if present
 $nativeDir = Join-Path $PSScriptRoot 'native'
-foreach ($nat in @('IntelMSR.bin', 'WinRing0x64.dll', 'WinRing0x64.sys', 'libryzenadj.dll')) {
+foreach ($nat in @('IntelMSR.bin', 'LpcIO.bin', 'SmbusI801.bin', 'WinRing0x64.dll', 'WinRing0x64.sys', 'libryzenadj.dll')) {
     $srcNat = Join-Path $nativeDir $nat
     if (Test-Path $srcNat) {
         Copy-Item $srcNat (Join-Path $binDir $nat) -Force

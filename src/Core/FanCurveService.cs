@@ -166,9 +166,7 @@ namespace HwCharge
             lock (_lock)
             {
                 TempSourceMode = mode;
-                string ts = (mode == FanTempSourceMode.Cpu) ? "CpuPkg"
-                          : (mode == FanTempSourceMode.Gpu) ? "GpuCore"
-                                                            : "MaxCpuGpu";
+                string ts = ModeToTempSource(mode);
                 List<string> keys = new List<string>(_tempSources.Keys);
                 for (int i = 0; i < keys.Count; i++)
                 {
@@ -182,6 +180,14 @@ namespace HwCharge
                 }
                 _lastAppliedDuty.Clear();
             }
+        }
+
+        private static string ModeToTempSource(FanTempSourceMode mode)
+        {
+            if (mode == FanTempSourceMode.Cpu) return "CpuPkg";
+            if (mode == FanTempSourceMode.Gpu) return "GpuCore";
+            if (mode == FanTempSourceMode.SystemMax) return "SystemMax";
+            return "MaxCpuGpu";
         }
 
         private void HookLifecycleEvents()
@@ -248,9 +254,7 @@ namespace HwCharge
                     // 主板 SuperIO 测速空口（0 RPM）跳过手动接管，保持 BIOS 原生自动模式
                     if (fan.Id.StartsWith("lpc/nct/", StringComparison.OrdinalIgnoreCase) && fan.Rpm == 0) continue;
                     string group = InferGroup(fan, spec);
-                    string tempSource = (TempSourceMode == FanTempSourceMode.Cpu) ? "CpuPkg"
-                                      : (TempSourceMode == FanTempSourceMode.Gpu) ? "GpuCore"
-                                                                                  : "MaxCpuGpu";
+                    string tempSource = ModeToTempSource(TempSourceMode);
                     int minDuty = (spec != null && spec.MinDutyPct >= 0 && spec.MinDutyPct <= 100)
                         ? spec.MinDutyPct
                         : (group == "Gpu" ? 30 : 25);
@@ -322,6 +326,17 @@ namespace HwCharge
 
         public void ApplyPreset(FanPreset preset)
         {
+            List<FanCurvePoint> custom = SettingsStore.GetCustomFanCurve(preset);
+            ApplyCurveInternal(preset, custom);
+        }
+
+        public void ApplyCustomCurve(FanPreset preset, List<FanCurvePoint> customPoints)
+        {
+            ApplyCurveInternal(preset, customPoints);
+        }
+
+        private void ApplyCurveInternal(FanPreset preset, List<FanCurvePoint> customPoints)
+        {
             lock (_lock)
             {
                 CurrentPreset = preset;
@@ -329,9 +344,12 @@ namespace HwCharge
                 {
                     string group = "Cpu";
                     _groups.TryGetValue(kv.Key, out group);
-                    kv.Value.Points = FanCurveEngine.GetDefaultCurve(preset, group);
+                    if (customPoints != null && customPoints.Count >= 2)
+                        kv.Value.Points = ClonePoints(customPoints);
+                    else
+                        kv.Value.Points = FanCurveEngine.GetDefaultCurve(preset, group);
                 }
-                // 切换预设时重置通道状态，避免恒温下滞回阻止降占空比
+                // 切换预设或修改曲线时重置通道状态，避免恒温下滞回阻止降占空比
                 List<string> stateKeys = new List<string>(_states.Keys);
                 for (int i = 0; i < stateKeys.Count; i++)
                 {
@@ -341,7 +359,21 @@ namespace HwCharge
             }
         }
 
+        private static List<FanCurvePoint> ClonePoints(List<FanCurvePoint> src)
+        {
+            List<FanCurvePoint> copy = new List<FanCurvePoint>(src.Count);
+            for (int i = 0; i < src.Count; i++)
+                copy.Add(new FanCurvePoint(src[i].TempC, src[i].DutyPct));
+            return copy;
+        }
+
         public int Tick(double cpuTempC, double gpuTempC, double dtSec)
+        {
+            double sysMax = Math.Max(cpuTempC, gpuTempC);
+            return Tick(cpuTempC, gpuTempC, sysMax, dtSec);
+        }
+
+        public int Tick(double cpuTempC, double gpuTempC, double sysMaxTempC, double dtSec)
         {
             int updated = 0;
             lock (_lock)
@@ -359,7 +391,7 @@ namespace HwCharge
                     string src = "CpuPkg";
                     _tempSources.TryGetValue(id, out src);
 
-                    double temp = SelectTemperature(src, cpuTempC, gpuTempC);
+                    double temp = SelectTemperature(src, cpuTempC, gpuTempC, sysMaxTempC);
                     if (double.IsNaN(temp) || double.IsInfinity(temp) || temp <= 0.0) continue;
 
                     bool isEmergency;
@@ -386,8 +418,10 @@ namespace HwCharge
             return updated;
         }
 
-        private static double SelectTemperature(string source, double cpuTempC, double gpuTempC)
+        private static double SelectTemperature(string source, double cpuTempC, double gpuTempC, double sysMaxTempC)
         {
+            if (string.Equals(source, "SystemMax", StringComparison.OrdinalIgnoreCase))
+                return sysMaxTempC > 0 ? sysMaxTempC : Math.Max(cpuTempC, gpuTempC);
             bool cpuValid = !double.IsNaN(cpuTempC) && !double.IsInfinity(cpuTempC) && cpuTempC > 0.0;
             bool gpuValid = !double.IsNaN(gpuTempC) && !double.IsInfinity(gpuTempC) && gpuTempC > 0.0;
 

@@ -281,8 +281,50 @@ namespace HwCharge
         public static bool GetFanLinkedToPerf() { return ReadInt("FanLinkedToPerf", 1) != 0; }
         public static void SetFanLinkedToPerf(bool linked) { WriteInt("FanLinkedToPerf", linked ? 1 : 0); }
 
-        public static int GetFanTempSource() { return Math.Max(0, Math.Min(2, ReadInt("FanTempSource", (int)FanTempSourceMode.MaxCpuGpu))); }
-        public static void SetFanTempSource(int mode) { WriteInt("FanTempSource", Math.Max(0, Math.Min(2, mode))); }
+        public static int GetFanTempSource() { return Math.Max(0, Math.Min(3, ReadInt("FanTempSource", (int)FanTempSourceMode.MaxCpuGpu))); }
+        public static void SetFanTempSource(int mode) { WriteInt("FanTempSource", Math.Max(0, Math.Min(3, mode))); }
+
+        public static List<FanCurvePoint> GetCustomFanCurve(FanPreset preset)
+        {
+            string raw = ReadString("FanCurve_" + ((int)preset).ToString(), "");
+            if (string.IsNullOrEmpty(raw)) return null;
+            List<FanCurvePoint> pts = new List<FanCurvePoint>();
+            try
+            {
+                string[] pairs = raw.Split(',');
+                for (int i = 0; i < pairs.Length; i++)
+                {
+                    string[] kv = pairs[i].Split(':');
+                    if (kv.Length != 2) continue;
+                    int t, d;
+                    if (int.TryParse(kv[0], out t) && int.TryParse(kv[1], out d))
+                    {
+                        if (t < 30) t = 30; else if (t > 100) t = 100;
+                        if (d < 15) d = 15; else if (d > 100) d = 100;
+                        pts.Add(new FanCurvePoint(t, d));
+                    }
+                }
+            }
+            catch { return null; }
+            return pts.Count >= 2 ? pts : null;
+        }
+
+        public static void SaveCustomFanCurve(FanPreset preset, List<FanCurvePoint> pts)
+        {
+            if (pts == null || pts.Count < 2) return;
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            for (int i = 0; i < pts.Count; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append(pts[i].TempC).Append(':').Append(pts[i].DutyPct);
+            }
+            WriteString("FanCurve_" + ((int)preset).ToString(), sb.ToString());
+        }
+
+        public static void ClearCustomFanCurve(FanPreset preset)
+        {
+            WriteString("FanCurve_" + ((int)preset).ToString(), "");
+        }
 
         public static bool GetFanAutoPaused() { return ReadInt("FanAutoPaused", 0) != 0; }
         public static void SetFanAutoPaused(bool paused) { WriteInt("FanAutoPaused", paused ? 1 : 0); }
