@@ -795,6 +795,10 @@ namespace HwCharge
                         items.Add(new KvItem("累计读取", DiskSmartProvider.FormatBytesAuto(sm.DataReadGb)));
                     if (sm.DataWrittenGb > 0)
                         items.Add(new KvItem("累计写入", DiskSmartProvider.FormatBytesAuto(sm.DataWrittenGb)));
+                    if (sm.TbwEstimatedGb > 0)
+                        items.Add(new KvItem("估算写入", string.Format("≈ {0:F1} TB", sm.TbwEstimatedGb / 1024.0)));
+                    if (sm.RatedTbwTb > 0)
+                        items.Add(new KvItem("标称寿命", sm.RatedTbwTb + " TBW"));
                 }
                 if (sm.HasWarning)
                     items.Add(new KvItem("状态警告", "SMART 异常", hotBr));
@@ -805,7 +809,7 @@ namespace HwCharge
 
         private void RenderNetTab(HubState s)
         {
-            double total = s.Telemetry.NetDownKBs + s.Telemetry.NetUpKBs;
+            double total = s.Telemetry.NetDownKBs;
             if (total >= 1024.0)
             {
                 _txtNetHeroVal.Text = (total / 1024.0).ToString("F1");

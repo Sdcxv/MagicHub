@@ -177,7 +177,7 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.Column="0">
-                        <TextBlock Text="实时流量" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
+                        <TextBlock Text="实时下行" FontSize="12" Foreground="{DynamicResource TextSecondary}"/>
                         <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
                             <TextBlock x:Name="TxtNetHeroVal" Text="0" FontSize="36" FontWeight="Light"
                                        Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimary}"

@@ -42,6 +42,7 @@ namespace HwCharge
         public bool DataFromHost;          // 读写累计来自系统性能计数器而非硬盘 SMART
         public bool WriteEstimatedFromTbw; // 固件不输出 0xF1（如东芝 TR200 群联 S11），按健康度与标称 TBW 推算
         public double CapacityGb;          // 物理盘容量（GB）
+        public double TbwEstimatedGb;      // 按健康度与标称 TBW 估算的写入量（仅参考）
         public int RatedTbwTb;             // 官方标称寿命（TBW），> 0 时有效
         public string SourceTag;           // 诊断标签：NVMe-IOCTL / ATA-SMART / ATA-PT / WMI / TBW-Est / HostPerf
         public string RawWriteDebug;       // 诊断用：如 "0xF1=0x001234(32MiB)"
@@ -419,6 +420,7 @@ namespace HwCharge
                     DataFromHost = s.DataFromHost,
                     WriteEstimatedFromTbw = s.WriteEstimatedFromTbw,
                     CapacityGb = s.CapacityGb,
+                    TbwEstimatedGb = s.TbwEstimatedGb,
                     RatedTbwTb = s.RatedTbwTb,
                     SourceTag = s.SourceTag,
                     RawWriteDebug = s.RawWriteDebug
@@ -1034,7 +1036,7 @@ namespace HwCharge
             for (int i = 0; i < list.Count; i++)
             {
                 PhysicalDiskSmartSample s = list[i];
-                if (s == null || s.DataWrittenGb >= 0 || s.HealthPct < 0 || s.HealthPct > 100) continue;
+                if (s == null || s.HealthPct < 0 || s.HealthPct > 100) continue;
                 string m = (s.Model ?? "").ToUpperInvariant();
                 if (!m.Contains("TR200")) continue;
 
@@ -1043,11 +1045,17 @@ namespace HwCharge
                 if (s.CapacityGb > 0 && s.CapacityGb < 340.0) ratedTbw = 60;
                 else if (s.CapacityGb >= 340.0 && s.CapacityGb < 680.0) ratedTbw = 120;
                 else if (s.CapacityGb >= 680.0) ratedTbw = 240;
-                else ratedTbw = 120; // 容量未知时的保守中档
+                else ratedTbw = 120;
 
                 double usedPct = Math.Max(0, 100 - s.HealthPct);
+                double estimatedGb = Math.Round((usedPct / 100.0) * ratedTbw * 1024.0, 1);
                 s.RatedTbwTb = ratedTbw;
-                s.DataWrittenGb = Math.Round((usedPct / 100.0) * ratedTbw * 1024.0, 1);
+                s.TbwEstimatedGb = estimatedGb;
+
+                // 若真实 0xF1 已读到，保留硬件值，同时保留估算值用于界面交叉核对
+                if (s.DataWrittenGb >= 0) continue;
+
+                s.DataWrittenGb = estimatedGb;
                 s.WriteEstimatedFromTbw = true;
                 s.SmartValid = true;
                 s.RawWriteDebug = string.Format("TR200({0:F0}GB,{1}TBW,wear={2}%)", s.CapacityGb, ratedTbw, usedPct);
