@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -40,7 +41,7 @@ namespace HwCharge
         // 磁盘
         private readonly TextBlock _txtDiskHeroVal, _txtDiskHeroSub, _txtSmartCount;
         private readonly Canvas _diskSparkCanvas;
-        private readonly StackPanel _diskStatsHost, _diskPartsHost, _smartDetailHost;
+        private readonly StackPanel _diskStatsHost, _diskPartsHost, _smartDetailHost, _diskPreviewHost;
         private readonly Border _rowOpenSmartWrap;
 
         // 网络
@@ -109,6 +110,7 @@ namespace HwCharge
             _rowOpenSmartWrap = (Border)Root.FindName("RowOpenSmartWrap");
             _txtSmartCount    = (TextBlock)Root.FindName("TxtSmartCount");
             _smartDetailHost  = (StackPanel)Root.FindName("SmartDetailHost");
+            _diskPreviewHost  = (StackPanel)Root.FindName("DiskPreviewHost");
 
             _txtNetHeroVal  = (TextBlock)Root.FindName("TxtNetHeroVal");
             _txtNetHeroUnit = (TextBlock)Root.FindName("TxtNetHeroUnit");
@@ -122,15 +124,7 @@ namespace HwCharge
             ((Button)Root.FindName("BtnCopyNet")).Click   += delegate { CopyCurrentTab(); };
             ((Button)Root.FindName("BtnCopySmart")).Click += delegate { CopyCurrentTab(); };
 
-            ((Button)Root.FindName("BtnOpenSmart")).Click += delegate
-            {
-                _inSmartSubView = true;
-                _win.SetHeaderBackMode("磁盘 · SMART", ExitSmartSubView);
-                UpdateTabVisibility();
-                _host.RefreshDiskSmartAsync(false);
-                if (_lastState != null) RenderSmartSubView(_lastState);
-                _scroll.ScrollToTop();
-            };
+            ((Button)Root.FindName("BtnOpenSmart")).Click += delegate { OpenSmartSubView(); };
         }
 
         private void ExitSmartSubView()
@@ -190,9 +184,28 @@ namespace HwCharge
 
         private Brush TempBrush(int tempC)
         {
+            // 桌面风冷正常负载常见 60~75°C，60 就告警会误伤；阈值对齐 Intel/GPU 常见安全工作区。
             if (tempC >= 85) return (Brush)_win.Resources["DangerBrush"];
-            if (tempC >= 60) return (Brush)_win.Resources["WarnBrush"];
+            if (tempC >= 75) return (Brush)_win.Resources["WarnBrush"];
             return (Brush)_win.Resources["TextPrimary"];
+        }
+
+        [DllImport("user32.dll")]
+        private static extern int GetSystemMetrics(int nIndex);
+
+        private static string FormatLinkMbps(int mbps)
+        {
+            if (mbps <= 0) return "—";
+            if (mbps % 1000 == 0) return (mbps / 1000) + " Gbps";
+            if (mbps >= 1000) return string.Format("{0:F1} Gbps", mbps / 1000.0);
+            return mbps + " Mbps";
+        }
+
+        private static string PerfTierLabel(PerfTier tier)
+        {
+            if (tier == PerfTier.QuietMeeting) return "省电";
+            if (tier == PerfTier.FullBoost) return "高能";
+            return "平衡";
         }
 
         private void AddSectionHeader(StackPanel host, string title, bool topDivider)
@@ -214,6 +227,46 @@ namespace HwCharge
                 Foreground = (Brush)_win.Resources["TextSecondary"],
                 Margin = new Thickness(0, 0, 0, 3)
             });
+        }
+
+        /// <summary>带右侧状态文案的分节标题（节省一行纵向空间，用于风扇区展示档位/温源/接管状态）。</summary>
+        private void AddSectionHeaderRight(StackPanel host, string title, string rightText, Brush rightBrush, bool topDivider)
+        {
+            if (topDivider)
+            {
+                host.Children.Add(new Border
+                {
+                    Height = 1,
+                    Background = (Brush)_win.Resources["DividerBrush"],
+                    Margin = new Thickness(0, 5, 0, 5)
+                });
+            }
+            Grid g = new Grid { Margin = new Thickness(0, 0, 0, 3) };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            TextBlock t = new TextBlock
+            {
+                Text = title,
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = (Brush)_win.Resources["TextSecondary"],
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(t, 0);
+            g.Children.Add(t);
+            TextBlock r = new TextBlock
+            {
+                Text = rightText ?? "",
+                FontSize = 11,
+                Foreground = rightBrush ?? (Brush)_win.Resources["TextSecondary"],
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(8, 0, 0, 0)
+            };
+            Grid.SetColumn(r, 1);
+            g.Children.Add(r);
+            host.Children.Add(g);
         }
 
         /// <summary>Quiet Fluent 统一双列 kv2（左标签右数值 + 中间 1px 竖线）。</summary>
@@ -268,16 +321,16 @@ namespace HwCharge
         private static Grid BuildKvCell(KvItem it, Brush pri, Brush sub)
         {
             Grid cell = new Grid();
-            cell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            // 标签列按内容自适应（不再被长数值挤成 "采..."）；数值列占满剩余宽度并允许省略号
             cell.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            cell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
             TextBlock lbl = new TextBlock
             {
                 Text = it.Label,
                 FontSize = 12,
                 Foreground = sub,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis
+                VerticalAlignment = VerticalAlignment.Center
             };
             TextBlock val = new TextBlock
             {
@@ -287,6 +340,8 @@ namespace HwCharge
                 Foreground = it.ValueBrush ?? pri,
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Right,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                ToolTip = it.Value,
                 Margin = new Thickness(6, 0, 0, 0)
             };
             Typography.SetNumeralAlignment(val, FontNumeralAlignment.Tabular);
@@ -295,6 +350,21 @@ namespace HwCharge
             cell.Children.Add(lbl);
             cell.Children.Add(val);
             return cell;
+        }
+
+        private static string FormatDiskCapacity(double capacityGb)
+        {
+            if (capacityGb <= 0) return "—";
+            if (capacityGb >= 1024.0) return string.Format("{0:F1} TB", capacityGb / 1024.0);
+            return string.Format("{0:F0} GB", capacityGb);
+        }
+
+        private static string FanTempSourceLabel(FanTempSourceMode mode)
+        {
+            if (mode == FanTempSourceMode.Cpu) return "CPU";
+            if (mode == FanTempSourceMode.Gpu) return "GPU";
+            if (mode == FanTempSourceMode.SystemMax) return "整机最高";
+            return "CPU/GPU";
         }
 
         public void Render(HubState s)
@@ -329,6 +399,7 @@ namespace HwCharge
             Color accCol = (Color)_win.Resources["AccentColor"];
             Color gpuCol = (Color)_win.Resources["GpuColor"];
 
+            // 原则：Hero 已表达的量不再在下方 kv 重复出现；区块按物理部件划分，4 的倍数成对排布。
             _txtPerfHeroLbl.Text = hasDgpu ? "CPU / GPU 占用" : "处理器占用";
             _txtPerfHeroVal.Text = s.Telemetry.CpuLoadPct.ToString();
             _txtPerfHeroSub.Text = hasDgpu ? string.Format("GPU {0}%", s.PrimaryGpu.Load3dPct) : (s.Telemetry.CpuFreqGhz > 0.1 ? string.Format("{0:F2} GHz", s.Telemetry.CpuFreqGhz) : "");
@@ -341,33 +412,38 @@ namespace HwCharge
             _perfKvHost.Children.Clear();
             AddSectionHeader(_perfKvHost, "处理器", false);
             List<KvItem> cpuItems = new List<KvItem>();
-            cpuItems.Add(new KvItem("占用", s.Telemetry.CpuLoadPct + "%"));
-            if (s.Telemetry.CpuFreqGhz > 0.1) cpuItems.Add(new KvItem("频率", string.Format("{0:F2} GHz", s.Telemetry.CpuFreqGhz)));
+            if (s.Telemetry.CpuFreqGhz > 0.1) cpuItems.Add(new KvItem("主频", string.Format("{0:F2} GHz", s.Telemetry.CpuFreqGhz)));
             if (s.Telemetry.CpuPackageWatts > 0.1) cpuItems.Add(new KvItem("封装功耗", string.Format("{0:F1} W", s.Telemetry.CpuPackageWatts)));
             if (s.Telemetry.CpuTempC > 0) cpuItems.Add(new KvItem("封装温度", s.Telemetry.CpuTempC + " °C", TempBrush(s.Telemetry.CpuTempC)));
+            cpuItems.Add(new KvItem("性能档位", PerfTierLabel(s.PerfTier)));
             AddKv2Block(_perfKvHost, cpuItems);
 
             if (hasDgpu)
             {
                 GpuSample g = s.PrimaryGpu;
                 string gpuTitle = string.IsNullOrEmpty(g.Name) ? "独立显卡" : g.Name.Replace("NVIDIA GeForce ", "").Trim();
-                AddSectionHeader(_perfKvHost, gpuTitle, true);
+                AddSectionHeaderRight(_perfKvHost, gpuTitle, g.FromAfterburner ? "部分读数来自 MAHM" : "NVML 直读", (Brush)_win.Resources["TextMuted"], true);
                 List<KvItem> gpuItems = new List<KvItem>();
-                gpuItems.Add(new KvItem("3D 占用", g.Load3dPct + "%"));
                 if (g.CoreClockMHz > 0) gpuItems.Add(new KvItem("核心频率", g.CoreClockMHz + " MHz"));
                 if (g.MemoryClockMHz > 0) gpuItems.Add(new KvItem("显存频率", g.MemoryClockMHz + " MHz"));
                 if (g.PowerWatts > 0.1)
                 {
-                    string pStr = (g.PowerLimitWatts > 1.0) ? string.Format("{0:F0}/{1:F0} W", g.PowerWatts, g.PowerLimitWatts) : string.Format("{0:F1} W", g.PowerWatts);
-                    gpuItems.Add(new KvItem("功耗", pStr));
+                    string pStr = (g.PowerLimitWatts > 1.0) ? string.Format("{0:F0} / {1:F0} W", g.PowerWatts, g.PowerLimitWatts) : string.Format("{0:F1} W", g.PowerWatts);
+                    gpuItems.Add(new KvItem("功耗 / 上限", pStr));
                 }
-                if (g.TempC > 0) gpuItems.Add(new KvItem("温度", g.TempC + " °C", TempBrush(g.TempC)));
-                if (g.VramTotalMb > 0) gpuItems.Add(new KvItem("显存", string.Format("{0:F1}/{1:F0} GB", g.VramUsedMb / 1024.0, g.VramTotalMb / 1024.0)));
-                if (g.FanDutyPct >= 0)
+                if (g.TempC > 0) gpuItems.Add(new KvItem("核心温度", g.TempC + " °C", TempBrush(g.TempC)));
+                if (g.VramTotalMb > 0)
+                    gpuItems.Add(new KvItem("显存占用", string.Format("{0:F1} / {1:F0} GB", g.VramUsedMb / 1024.0, g.VramTotalMb / 1024.0)));
+                if (g.FanDutyPct > 0 || g.FanRpm >= 0)
                 {
-                    string fStr = (g.FanRpm > 0) ? string.Format("{0}% · {1}", g.FanDutyPct, g.FanRpm) : (g.FanDutyPct + "%");
+                    string fStr;
+                    if (g.FanRpm > 0 && g.FanDutyPct > 0) fStr = string.Format("{0} RPM · {1}%", g.FanRpm, g.FanDutyPct);
+                    else if (g.FanRpm > 0) fStr = g.FanRpm + " RPM";
+                    else fStr = g.FanDutyPct + "%";
                     gpuItems.Add(new KvItem("风扇", fStr));
                 }
+                if (g.CoreVoltageMv > 0) gpuItems.Add(new KvItem("核心电压", g.CoreVoltageMv + " mV"));
+                if (g.HotspotTempC > 0) gpuItems.Add(new KvItem("热点温度", g.HotspotTempC + " °C", TempBrush(g.HotspotTempC)));
                 AddKv2Block(_perfKvHost, gpuItems);
             }
             else if (s.Telemetry.GpuLoadPct >= 0 && (s.Telemetry.GpuTempC > 0 || s.Telemetry.GpuDedMemMb > 0))
@@ -386,10 +462,22 @@ namespace HwCharge
             {
                 new KvItem("已用", string.Format("{0:F1} GB", s.Telemetry.RamUsedGb)),
                 new KvItem("可用", string.Format("{0:F1} GB", freeGb)),
-                new KvItem("总量", string.Format("{0:F0} GB", s.Telemetry.RamTotalGb)),
-                new KvItem("占用", s.Telemetry.RamLoadPct + "%")
+                new KvItem("占用率", s.Telemetry.RamLoadPct + "%"),
+                new KvItem("总容量", string.Format("{0:F0} GB", s.Telemetry.RamTotalGb))
             };
             AddKv2Block(_perfKvHost, ramItems);
+
+            // 显示输出：当前分辨率 / 刷新率 / 支持刷新率范围（纯系统只读信息）
+            int cx = GetSystemMetrics(0), cy = GetSystemMetrics(1);
+            int hz = s.Display.CurrentHz > 0 ? s.Display.CurrentHz : (s.Display.PrimaryExternalHz > 0 ? s.Display.PrimaryExternalHz : s.Display.MaxHz);
+            if (cx > 0 && cy > 0)
+            {
+                AddSectionHeader(_perfKvHost, "显示输出", true);
+                List<KvItem> dItems = new List<KvItem>();
+                dItems.Add(new KvItem("分辨率", cx + " × " + cy));
+                if (hz > 0) dItems.Add(new KvItem("刷新率", hz + " Hz"));
+                AddKv2Block(_perfKvHost, dItems);
+            }
         }
 
         private void RenderThermalTab(HubState s)
@@ -409,40 +497,18 @@ namespace HwCharge
             else
                 Charts.DrawSparkline(_thermSparkCanvas, s.TempHist, accCol, 20, 95, true, 320, 32, null, null, 1.7);
 
-            // 1. 温度区在上
+            // 1. 核心与主板温度（CPU / GPU / 主板环境，笔记本另有 EC 温区）
             _thermTempHost.Children.Clear();
-            AddSectionHeader(_thermTempHost, "温度", false);
+            AddSectionHeader(_thermTempHost, "核心与主板温度", false);
             List<KvItem> tItems = new List<KvItem>();
             if (s.Telemetry.CpuTempC > 0)
                 tItems.Add(new KvItem("CPU 封装", s.Telemetry.CpuTempC + " °C", TempBrush(s.Telemetry.CpuTempC)));
             if (hasDgpu && s.PrimaryGpu.TempC > 0)
                 tItems.Add(new KvItem("GPU 核心", s.PrimaryGpu.TempC + " °C", TempBrush(s.PrimaryGpu.TempC)));
+            if (hasDgpu && s.PrimaryGpu.HotspotTempC > 0)
+                tItems.Add(new KvItem("GPU 热点", s.PrimaryGpu.HotspotTempC + " °C", TempBrush(s.PrimaryGpu.HotspotTempC)));
             if (s.Telemetry.BoardTempC > 0)
                 tItems.Add(new KvItem(hasDgpu ? "主板 SYSTIN" : "主板", s.Telemetry.BoardTempC + " °C", TempBrush(s.Telemetry.BoardTempC)));
-
-            // 双条 DDR4 0x18 / 0x1A 解析展示
-            bool addedPerDimm = false;
-            if (!string.IsNullOrEmpty(s.DimmTempDetail))
-            {
-                string[] parts = s.DimmTempDetail.Split(new char[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries);
-                for (int i = 0; i < parts.Length; i++)
-                {
-                    string[] kv = parts[i].Trim().Split('=');
-                    if (kv.Length == 2)
-                    {
-                        string addr = kv[0].Trim();
-                        string tStr = kv[1].Trim().Replace("C", "").Trim();
-                        double tv;
-                        if (double.TryParse(tStr, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out tv))
-                        {
-                            tItems.Add(new KvItem("内存 " + addr, string.Format("{0:F1} °C", tv), TempBrush((int)Math.Round(tv))));
-                            addedPerDimm = true;
-                        }
-                    }
-                }
-            }
-            if (!addedPerDimm && s.Telemetry.MemTempC > 0)
-                tItems.Add(new KvItem("内存", s.Telemetry.MemTempC + " °C", TempBrush(s.Telemetry.MemTempC)));
 
             if (hasBat)
             {
@@ -456,19 +522,60 @@ namespace HwCharge
             {
                 tItems.Add(new KvItem("EC 副温区", s.Telemetry.SocTempC + " °C", TempBrush(s.Telemetry.SocTempC)));
             }
-
-            if (s.DiskSmarts != null)
-            {
-                for (int i = 0; i < s.DiskSmarts.Count && i < 2; i++)
-                {
-                    PhysicalDiskSmartSample sm = s.DiskSmarts[i];
-                    if (sm != null && sm.TempC > 0)
-                        tItems.Add(new KvItem("磁盘 " + sm.DriveIndex, sm.TempC + " °C", TempBrush(sm.TempC)));
-                }
-            }
+            if (hasDgpu && !string.IsNullOrEmpty(s.PrimaryGpu.ThrottleHint))
+                tItems.Add(new KvItem("GPU 限速", s.PrimaryGpu.ThrottleHint, (Brush)_win.Resources["WarnBrush"]));
             AddKv2Block(_thermTempHost, tItems);
 
-            // 2. 风扇区在下
+            // 2. 内存槽（SMBus JC-42.4 地址）与硬盘温度：按类型命名，不再用“磁盘 0/1”歧义编号
+            List<KvItem> mItems = new List<KvItem>();
+            bool addedPerDimm = false;
+            if (!string.IsNullOrEmpty(s.DimmTempDetail))
+            {
+                string[] parts = s.DimmTempDetail.Split(new char[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries);
+                int dimmNo = 0;
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    string[] kv = parts[i].Trim().Split('=');
+                    if (kv.Length == 2)
+                    {
+                        string tStr = kv[1].Trim().Replace("C", "").Trim();
+                        double tv;
+                        if (double.TryParse(tStr, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out tv))
+                        {
+                            dimmNo++;
+                            mItems.Add(new KvItem("内存槽 " + dimmNo, Math.Round(tv) + " °C", TempBrush((int)Math.Round(tv))));
+                            addedPerDimm = true;
+                        }
+                    }
+                }
+            }
+            if (!addedPerDimm && s.Telemetry.MemTempC > 0)
+                mItems.Add(new KvItem("内存", s.Telemetry.MemTempC + " °C", TempBrush(s.Telemetry.MemTempC)));
+
+            // 硬盘温度：NVMe 系统盘在前，SATA 机械盘在后
+            for (int pass = 0; pass < 2; pass++)
+            {
+                if (s.DiskSmarts == null) break;
+                int idx = 0;
+                for (int i = 0; i < s.DiskSmarts.Count; i++)
+                {
+                    PhysicalDiskSmartSample sm = s.DiskSmarts[i];
+                    if (sm == null || sm.TempC <= 0) continue;
+                    bool nvme = sm.IsNvme;
+                    if ((pass == 0 && !nvme) || (pass == 1 && nvme)) continue;
+                    idx++;
+                    string lbl = nvme ? (idx == 1 ? "NVMe 固态" : "NVMe 固态 " + idx)
+                                      : (idx == 1 ? "SATA 硬盘" : "SATA 硬盘 " + idx);
+                    mItems.Add(new KvItem(lbl, sm.TempC + " °C", TempBrush(sm.TempC)));
+                }
+            }
+            if (mItems.Count > 0)
+            {
+                AddSectionHeader(_thermTempHost, "内存与硬盘温度", true);
+                AddKv2Block(_thermTempHost, mItems);
+            }
+
+            // 3. 风扇：颜色与徽章统一表达“可控 vs 只读”，标题右侧给出控制状态/档位/温源
             _thermFanHost.Children.Clear();
             List<FanChannelSample> visibleFans = new List<FanChannelSample>();
             if (s.Fans != null)
@@ -477,39 +584,44 @@ namespace HwCharge
                 {
                     FanChannelSample f = s.Fans[i];
                     if (f == null) continue;
-                    // 跳过空口（0 RPM 且无占空比）
-                    if (f.Rpm <= 0 && f.DutyPct < 0) continue;
-                    if (hasDgpu && f.Rpm == 0 && !f.IsPump && !f.IsGpu) continue;
+                    if (f.Rpm <= 0 && f.DutyPct < 0) continue;                       // 无转速无占空比（空口）
+                    if (hasDgpu && f.Rpm == 0 && !f.IsPump && !f.IsGpu) continue;     // 主板空口
                     visibleFans.Add(f);
                 }
             }
             if (visibleFans.Count > 0)
             {
-                AddSectionHeader(_thermFanHost, "风扇", true);
-                Brush accBr = (Brush)_win.Resources["AccentBrush"];
-                Brush okBr  = (Brush)_win.Resources["OkBrush"];
-                Brush trkBr = (Brush)_win.Resources["TrackBg"];
-                Brush pri   = (Brush)_win.Resources["TextPrimary"];
-                Brush sub   = (Brush)_win.Resources["TextSecondary"];
+                Brush accBr  = (Brush)_win.Resources["AccentBrush"];
+                Brush trkBr  = (Brush)_win.Resources["TrackBg"];
+                Brush pri    = (Brush)_win.Resources["TextPrimary"];
+                Brush sub    = (Brush)_win.Resources["TextSecondary"];
+                string fanRight = s.FanControlActive
+                    ? string.Format("已接管 · {0} · 温源 {1}", FanCurveEngine.FormatFanPresetName(s.FanPreset), FanTempSourceLabel(s.FanTempSource))
+                    : "BIOS 自动 · 未接管";
+                AddSectionHeaderRight(_thermFanHost, "风扇转速", fanRight, s.FanControlActive ? accBr : sub, true);
 
+                int roCount = 0;
                 for (int i = 0; i < visibleFans.Count; i++)
                 {
                     FanChannelSample f = visibleFans[i];
                     bool isRo = f.IsPump || f.IsGpu || !f.CanControl;
-                    double ratio = (f.DutyPct >= 0) ? Math.Max(0.05, Math.Min(1.0, f.DutyPct / 100.0))
-                                 : (f.Rpm > 0 ? Math.Max(0.08, Math.Min(1.0, f.Rpm / 4500.0)) : 0.05);
+                    if (isRo) roCount++;
+                    // 占空比与转速不一致时（如 NVML 报 0% 但 MAHM 转速 1200），条长按转速归一化，避免“1200 RPM 空条”
+                    double ratio = (f.DutyPct > 0 || f.Rpm <= 0)
+                        ? Math.Max(0.05, Math.Min(1.0, f.DutyPct / 100.0))
+                        : Math.Max(0.05, Math.Min(1.0, f.Rpm / 3000.0));
 
                     string valText;
-                    if (!hasBat && !hasDgpu) // M600 仅占空比，不显示 RPM
+                    if (!hasBat && !hasDgpu)
                         valText = (f.DutyPct >= 0) ? (f.DutyPct + "%") : "—";
-                    else if (f.Rpm > 0 && f.DutyPct >= 0)
+                    else if (f.Rpm > 0 && f.DutyPct > 0)
                         valText = string.Format("{0} RPM · {1}%", f.Rpm, f.DutyPct);
                     else if (f.Rpm > 0)
                         valText = f.Rpm + " RPM";
                     else
-                        valText = f.DutyPct + "%";
+                        valText = (f.DutyPct >= 0) ? (f.DutyPct + "%") : "—";
 
-                    StackPanel fanRow = new StackPanel { Margin = new Thickness(0, i == 0 ? 0 : 4, 0, 0) };
+                    StackPanel fanRow = new StackPanel { Margin = new Thickness(0, i == 0 ? 0 : 2, 0, 0) };
                     Grid top = new Grid();
                     top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                     top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -524,7 +636,8 @@ namespace HwCharge
                             Background = (Brush)_win.Resources["CardBg"],
                             Padding = new Thickness(4, 1, 4, 1),
                             Margin = new Thickness(6, 0, 0, 0),
-                            Child = new TextBlock { Text = "只读", FontSize = 11, Foreground = okBr }
+                            ToolTip = "由主板 BIOS / 显卡策略控制，MagicHub 只读不接管",
+                            Child = new TextBlock { Text = "只读", FontSize = 11, Foreground = sub }
                         });
                     }
                     Grid.SetColumn(leftSp, 0);
@@ -536,31 +649,30 @@ namespace HwCharge
                     top.Children.Add(valTb);
                     fanRow.Children.Add(top);
 
-                    Grid barHost = new Grid { Height = 4, Margin = new Thickness(0, 4, 0, 0) };
+                    Grid barHost = new Grid { Height = 3, Margin = new Thickness(0, 3, 0, 0) };
                     barHost.Children.Add(new Border { CornerRadius = new CornerRadius(2), Background = trkBr });
                     Grid fg = new Grid();
                     fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio, GridUnitType.Star) });
                     fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.001, 1.0 - ratio), GridUnitType.Star) });
-                    fg.Children.Add(new Border { CornerRadius = new CornerRadius(2), Background = isRo ? okBr : accBr });
+                    fg.Children.Add(new Border { CornerRadius = new CornerRadius(2), Background = isRo ? sub : accBr });
                     barHost.Children.Add(fg);
                     fanRow.Children.Add(barHost);
 
                     _thermFanHost.Children.Add(fanRow);
                 }
+                if (roCount > 0)
+                {
+                    _thermFanHost.Children.Add(new TextBlock
+                    {
+                        Text = "「只读」风扇由主板水泵或显卡策略管理",
+                        FontSize = 11,
+                        Foreground = (Brush)_win.Resources["TextMuted"],
+                        TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(0, 5, 0, 0)
+                    });
+                }
             }
-
-            // 3. 额外散热状态（GPU 限速 / 风扇接管）
             _thermExtraHost.Children.Clear();
-            List<KvItem> exItems = new List<KvItem>();
-            if (hasDgpu && !string.IsNullOrEmpty(s.PrimaryGpu.ThrottleHint))
-                exItems.Add(new KvItem("GPU 限速", s.PrimaryGpu.ThrottleHint, (Brush)_win.Resources["WarnBrush"]));
-            if (s.Capabilities.HasFlag(DeviceCapabilities.HasFanControl))
-                exItems.Add(new KvItem("风扇接管", s.FanControlActive ? "已接管" : "BIOS 自动", s.FanControlActive ? (Brush)_win.Resources["OkBrush"] : (Brush)_win.Resources["TextSecondary"]));
-            if (exItems.Count > 0)
-            {
-                AddSectionHeader(_thermExtraHost, "状态", true);
-                AddKv2Block(_thermExtraHost, exItems);
-            }
         }
 
         private void RenderPowerTab(HubState s)
@@ -579,7 +691,7 @@ namespace HwCharge
                 double gpuW = Math.Max(0, s.PrimaryGpu.PowerWatts);
                 double totW = cpuW + gpuW;
 
-                _txtPowHeroLbl.Text = "核心总功耗";
+                _txtPowHeroLbl.Text = "CPU + GPU 功耗";
                 _txtPowHeroVal.Text = (totW > 0.1) ? Math.Round(totW).ToString("F0") : "—";
                 _txtPowHeroUnit.Text = "W";
                 _txtPowHeroSub.Text = string.Format("CPU {0:F0} W · GPU {1:F0} W", cpuW, gpuW);
@@ -595,19 +707,37 @@ namespace HwCharge
                 Color gpuCol = (Color)_win.Resources["GpuColor"];
                 Charts.DrawDualSeries(_powSparkCanvas, s.CpuPkgHist, accCol, s.GpuPowerHist, gpuCol, 0, 120, true, 320, 44, " W", (Brush)_win.Resources["TextMuted"], false);
 
-                AddSectionHeader(_powKvHost, "功耗墙与供电", false);
+                // 功耗墙：只放上限制约与触墙状态，实时功耗由上方 Hero 与占比条表达
+                AddSectionHeader(_powKvHost, "功耗墙", false);
                 List<KvItem> items = new List<KvItem>();
-                items.Add(new KvItem("CPU 功耗", string.Format("{0:F1} W", cpuW)));
-                items.Add(new KvItem("GPU 功耗", string.Format("{0:F1} W", gpuW)));
+                bool pl1Hit = false;
                 if (s.Smu != null && s.Smu.Ok)
                 {
-                    items.Add(new KvItem("PL1 上限", string.Format("{0:F0} W", s.Smu.StapmLimit)));
-                    items.Add(new KvItem("PL2 上限", string.Format("{0:F0} W", s.Smu.FastLimit)));
+                    if (s.Smu.StapmLimit > 0)
+                    {
+                        items.Add(new KvItem("PL1 持续墙", string.Format("{0:F0} W", s.Smu.StapmLimit)));
+                        pl1Hit = cpuW >= s.Smu.StapmLimit * 0.98;
+                    }
+                    if (s.Smu.FastLimit > 0) items.Add(new KvItem("PL2 峰值墙", string.Format("{0:F0} W", s.Smu.FastLimit)));
                 }
                 if (s.PrimaryGpu.PowerLimitWatts > 1.0)
-                    items.Add(new KvItem("GPU 上限", string.Format("{0:F0} W", s.PrimaryGpu.PowerLimitWatts)));
-                items.Add(new KvItem("供电模式", "交流供电"));
+                    items.Add(new KvItem("GPU 功耗墙", string.Format("{0:F0} W", s.PrimaryGpu.PowerLimitWatts)));
+                items.Add(new KvItem("运行状态", pl1Hit ? "CPU 触及 PL1" : "未触功耗墙", pl1Hit ? (Brush)_win.Resources["WarnBrush"] : (Brush)_win.Resources["TextSecondary"]));
                 AddKv2Block(_powKvHost, items);
+
+                // 主板 Nuvoton HWM 只读电压（6 路白名单，排成 3 行双列）
+                List<KvItem> vItems = new List<KvItem>();
+                if (s.BoardVcoreMv > 0) vItems.Add(new KvItem("CPU 核心电压", string.Format("{0:F3} V", s.BoardVcoreMv / 1000.0)));
+                if (s.BoardV33Mv > 0)   vItems.Add(new KvItem("+3.3V", string.Format("{0:F3} V", s.BoardV33Mv / 1000.0)));
+                if (s.BoardV3sbMv > 0)  vItems.Add(new KvItem("待机 3.3V", string.Format("{0:F3} V", s.BoardV3sbMv / 1000.0)));
+                if (s.BoardVbatMv > 0)  vItems.Add(new KvItem("纽扣电池", string.Format("{0:F3} V", s.BoardVbatMv / 1000.0)));
+                if (s.BoardVttMv > 0)   vItems.Add(new KvItem("内存参考 VTT", string.Format("{0:F3} V", s.BoardVttMv / 1000.0)));
+                if (s.BoardVasbMv > 0)  vItems.Add(new KvItem("AUX 电压", string.Format("{0:F3} V", s.BoardVasbMv / 1000.0)));
+                if (vItems.Count > 0)
+                {
+                    AddSectionHeaderRight(_powKvHost, "主板电压", "Nuvoton HWM 只读", (Brush)_win.Resources["TextMuted"], true);
+                    AddKv2Block(_powKvHost, vItems);
+                }
             }
             else if (hasBat)
             {
@@ -683,14 +813,15 @@ namespace HwCharge
         {
             double tot = s.Telemetry.DiskReadMBs + s.Telemetry.DiskWriteMBs;
             _txtDiskHeroVal.Text = tot.ToString("F1");
-            _txtDiskHeroSub.Text = string.Format("峰值 {0:F1} MB/s", _diskPeakMBs);
+            _txtDiskHeroSub.Text = string.Format("峰值 {0:F1} MB/s · 繁忙 {1}%", _diskPeakMBs, s.Telemetry.DiskActivePct);
 
             Color accCol = (Color)_win.Resources["AccentColor"];
             Color okCol  = (Color)_win.Resources["GpuColor"];
             Charts.DrawDualSeries(_diskSparkCanvas, s.DiskReadHist, accCol, s.DiskWriteHist, okCol, 0, 50, true, 320, 44, " MB/s", (Brush)_win.Resources["TextMuted"], false);
 
+            // 1. 时间窗口流量（系统累计口径）
             _diskStatsHost.Children.Clear();
-            AddSectionHeader(_diskStatsHost, "读写统计", false);
+            AddSectionHeader(_diskStatsHost, "累计读写流量", false);
             UsageSummary u = s.Usage ?? new UsageSummary();
             List<KvItem> statItems = new List<KvItem>
             {
@@ -703,10 +834,11 @@ namespace HwCharge
             };
             AddKv2Block(_diskStatsHost, statItems);
 
+            // 2. 逻辑分区（盘符视角）
             _diskPartsHost.Children.Clear();
             if (s.Drives != null && s.Drives.Count > 0)
             {
-                AddSectionHeader(_diskPartsHost, "分区容量", true);
+                AddSectionHeader(_diskPartsHost, "分区剩余空间", true);
                 Brush accBr  = (Brush)_win.Resources["AccentBrush"];
                 Brush warnBr = (Brush)_win.Resources["WarnBrush"];
                 Brush trkBr  = (Brush)_win.Resources["TrackBg"];
@@ -719,7 +851,7 @@ namespace HwCharge
                     bool high = d.UsedPct > 85;
                     double ratio = Math.Max(0.03, Math.Min(1.0, d.UsedPct / 100.0));
 
-                    StackPanel sp = new StackPanel { Margin = new Thickness(0, i == 0 ? 0 : 6, 0, 0) };
+                    StackPanel sp = new StackPanel { Margin = new Thickness(0, i == 0 ? 0 : 5, 0, 0) };
                     Grid top = new Grid();
                     top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                     top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -727,7 +859,7 @@ namespace HwCharge
                     TextBlock l = new TextBlock { Text = d.Letter + " 盘", FontSize = 12, Foreground = pri };
                     TextBlock r = new TextBlock
                     {
-                        Text = string.Format("可用 {0:F0} / {1:F0} GB ({2}%)", d.FreeGb, d.TotalGb, d.UsedPct),
+                        Text = string.Format("可用 {0:F0} / {1:F0} GB", d.FreeGb, d.TotalGb),
                         FontSize = 12,
                         Foreground = high ? warnBr : sub
                     };
@@ -736,7 +868,7 @@ namespace HwCharge
                     top.Children.Add(l); top.Children.Add(r);
                     sp.Children.Add(top);
 
-                    Grid barHost = new Grid { Height = 4, Margin = new Thickness(0, 4, 0, 0) };
+                    Grid barHost = new Grid { Height = 4, Margin = new Thickness(0, 3, 0, 0) };
                     barHost.Children.Add(new Border { CornerRadius = new CornerRadius(2), Background = trkBr });
                     Grid fg = new Grid();
                     fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio, GridUnitType.Star) });
@@ -749,9 +881,88 @@ namespace HwCharge
                 }
             }
 
+            // 3. 物理盘卡片（点击卡片直接进 SMART 详情，不再单独放一行重复入口）
             bool hasSmarts = (s.DiskSmarts != null && s.DiskSmarts.Count > 0);
-            _rowOpenSmartWrap.Visibility = hasSmarts ? Visibility.Visible : Visibility.Collapsed;
-            if (hasSmarts) _txtSmartCount.Text = s.DiskSmarts.Count + " 块盘";
+            _rowOpenSmartWrap.Visibility = Visibility.Collapsed;
+            _diskPreviewHost.Children.Clear();
+            if (hasSmarts)
+            {
+                AddSectionHeader(_diskPreviewHost, "物理磁盘", true);
+                Brush pri   = (Brush)_win.Resources["TextPrimary"];
+                Brush sub   = (Brush)_win.Resources["TextSecondary"];
+                Brush card  = (Brush)_win.Resources["CardBg"];
+                Brush okBr  = (Brush)_win.Resources["OkBrush"];
+                Brush warnBr = (Brush)_win.Resources["WarnBrush"];
+                for (int i = 0; i < s.DiskSmarts.Count; i++)
+                {
+                    PhysicalDiskSmartSample sm = s.DiskSmarts[i];
+                    if (sm == null) continue;
+                    StackPanel cardSp = new StackPanel();
+
+                    Grid top = new Grid();
+                    top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    TextBlock name = new TextBlock
+                    {
+                        Text = string.IsNullOrEmpty(sm.Model) ? ("磁盘 " + sm.DriveIndex) : sm.Model.Trim(),
+                        FontSize = 12, FontWeight = FontWeights.Medium, Foreground = pri,
+                        VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis
+                    };
+                    TextBlock meta = new TextBlock
+                    {
+                        Text = (sm.IsNvme ? "NVMe" : "SATA") + " · " + FormatDiskCapacity(sm.CapacityGb) + " ›",
+                        FontSize = 11, Foreground = sub, VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(6, 0, 0, 0)
+                    };
+                    Typography.SetNumeralAlignment(meta, FontNumeralAlignment.Tabular);
+                    Grid.SetColumn(name, 0); Grid.SetColumn(meta, 1);
+                    top.Children.Add(name); top.Children.Add(meta);
+                    cardSp.Children.Add(top);
+
+                    StackPanel subSp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 0) };
+                    if (sm.TempC > 0)
+                        subSp.Children.Add(new TextBlock { Text = sm.TempC + " °C", FontSize = 11, Foreground = TempBrush(sm.TempC) });
+                    subSp.Children.Add(new TextBlock
+                    {
+                        Text = sm.HealthPct >= 0 ? ("健康 " + sm.HealthPct + "%") : "健康 --",
+                        FontSize = 11,
+                        Foreground = sm.HealthPct < 0 ? sub : (sm.HealthPct <= 30 ? warnBr : okBr),
+                        Margin = new Thickness(10, 0, 0, 0)
+                    });
+                    if (sm.PowerOnHours > 0)
+                        subSp.Children.Add(new TextBlock
+                        {
+                            Text = "通电 " + sm.PowerOnHours + "h", FontSize = 11, Foreground = sub,
+                            Margin = new Thickness(10, 0, 0, 0)
+                        });
+                    cardSp.Children.Add(subSp);
+
+                    Button btn = new Button
+                    {
+                        Style = (Style)_win.Resources["FlatBtn"],
+                        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                        Padding = new Thickness(0),
+                        Margin = new Thickness(0, i == 0 ? 0 : 4, 0, 0),
+                        Content = new Border
+                        {
+                            Background = card, CornerRadius = new CornerRadius(4),
+                            Padding = new Thickness(8, 5, 8, 5), Child = cardSp
+                        }
+                    };
+                    btn.Click += delegate { OpenSmartSubView(); };
+                    _diskPreviewHost.Children.Add(btn);
+                }
+            }
+        }
+
+        private void OpenSmartSubView()
+        {
+            _inSmartSubView = true;
+            _win.SetHeaderBackMode("磁盘 · SMART", ExitSmartSubView);
+            UpdateTabVisibility();
+            _host.RefreshDiskSmartAsync(false);
+            if (_lastState != null) RenderSmartSubView(_lastState);
+            _scroll.ScrollToTop();
         }
 
         private void RenderSmartSubView(HubState s)
@@ -762,13 +973,16 @@ namespace HwCharge
             Brush okBr   = (Brush)_win.Resources["OkBrush"];
             Brush warnBr = (Brush)_win.Resources["WarnBrush"];
             Brush hotBr  = (Brush)_win.Resources["DangerBrush"];
+            Brush sub    = (Brush)_win.Resources["TextSecondary"];
+            bool anyHostCounters = false;
 
             for (int i = 0; i < s.DiskSmarts.Count; i++)
             {
                 PhysicalDiskSmartSample sm = s.DiskSmarts[i];
                 if (sm == null) continue;
                 string title = string.IsNullOrEmpty(sm.Model) ? ("磁盘 " + sm.DriveIndex) : sm.Model.Trim();
-                AddSectionHeader(_smartDetailHost, title, i > 0);
+                AddSectionHeaderRight(_smartDetailHost, title,
+                    (sm.IsNvme ? "NVMe · " : "SATA · ") + FormatDiskCapacity(sm.CapacityGb), sub, i > 0);
 
                 List<KvItem> items = new List<KvItem>();
                 if (sm.HealthPct >= 0)
@@ -776,25 +990,32 @@ namespace HwCharge
                     Brush hb = (sm.HealthPct <= 10) ? hotBr : (sm.HealthPct <= 30 ? warnBr : okBr);
                     items.Add(new KvItem("健康度", sm.HealthPct + "%", hb));
                 }
+                else
+                {
+                    // 明确告知“该固件不上报健康百分比”，避免用户以为漏读
+                    items.Add(new KvItem("健康度", "固件未提供", sub));
+                }
                 if (sm.TempC > 0)
                     items.Add(new KvItem("温度", sm.TempC + " °C", TempBrush(sm.TempC)));
                 if (sm.PowerOnHours > 0)
                     items.Add(new KvItem("通电时间", sm.PowerOnHours + " 小时"));
-                if (!string.IsNullOrEmpty(sm.SourceTag))
-                    items.Add(new KvItem("采集源", sm.SourceTag));
+
+                // 区分“硬盘 SMART 出厂累计”与“本次开机系统计数”，避免把开机计数误当寿命写入
+                string rLabel = sm.DataFromHost ? "本次开机读" : "累计读取";
+                string wLabel = sm.DataFromHost ? "本次开机写" : "累计写入";
+                if (sm.DataFromHost) anyHostCounters = true;
 
                 if (sm.WriteEstimatedFromTbw && sm.DataWrittenGb >= 0)
                 {
                     items.Add(new KvItem("估算写入", string.Format("≈ {0:F1} TB", sm.DataWrittenGb / 1024.0)));
-                    if (sm.RatedTbwTb > 0)
-                        items.Add(new KvItem("标称寿命", sm.RatedTbwTb + " TBW"));
+                    if (sm.RatedTbwTb > 0) items.Add(new KvItem("标称寿命", sm.RatedTbwTb + " TBW"));
                 }
                 else
                 {
                     if (sm.DataReadGb > 0)
-                        items.Add(new KvItem("累计读取", DiskSmartProvider.FormatBytesAuto(sm.DataReadGb)));
+                        items.Add(new KvItem(rLabel, DiskSmartProvider.FormatBytesAuto(sm.DataReadGb)));
                     if (sm.DataWrittenGb > 0)
-                        items.Add(new KvItem("累计写入", DiskSmartProvider.FormatBytesAuto(sm.DataWrittenGb)));
+                        items.Add(new KvItem(wLabel, DiskSmartProvider.FormatBytesAuto(sm.DataWrittenGb)));
                     if (sm.TbwEstimatedGb > 0)
                         items.Add(new KvItem("估算写入", string.Format("≈ {0:F1} TB", sm.TbwEstimatedGb / 1024.0)));
                     if (sm.RatedTbwTb > 0)
@@ -804,6 +1025,28 @@ namespace HwCharge
                     items.Add(new KvItem("状态警告", "SMART 异常", hotBr));
 
                 AddKv2Block(_smartDetailHost, items);
+                if (!string.IsNullOrEmpty(sm.SourceTag))
+                {
+                    _smartDetailHost.Children.Add(new TextBlock
+                    {
+                        Text = "采集通道：" + sm.SourceTag,
+                        FontSize = 11,
+                        Foreground = sub,
+                        Margin = new Thickness(0, 2, 0, 0)
+                    });
+                }
+            }
+
+            if (anyHostCounters)
+            {
+                _smartDetailHost.Children.Add(new TextBlock
+                {
+                    Text = "注：「本次开机读/写」来自系统性能计数器（自开机起），非硬盘 SMART 寿命累计；上方容量为该物理盘标称容量。",
+                    FontSize = 11,
+                    Foreground = sub,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 6, 0, 0)
+                });
             }
         }
 
@@ -826,18 +1069,17 @@ namespace HwCharge
             Charts.DrawDualSeries(_netSparkCanvas, s.NetDownHist, accCol, s.NetUpHist, okCol, 0, 512, true, 320, 46, " KB/s", (Brush)_win.Resources["TextMuted"], false);
 
             _netKvHost.Children.Clear();
-            AddSectionHeader(_netKvHost, "网卡", false);
+            AddSectionHeader(_netKvHost, "网卡链路", false);
             List<KvItem> nicItems = new List<KvItem>();
             nicItems.Add(new KvItem("类型", string.IsNullOrEmpty(s.Telemetry.NetKind) ? "离线" : s.Telemetry.NetKind));
-            if (s.Telemetry.NetConnected && s.Telemetry.NetLinkMbps > 0)
-                nicItems.Add(new KvItem("协商速率", s.Telemetry.NetLinkMbps + " Mbps"));
-            nicItems.Add(new KvItem("实时下行", FormatKBs(s.Telemetry.NetDownKBs)));
+            nicItems.Add(new KvItem("连接状态", s.Telemetry.NetConnected ? "已连接" : "未连接"));
+            nicItems.Add(new KvItem("协商速率", s.Telemetry.NetConnected ? FormatLinkMbps(s.Telemetry.NetLinkMbps) : "—"));
             nicItems.Add(new KvItem("实时上行", FormatKBs(s.Telemetry.NetUpKBs)));
             nicItems.Add(new KvItem("下行峰值", FormatKBs(_netDownPeakKBs)));
             nicItems.Add(new KvItem("上行峰值", FormatKBs(_netUpPeakKBs)));
             AddKv2Block(_netKvHost, nicItems);
 
-            AddSectionHeader(_netKvHost, "流量统计", true);
+            AddSectionHeader(_netKvHost, "累计流量统计", true);
             UsageSummary u = s.Usage ?? new UsageSummary();
             List<KvItem> uItems = new List<KvItem>
             {
@@ -880,8 +1122,11 @@ namespace HwCharge
                     foreach (PhysicalDiskSmartSample sm in s.DiskSmarts)
                     {
                         if (sm == null) continue;
-                        sb.AppendFormat("{0}: 健康 {1}% | 温度 {2} °C | 通电 {3} 小时 | 来源 {4}\r\n",
-                            sm.Model, sm.HealthPct, sm.TempC, sm.PowerOnHours, sm.SourceTag);
+                        string h = sm.HealthPct >= 0 ? (sm.HealthPct + "%") : "固件未提供";
+                        string rTag = sm.DataFromHost ? "本次开机读" : "累计读取";
+                        sb.AppendFormat("{0} [{1} {2}]: 健康 {3} | 温度 {4} °C | 通电 {5} 小时 | {6} {7} | 通道 {8}\r\n",
+                            sm.Model, sm.IsNvme ? "NVMe" : "SATA", FormatDiskCapacity(sm.CapacityGb),
+                            h, sm.TempC, sm.PowerOnHours, rTag, DiskSmartProvider.FormatBytesAuto(sm.DataReadGb), sm.SourceTag);
                     }
                 }
                 return sb.ToString();
@@ -894,9 +1139,13 @@ namespace HwCharge
                     sb.AppendFormat("CPU: {0}% | {1:F2} GHz | {2:F1} W | {3} °C\r\n",
                         s.Telemetry.CpuLoadPct, s.Telemetry.CpuFreqGhz, s.Telemetry.CpuPackageWatts, s.Telemetry.CpuTempC);
                     if (hasDgpu)
+                    {
                         sb.AppendFormat("GPU ({0}): {1}% | {2} MHz / {3} MHz | {4:F0}/{5:F0} W | {6} °C\r\n",
                             s.PrimaryGpu.Name, s.PrimaryGpu.Load3dPct, s.PrimaryGpu.CoreClockMHz, s.PrimaryGpu.MemoryClockMHz,
                             s.PrimaryGpu.PowerWatts, s.PrimaryGpu.PowerLimitWatts, s.PrimaryGpu.TempC);
+                        if (s.PrimaryGpu.CoreVoltageMv > 0) sb.AppendFormat("GPU 核心电压: {0} mV\r\n", s.PrimaryGpu.CoreVoltageMv);
+                        if (s.PrimaryGpu.HotspotTempC > 0) sb.AppendFormat("GPU 热点: {0} °C\r\n", s.PrimaryGpu.HotspotTempC);
+                    }
                     sb.AppendFormat("内存: {0:F1} / {1:F0} GB ({2}%)\r\n",
                         s.Telemetry.RamUsedGb, s.Telemetry.RamTotalGb, s.Telemetry.RamLoadPct);
                     break;
@@ -922,6 +1171,12 @@ namespace HwCharge
                     if (hasDgpu) sb.AppendFormat("GPU 功耗: {0:F1} W / 上限 {1:F0} W\r\n", s.PrimaryGpu.PowerWatts, s.PrimaryGpu.PowerLimitWatts);
                     if (s.Smu != null && s.Smu.Ok)
                         sb.AppendFormat("功耗墙: {0:F0} W / {1:F0} W | 温度墙 {2:F0} °C\r\n", s.Smu.StapmLimit, s.Smu.FastLimit, s.Smu.TctlTemp);
+                    if (s.BoardVcoreMv > 0 || s.BoardV33Mv > 0 || s.BoardV3sbMv > 0 || s.BoardVbatMv > 0 || s.BoardVttMv > 0)
+                    {
+                        sb.AppendFormat("主板电压: 核心 {0:F3} V | +3.3V {1:F3} V | 待机 {2:F3} V | 纽扣 {3:F3} V | VTT {4:F3} V | AUX {5:F3} V\r\n",
+                            s.BoardVcoreMv / 1000.0, s.BoardV33Mv / 1000.0, s.BoardV3sbMv / 1000.0,
+                            s.BoardVbatMv / 1000.0, s.BoardVttMv / 1000.0, s.BoardVasbMv / 1000.0);
+                    }
                     if (s.Capabilities.HasFlag(DeviceCapabilities.HasBattery))
                         sb.AppendFormat("电池: {0}% | {1:+0.0;-0.0;0.0} W | 健康度 {2:F1}% | 循环 {3} 次\r\n",
                             s.Power.Percent, s.Telemetry.PowerWatts, s.Telemetry.HealthPercent, s.Telemetry.CycleCount);
@@ -932,6 +1187,15 @@ namespace HwCharge
                     if (s.Drives != null)
                         foreach (LogicalDriveSample d in s.Drives)
                             sb.AppendFormat("{0} 可用 {1:F0} / {2:F0} GB ({3}%)\r\n", d.Letter, d.FreeGb, d.TotalGb, d.UsedPct);
+                    if (s.DiskSmarts != null)
+                        foreach (PhysicalDiskSmartSample sm in s.DiskSmarts)
+                        {
+                            if (sm == null) continue;
+                            string h = sm.HealthPct >= 0 ? (sm.HealthPct + "%") : "--";
+                            sb.AppendFormat("{0} [{1} {2}]: {3} °C | 健康 {4} | 通电 {5}h | {6}\r\n",
+                                sm.Model, sm.IsNvme ? "NVMe" : "SATA", FormatDiskCapacity(sm.CapacityGb),
+                                sm.TempC, h, sm.PowerOnHours, sm.SourceTag);
+                        }
                     break;
                 case 4:
                     sb.AppendLine("MagicHub · 网络");

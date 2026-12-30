@@ -167,6 +167,9 @@
                         </Grid>
                     </Button>
                 </Border>
+
+                <!-- 物理磁盘摘要（型号 · 接口 · 容量 · 温度 · 健康度；点击上方行进入 SMART 详情） -->
+                <StackPanel x:Name="DiskPreviewHost" Margin="0,4,0,0"/>
             </StackPanel>
 
             <!-- Tab 4: 网络 -->

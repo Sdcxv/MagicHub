@@ -57,8 +57,20 @@ namespace HwCharge
         private readonly byte[] _origModeBytes = new byte[CHANNEL_COUNT];
         private readonly bool[] _modeSaved = new bool[CHANNEL_COUNT];
         private int _lastSysTempC = -1;
+        private int _lastVcoreMv = -1;
+        private int _lastV33Mv = -1;
+        private int _lastV3sbMv = -1;
+        private int _lastVbatMv = -1;
+        private int _lastVttMv = -1;
+        private int _lastVasbMv = -1;
 
+        public int LastVasbMv { get { return _lastVasbMv; } }
         public int LastSysTempC { get { return _lastSysTempC; } }
+        public int LastVcoreMv { get { return _lastVcoreMv; } }
+        public int LastV33Mv { get { return _lastV33Mv; } }
+        public int LastV3sbMv { get { return _lastV3sbMv; } }
+        public int LastVbatMv { get { return _lastVbatMv; } }
+        public int LastVttMv { get { return _lastVttMv; } }
 
         private NuvotonFanController(
             IRing0Bus bus,
@@ -308,6 +320,14 @@ namespace HwCharge
                     int tc = (sbyte)rawSysT;
                     if (tc >= 10 && tc <= 105) _lastSysTempC = tc;
                 }
+                // 白名单只读主板电压（bank 0x04，mV = raw * scale / 100；忽略悬空 VIN0..10）
+                byte rawV;
+                if (ReadHwmReg(0x0480, out rawV)) { int mv = rawV * 8; if (mv >= 300 && mv <= 2000) _lastVcoreMv = mv; }   // CPUVC 1.216 V
+                if (ReadHwmReg(0x0483, out rawV)) { int mv = rawV * 16; if (mv >= 2500 && mv <= 4000) _lastV33Mv = mv; }   // 3VCC
+                if (ReadHwmReg(0x0487, out rawV)) { int mv = rawV * 16; if (mv >= 2500 && mv <= 4000) _lastV3sbMv = mv; }   // 3VSB
+                if (ReadHwmReg(0x0488, out rawV)) { int mv = rawV * 16; if (mv >= 2500 && mv <= 3500) _lastVbatMv = mv; }   // VBAT
+                if (ReadHwmReg(0x0489, out rawV)) { int mv = rawV * 16; if (mv >= 300 && mv <= 1600) _lastVttMv = mv; }     // VTT
+                if (ReadHwmReg(0x0482, out rawV)) { int mv = rawV * 16; if (mv >= 2500 && mv <= 4000) _lastVasbMv = mv; }   // AVSB
             }
             return list;
         }

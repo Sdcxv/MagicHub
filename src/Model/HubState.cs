@@ -85,6 +85,13 @@ namespace HwCharge
         public bool IsElevated;
         public string DimmTempDetail;
         public List<DataSourceStatusItem> DataSources;
+        // 主板 Nuvoton HWM 只读电压（mV，-1 = 不可用）
+        public int BoardVcoreMv = -1;
+        public int BoardV33Mv = -1;
+        public int BoardV3sbMv = -1;
+        public int BoardVbatMv = -1;
+        public int BoardVttMv = -1;
+        public int BoardVasbMv = -1;
 
         public double[] CpuLoadHist;
         public double[] PowerHist;

@@ -655,7 +655,10 @@ namespace HwCharge
                 if (ab.VramUsedMb >= 0) merged.VramUsedMb = ab.VramUsedMb;
                 if (ab.CoreClockMHz > 0) merged.CoreClockMHz = ab.CoreClockMHz;
                 if (ab.CoreVoltageMv > 0) merged.CoreVoltageMv = ab.CoreVoltageMv;
-                if (ab.FanDutyPct >= 0) merged.FanDutyPct = ab.FanDutyPct;
+                // NVML is authoritative for fan duty %; Afterburner's MAHM fan % entry often reports 0
+                // on auto-fan cards (while its tachometer is valid), which produced "1201 RPM · 0%".
+                if (ab.FanDutyPct > 0 || (nv == null || nv.FanDutyPct < 0))
+                    merged.FanDutyPct = ab.FanDutyPct;
                 if (ab.FanRpm >= 0) merged.FanRpm = ab.FanRpm;
             }
             return merged;

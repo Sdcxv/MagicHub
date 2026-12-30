@@ -428,6 +428,15 @@ namespace HwCharge
                 DimmTempDetail           = (_testDimmTempDetailOverride != null) ? _testDimmTempDetailOverride : (_lastDimmTempDetail ?? ""),
                 DataSources              = BuildEffectiveDataSources()
             };
+            if (Hw != null && Hw.NuvotonFans != null)
+            {
+                s.BoardVcoreMv = Hw.NuvotonFans.LastVcoreMv;
+                s.BoardV33Mv   = Hw.NuvotonFans.LastV33Mv;
+                s.BoardV3sbMv  = Hw.NuvotonFans.LastV3sbMv;
+                s.BoardVbatMv  = Hw.NuvotonFans.LastVbatMv;
+                s.BoardVttMv   = Hw.NuvotonFans.LastVttMv;
+                s.BoardVasbMv  = Hw.NuvotonFans.LastVasbMv;
+            }
             _ring.CopyTo(s);
             return s;
         }
@@ -812,10 +821,12 @@ namespace HwCharge
                     tempC = desktopCpuT;
 
                     int ramPct = HardwareControls.ReadRamLoadPctFast();
-                    if (ramPct >= 0)
                     {
+                        // 2s 快采同步回填 SuperIO 主板温度与 SMBus 内存温度，避免只有慢采路径回填导致主板温度恒 0
                         HardwareTelemetry snapRam = LastTelemetry;
-                        snapRam.RamLoadPct = ramPct;
+                        if (ramPct >= 0) snapRam.RamLoadPct = ramPct;
+                        if (snapRam.BoardTempC <= 0 && _lastSysBoardTempC > 0) snapRam.BoardTempC = _lastSysBoardTempC;
+                        if (snapRam.MemTempC <= 0 && _lastDimmTempC > 0) snapRam.MemTempC = _lastDimmTempC;
                         LastTelemetry = snapRam;
                     }
 
