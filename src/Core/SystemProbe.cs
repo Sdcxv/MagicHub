@@ -210,6 +210,7 @@ namespace HwCharge
             if (fp.CpuVendor == CpuVendorKind.Intel)
             {
                 WinRing0Bus bus = WinRing0Bus.Instance;
+                sb.AppendLine(string.Format("Ring0:    {0} | {1}", bus.BackendName, bus.BackendDetail));
                 if (!bus.IsAvailable)
                 {
                     sb.AppendLine("Ring0 unavailable: " + bus.InitError);
@@ -238,6 +239,7 @@ namespace HwCharge
             if (!fp.HasHonorWmi && !fp.HasBattery && profile.Id != "morefine-m600-rembrandt")
             {
                 WinRing0Bus bus = WinRing0Bus.Instance;
+                sb.AppendLine(string.Format("Ring0:    {0} | {1}", bus.BackendName, bus.BackendDetail));
                 if (!bus.IsAvailable)
                 {
                     sb.AppendLine("Ring0 unavailable: " + bus.InitError);

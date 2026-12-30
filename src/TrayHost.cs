@@ -735,7 +735,7 @@ namespace HwCharge
                     double diskR, diskW;
                     HardwareControls.ReadDiskRatesFast(out diskR, out diskW);
                     int ecCpuT = HardwareControls.GetEcTempC(0x00);
-                    int tempC = (ecCpuT > 0) ? ecCpuT : HardwareControls.ReadAcpiTempFast();
+                    int tempC = (ecCpuT > 0) ? ecCpuT : HardwareControls.ReadCpuTempFallbackC();
 
                     bool netUp; string netKind; int netMbps; double dnKBs, upKBs;
                     HardwareControls.ReadPhysicalNetworkFast(out netUp, out netKind, out netMbps, out dnKBs, out upKBs);
@@ -1549,8 +1549,18 @@ namespace HwCharge
                             LastSmu = rapl;
                         if (cpuPkgW <= 0.05 && rapl.StapmValue > 0.05)
                             cpuPkgW = rapl.StapmValue;
-                        if (cpuTempC <= 0 && rapl.TctlValue > 1.0)
+                        // Intel 无电池桌面平台：MSR 封装温度优先于 ACPI 热区回退值
+                        if (rapl.TctlValue > 1.0
+                            && Hw.Fingerprint != null
+                            && !Hw.Fingerprint.HasBattery
+                            && Hw.Fingerprint.CpuVendor == CpuVendorKind.Intel)
+                        {
                             cpuTempC = (int)Math.Round(rapl.TctlValue);
+                        }
+                        else if (cpuTempC <= 0)
+                        {
+                            cpuTempC = (int)Math.Round(rapl.TctlValue);
+                        }
                     }
                 }
             }

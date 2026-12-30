@@ -50,7 +50,7 @@ Write-Host "`n=== [2/4] 部署 HwCharge.exe 与 HwChargeCli.exe 到 $InstallDir 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 Copy-Item (Join-Path $SrcBin 'HwCharge.exe')    $InstallDir -Force
 Copy-Item (Join-Path $SrcBin 'HwChargeCli.exe') $InstallDir -Force
-foreach ($nat in @('libryzenadj.dll','WinRing0x64.dll','WinRing0x64.sys','inpoutx64.dll')) {
+foreach ($nat in @('libryzenadj.dll','WinRing0x64.dll','WinRing0x64.sys','inpoutx64.dll','IntelMSR.bin')) {
     $p = Join-Path $SrcBin $nat
     $dst = Join-Path $InstallDir $nat
     if (-not (Test-Path $p)) { continue }

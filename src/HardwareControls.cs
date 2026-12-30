@@ -1458,6 +1458,52 @@ namespace HwCharge
             }
         }
 
+        private static int _intelTjMaxC = -1;
+        private static bool _intelTjMaxTried;
+
+        /// <summary>Intel 平台经 Ring0 读取 MSR 封装温度（0x1A2 TjMax 与 0x1B1/0x19C 差值），不可用返回 -1。</summary>
+        public static int ReadIntelPackageTempC()
+        {
+            try
+            {
+                WinRing0Bus bus = WinRing0Bus.Instance;
+                if (bus == null || !bus.IsAvailable) return -1;
+                uint eax, edx;
+                if (!_intelTjMaxTried || _intelTjMaxC <= 0)
+                {
+                    _intelTjMaxTried = true;
+                    if (bus.Rdmsr(0x1A2, out eax, out edx))
+                    {
+                        int tj = (int)((eax >> 16) & 0xFF);
+                        if (tj >= 50 && tj <= 130) _intelTjMaxC = tj;
+                    }
+                }
+                int tjMax = (_intelTjMaxC > 0) ? _intelTjMaxC : 100;
+                if (bus.Rdmsr(0x1B1, out eax, out edx))
+                {
+                    uint delta = (eax >> 16) & 0x7Fu;
+                    int t = tjMax - (int)delta;
+                    if (t > 0 && t <= 125) return t;
+                }
+                if (bus.Rdmsr(0x19C, out eax, out edx) && (eax & 0x80000000u) != 0)
+                {
+                    uint delta = (eax >> 16) & 0x7Fu;
+                    int t = tjMax - (int)delta;
+                    if (t > 0 && t <= 125) return t;
+                }
+            }
+            catch { }
+            return -1;
+        }
+
+        /// <summary>CPU 温度回退链：真实封装温度（Intel MSR）优先，否则 ACPI 热区。</summary>
+        public static int ReadCpuTempFallbackC()
+        {
+            int msr = ReadIntelPackageTempC();
+            if (msr > 0) return msr;
+            return ReadAcpiTempFast();
+        }
+
         public static double ReadBatteryRateWattsFast(out bool onAc)
         {
             onAc = true;
@@ -1909,7 +1955,7 @@ namespace HwCharge
             // 2. 实时 RAPL CPU 封装功耗 + ACPI 热区 + BIOS 2.12 EC 全传感器（次级温区与电气每 2s 刷新，避免与电池速率脱节）
             t.CpuPackageWatts = ReadCpuPackageWattsFast();
             int ecCpuT = GetEcTempC(0x00);
-            t.CpuTempC     = (ecCpuT > 0) ? ecCpuT : ReadAcpiTempFast();
+            t.CpuTempC     = (ecCpuT > 0) ? ecCpuT : ReadCpuTempFallbackC();
             t.BatteryTempC = GetEcTempC(0x0E);
             t.Fan0Rpm      = GetFanRpm(0x00);
             t.Fan1Rpm      = GetFanRpm(0x01);

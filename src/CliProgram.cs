@@ -38,7 +38,12 @@ namespace HwCharge
 
                 if (string.Equals(args[0], "probe-sys", StringComparison.OrdinalIgnoreCase))
                 {
-                    Console.WriteLine(SystemProbe.RunReadOnlyReport());
+                    string report = SystemProbe.RunReadOnlyReport();
+                    Console.WriteLine(report);
+                    if (args.Length >= 2 && !string.IsNullOrEmpty(args[1]))
+                    {
+                        try { System.IO.File.WriteAllText(args[1], report, new System.Text.UTF8Encoding(false)); } catch { }
+                    }
                     return 0;
                 }
 
@@ -157,7 +162,7 @@ namespace HwCharge
             Console.WriteLine("  HwChargeCli.exe set <upper>          Set <upper-5>% .. <upper>% (upper 44..100; lower clamped to >= 40)");
             Console.WriteLine("  HwChargeCli.exe set <lower> <upper>  Set custom range (40 <= lower < upper <= 100)");
             Console.WriteLine("  HwChargeCli.exe full                 Set 95% .. 100%");
-            Console.WriteLine("  HwChargeCli.exe probe-sys            Run read-only hardware and capability probe");
+            Console.WriteLine("  HwChargeCli.exe probe-sys [file]     Run read-only hardware and capability probe");
         }
     }
 }

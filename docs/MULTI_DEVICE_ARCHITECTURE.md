@@ -11,7 +11,7 @@
 | --- | --- | --- | --- |
 | **荣耀 MagicBook 16（2021 锐龙版）** | `HYM-WXX` / Ryzen 7 5800H / BIOS 2.12 | 电池 + 内屏 eDP（支持外接） | HONOR ACPI-WMI (`HWMI_0`) + AMD SMU (`libryzenadj`) + Nahimic |
 | **魔方 M600** | Morefine M600 / Ryzen 7 7735HS（6900HX 同平台 Rembrandt） | 无电池；常驻无头 ↔ 热插拔飞利浦 4K60（支持 DDC/CI） | AMD SMU (`libryzenadj`) + **`ITE EC-V14.6`（`0x62/0x66`）** |
-| **七彩虹 B760M 主机** | `BATTLE-AX B760M-PLUS S WIFI7 V20` / BIOS `1011` / i7-14600KF / RTX 3080 | 无电池、无核显；主屏雷鸟鹤6U 85" 2025 款（HDMI 电视，通常无 DDC/CI，支持高刷切换） | Intel MSR RAPL (`0x610`) + **新唐 Nuvoton `NCT5567D/NCT5585D`（`0x0A20`）** + **MSI Afterburner 双接口 / NVIDIA `nvml.dll`（风扇默认只读）** |
+| **七彩虹 B760M 主机** | `BATTLE-AX B760M-PLUS S WIFI7 V20` / BIOS `1011` / i5-14600KF / RTX 3080 | 无电池、无核显；主屏雷鸟鹤6U 85" 2025 款（HDMI 电视，通常无 DDC/CI，支持高刷切换） | Intel MSR RAPL (`0x610`) + **新唐 Nuvoton `NCT5567D/NCT5585D`（`0x0A20`）** + **MSI Afterburner 双接口 / NVIDIA `nvml.dll`（风扇默认只读）** |
 
 ---
 
@@ -89,6 +89,8 @@ UI V6 移除了无意义的固定大黑洞与多余说明小字，按设备能�
   - 配置口 `0x2E / 0x2F`，硬件监控（HWM）基址 **`0x0A20`**（Index `0x0A25` / Data `0x0A26`，Bank 选择寄存器 `0x4E`）。
   - Bank `0x0C` Reg `0x08 = 0x3F`、`0x26..0x2B = 0x02`：启用全部 **6 路 SMART FAN IV 通道**，对应 Setup 顺序：`AIO_PUMP (SYSFANOUT)`、`CHA_FAN1`、`CPU_FAN`、`CHA_FAN2/3`、`SYSFAN1`、`SYSFAN3 (SYSFANOUT6)`。
   - 同时支持软件手动 PWM 占空比覆盖与芯片原生 4 点硬件曲线（`T1..T4` / `PWM1..PWM4` / `T5` 临界温度 / `StepUp & StepDown`）。
+- **Ring0 后端回退**：`WinRing0Bus` 在缺少 `WinRing0x64.dll/.sys` 时自动组合 `InpOut64`（`\\.\inpoutx64` 端口 IO，SuperIO 风扇与温度）与 `PawnIO`（`PawnIOLib.dll` + 官方签名 `IntelMSR.bin`，RAPL/MSR 读写与封装温度）；`probe-sys` 第 8/9 节会打印当前 `Ring0` 后端，`HwChargeCli.exe probe-sys <file>` 可同时写入 UTF-8 报告文件。
+- **CPU 温度来源**：无 EC 的 Intel 桌面平台优先取 MSR `0x1A2/0x1B1` 封装温度，失效时才回退 ACPI 热区；功耗仍由 Windows `Energy Meter` 与 RAPL MSR 交叉提供。
 - **无主板 WMI 接口**：DSDT 内仅有的两个 `PNP0C14`（`WFDE` / `WFTE`）均为 Intel Wi-Fi Dynamic SAR。
 - **CPU 功耗墙**：Intel MSR `0x610`（Package RAPL PL1/PL2）；BIOS 内置档位参考：`Air Cooler (95/95 W)`、`Tower Air Cooler (253/253 W)`、`Water Cooler (400/450 W)`、`Split Water Cooler (Unlimited)`；MagicHub 内置 `性能` 预设已对齐 `253/253/253 W`（`TuneStapmW/FastW/SlowW` 上限提升至 `400 W`）。
 - **显卡（KF 无核显，RTX 3080 为唯一 GPU）与 MSI Afterburner 双接口集成**：

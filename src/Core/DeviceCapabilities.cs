@@ -375,7 +375,17 @@ namespace HwCharge
                 return BuildMorefineM600();
             }
 
-            // 3. Colorful B760M V20
+            // 3. Colorful B760M 超级黑刃 V20 + i5-14600KF + RTX 3080
+            if (HardwareFingerprinter.ContainsIgnoreCase(fp.BoardVendor, "Colorful") &&
+                HardwareFingerprinter.ContainsIgnoreCase(fp.BoardProduct, "B760M") &&
+                fp.CpuVendor == CpuVendorKind.Intel &&
+                HardwareFingerprinter.ContainsIgnoreCase(fp.CpuName, "14600KF") &&
+                fp.HasDiscreteGpu && !fp.HasBattery)
+            {
+                return BuildColorfulB760M14600KfRtx3080();
+            }
+
+            // 3b. Colorful B760M V20 (generic fallback for other B760M boards)
             if (HardwareFingerprinter.ContainsIgnoreCase(fp.BoardVendor, "Colorful") &&
                 HardwareFingerprinter.ContainsIgnoreCase(fp.BoardProduct, "B760M"))
             {
@@ -430,6 +440,30 @@ namespace HwCharge
             p.Performance = new PowerPresetSpec(54, 65, 54, 95, 0);
             p.FanChannels.Add(new FanChannelSpec("ec/0x4a-0x4b", "ITE EC-V14.6 风扇", "Cpu", "EC 0x62", 25, true));
             p.Notes = "ITE EC-V14.6: 0x4A manual switch, 0x4B duty, 0x62 APU temp, 0x72 secondary, 0x76/0x77 tach; control gated by read-only fingerprint";
+            return p;
+        }
+
+        private static DeviceProfile BuildColorfulB760M14600KfRtx3080()
+        {
+            DeviceProfile p = new DeviceProfile();
+            p.Id = "colorful-b760m-14600kf-rtx3080";
+            p.DisplayName = "Colorful BATTLE-AX B760M-PLUS S WIFI7";
+            p.PowerBackend = PowerBackendKind.IntelRapl;
+            p.MinPowerW = 35;
+            p.MaxPowerW = 400;
+            p.MinTempC = 70;
+            p.MaxTempC = 100;
+            p.Quiet = new PowerPresetSpec(65, 115, 65, 85, 0);
+            p.Balanced = new PowerPresetSpec(125, 181, 125, 92, 0);
+            p.Performance = new PowerPresetSpec(253, 253, 253, 100, 0);
+            p.FanChannels.Add(new FanChannelSpec("nct/0x0a20/aio_pump", "AIO_PUMP", "Chassis", "CPU", 40, false));
+            p.FanChannels.Add(new FanChannelSpec("nct/0x0a20/cha_fan1", "CHA_FAN1", "Chassis", "CPU", 25, true));
+            p.FanChannels.Add(new FanChannelSpec("nct/0x0a20/cpu_fan", "CPU_FAN", "Cpu", "CPU", 25, true));
+            p.FanChannels.Add(new FanChannelSpec("nct/0x0a20/cha_fan2_3", "CHA_FAN2/3", "Chassis", "CPU", 25, true));
+            p.FanChannels.Add(new FanChannelSpec("nct/0x0a20/sysfan1", "SYSFAN1", "Chassis", "System", 25, true));
+            p.FanChannels.Add(new FanChannelSpec("nct/0x0a20/sysfan3", "SYSFAN3", "Chassis", "System", 25, true));
+            p.FanChannels.Add(new FanChannelSpec("nvapi/0/fan/all", "NVAPI GPU 风扇", "Gpu", "GPU", 30, false));
+            p.Notes = "Nuvoton NCT5585D/NCT6796D HWM 0x0A20; Intel RAPL MSR PL1/PL2 + MSR package temp; MSI AB read-only";
             return p;
         }
 
