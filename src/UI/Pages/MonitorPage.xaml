@@ -31,7 +31,7 @@
                     </Button>
                 </Grid>
 
-                <Canvas x:Name="PerfSparkCanvas" Height="38" Margin="0,6,0,10" ClipToBounds="True"/>
+                <Canvas x:Name="PerfSparkCanvas" Height="46" Margin="0,6,0,10" ClipToBounds="True"/>
                 <StackPanel x:Name="PerfKvHost"/>
             </StackPanel>
 
@@ -60,7 +60,7 @@
                     </Button>
                 </Grid>
 
-                <Canvas x:Name="ThermSparkCanvas" Height="32" Margin="0,4,0,6" ClipToBounds="True"/>
+                <Canvas x:Name="ThermSparkCanvas" Height="34" Margin="0,2,0,4" ClipToBounds="True"/>
                 <StackPanel x:Name="ThermTempHost"/>
                 <StackPanel x:Name="ThermFanHost" Margin="0,4,0,0"/>
                 <StackPanel x:Name="ThermExtraHost" Margin="0,4,0,0"/>
@@ -105,7 +105,7 @@
                 </Grid>
 
                 <!-- 非独显功率动态曲线 -->
-                <Canvas x:Name="PowSparkCanvas" Height="42" Margin="0,6,0,10" ClipToBounds="True"/>
+                <Canvas x:Name="PowSparkCanvas" Height="46" Margin="0,6,0,10" ClipToBounds="True"/>
                 <StackPanel x:Name="PowKvHost"/>
             </StackPanel>
 
@@ -136,7 +136,7 @@
                     </Button>
                 </Grid>
 
-                <Canvas x:Name="DiskSparkCanvas" Height="38" Margin="0,6,0,10" ClipToBounds="True"/>
+                <Canvas x:Name="DiskSparkCanvas" Height="44" Margin="0,6,0,10" ClipToBounds="True"/>
                 <StackPanel x:Name="DiskStatsHost"/>
                 <StackPanel x:Name="DiskPartsHost" Margin="0,10,0,0"/>
 
@@ -186,7 +186,7 @@
                     </Button>
                 </Grid>
 
-                <Canvas x:Name="NetSparkCanvas" Height="38" Margin="0,6,0,10" ClipToBounds="True"/>
+                <Canvas x:Name="NetSparkCanvas" Height="46" Margin="0,6,0,10" ClipToBounds="True"/>
                 <StackPanel x:Name="NetKvHost"/>
             </StackPanel>
 

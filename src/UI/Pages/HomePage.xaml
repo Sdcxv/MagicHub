@@ -69,8 +69,8 @@
                        TextTrimming="CharacterEllipsis"/>
         </Grid>
 
-        <!-- 紧凑波形（24px 高，StreamGeometry + Freeze） -->
-        <Canvas x:Name="HeroSparkCanvas" Grid.Row="2" Height="24" ClipToBounds="True" Margin="0,0,0,2"/>
+        <!-- 紧凑波形（34px 高，紧致动态量程，StreamGeometry + Freeze） -->
+        <Canvas x:Name="HeroSparkCanvas" Grid.Row="2" Height="34" ClipToBounds="True" Margin="0,2,0,2"/>
 
         <!-- 图例 + GPU 限速琥珀标签（未限速时折叠） -->
         <Grid x:Name="HeroLegendRow" Grid.Row="3" Margin="0,4,0,0" Visibility="Collapsed">
@@ -95,7 +95,7 @@
     <!-- 2. 核心读数列（3-4 列，点击直达监控对应 Tab） -->
     <Border Grid.Row="2" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,1"
             Margin="0,10,0,10" Padding="0,8">
-        <Grid x:Name="CoreReadsGrid">
+        <Grid x:Name="CoreReadsGrid" Margin="-4,0,-4,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="*"/>

@@ -323,9 +323,9 @@ namespace HwCharge
             _txtPerfHeroSub.Text = hasDgpu ? string.Format("GPU {0}%", s.PrimaryGpu.Load3dPct) : (s.Telemetry.CpuFreqGhz > 0.1 ? string.Format("{0:F2} GHz", s.Telemetry.CpuFreqGhz) : "");
 
             if (hasDgpu)
-                Charts.DrawDualSeries(_perfSparkCanvas, s.CpuLoadHist, accCol, s.GpuLoadHist, gpuCol, 0, 100, false, 320, 38, null, null, false);
+                Charts.DrawDualSeries(_perfSparkCanvas, s.CpuLoadHist, accCol, s.GpuLoadHist, gpuCol, 0, 100, true, 320, 46, "%", (Brush)_win.Resources["TextMuted"], true);
             else
-                Charts.DrawSparkline(_perfSparkCanvas, s.CpuLoadHist, accCol, 0, 100, false, 320, 38, null, null, 1.7);
+                Charts.DrawSparkline(_perfSparkCanvas, s.CpuLoadHist, accCol, 0, 100, true, 320, 46, "%", (Brush)_win.Resources["TextMuted"], 1.7);
 
             _perfKvHost.Children.Clear();
             AddSectionHeader(_perfKvHost, "处理器", false);
@@ -394,9 +394,9 @@ namespace HwCharge
             Color accCol = (Color)_win.Resources["AccentColor"];
             Color gpuCol = (Color)_win.Resources["GpuColor"];
             if (hasDgpu)
-                Charts.DrawDualSeries(_thermSparkCanvas, s.TempHist, accCol, s.GpuTempHist, gpuCol, 25, 95, true, 320, 38, null, null, false);
+                Charts.DrawDualSeries(_thermSparkCanvas, s.TempHist, accCol, s.GpuTempHist, gpuCol, 20, 95, true, 320, 40, "°", (Brush)_win.Resources["TextMuted"], true);
             else
-                Charts.DrawSparkline(_thermSparkCanvas, s.TempHist, accCol, 25, 95, true, 320, 38, null, null, 1.7);
+                Charts.DrawSparkline(_thermSparkCanvas, s.TempHist, accCol, 20, 95, true, 320, 40, "°", (Brush)_win.Resources["TextMuted"], 1.7);
 
             // 1. 温度区在上
             _thermTempHost.Children.Clear();
@@ -670,7 +670,7 @@ namespace HwCharge
 
             Color accCol = (Color)_win.Resources["AccentColor"];
             Color okCol  = (Color)_win.Resources["GpuColor"];
-            Charts.DrawDualSeries(_diskSparkCanvas, s.DiskReadHist, accCol, s.DiskWriteHist, okCol, 0, 50, true, 320, 38, null, null, false);
+            Charts.DrawDualSeries(_diskSparkCanvas, s.DiskReadHist, accCol, s.DiskWriteHist, okCol, 0, 50, true, 320, 44, " MB/s", (Brush)_win.Resources["TextMuted"], false);
 
             _diskStatsHost.Children.Clear();
             AddSectionHeader(_diskStatsHost, "读写统计", false);
@@ -802,7 +802,7 @@ namespace HwCharge
 
             Color accCol = (Color)_win.Resources["AccentColor"];
             Color okCol  = (Color)_win.Resources["GpuColor"];
-            Charts.DrawDualSeries(_netSparkCanvas, s.NetDownHist, accCol, s.NetUpHist, okCol, 0, 512, true, 320, 38, null, null, false);
+            Charts.DrawDualSeries(_netSparkCanvas, s.NetDownHist, accCol, s.NetUpHist, okCol, 0, 512, true, 320, 46, " KB/s", (Brush)_win.Resources["TextMuted"], false);
 
             _netKvHost.Children.Clear();
             AddSectionHeader(_netKvHost, "网卡", false);

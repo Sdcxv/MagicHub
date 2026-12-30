@@ -371,21 +371,21 @@ namespace HwCharge
                     _txtHeroLabel.Text = "整机功耗";
                     _txtHeroVal.Text = (totW > 0.1) ? Math.Round(totW).ToString("F0") : "—";
                     _txtHeroSub.Text = string.Format("CPU {0:F0} W · GPU {1:F0} W", Math.Max(0, cpuW), Math.Max(0, gpuW));
-                    Charts.DrawDualSeries(_heroSparkCanvas, s.CpuPkgHist, accCol, s.GpuPowerHist, gpuCol, 0, 80, true, 320, 24, null, null, false);
+                    Charts.DrawDualSeries(_heroSparkCanvas, s.CpuPkgHist, accCol, s.GpuPowerHist, gpuCol, 0, 80, true, 320, 34, null, null, false);
                 }
                 else if (_heroFocusMode == 1)
                 {
                     _txtHeroLabel.Text = "CPU 功耗";
                     _txtHeroVal.Text = (cpuW > 0.1) ? cpuW.ToString("F1") : "—";
                     _txtHeroSub.Text = (s.Telemetry.CpuTempC > 0) ? string.Format("{0}% · {1} °C", s.Telemetry.CpuLoadPct, s.Telemetry.CpuTempC) : (s.Telemetry.CpuLoadPct + "%");
-                    Charts.DrawSparkline(_heroSparkCanvas, s.CpuPkgHist, accCol, 0, 65, true, 320, 24, null, null, 1.7);
+                    Charts.DrawSparkline(_heroSparkCanvas, s.CpuPkgHist, accCol, 0, 65, true, 320, 34, null, null, 1.8);
                 }
                 else
                 {
                     _txtHeroLabel.Text = "GPU 功耗";
                     _txtHeroVal.Text = (gpuW > 0.1) ? gpuW.ToString("F0") : "—";
                     _txtHeroSub.Text = (s.PrimaryGpu.TempC > 0) ? string.Format("{0}% · {1} °C", s.PrimaryGpu.Load3dPct, s.PrimaryGpu.TempC) : (s.PrimaryGpu.Load3dPct + "%");
-                    Charts.DrawSparkline(_heroSparkCanvas, s.GpuPowerHist, gpuCol, 0, 120, true, 320, 24, null, null, 1.7);
+                    Charts.DrawSparkline(_heroSparkCanvas, s.GpuPowerHist, gpuCol, 0, 120, true, 320, 34, null, null, 1.8);
                 }
 
                 string throttle = (s.PrimaryGpu != null) ? (s.PrimaryGpu.ThrottleHint ?? "") : "";
@@ -421,7 +421,7 @@ namespace HwCharge
                 }
 
                 double[] hist = onBat ? s.PowerHist : s.CpuPkgHist;
-                Charts.DrawSparkline(_heroSparkCanvas, hist, accCol, 0, 35, true, 320, 24, null, null, 1.7);
+                Charts.DrawSparkline(_heroSparkCanvas, hist, accCol, 0, 35, true, 320, 34, null, null, 1.8);
             }
         }
 

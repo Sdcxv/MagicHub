@@ -93,6 +93,50 @@ namespace HwCharge
             return geo;
         }
 
+        private static void ComputeDynamicBounds(double[] a, double[] b, double hardMin, double minSpan, out double lo, out double hi)
+        {
+            double dMin = double.MaxValue;
+            double dMax = double.MinValue;
+            if (a != null)
+            {
+                for (int i = 0; i < a.Length; i++)
+                {
+                    double v = a[i];
+                    if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                    if (v < dMin) dMin = v;
+                    if (v > dMax) dMax = v;
+                }
+            }
+            if (b != null)
+            {
+                for (int i = 0; i < b.Length; i++)
+                {
+                    double v = b[i];
+                    if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                    if (v < dMin) dMin = v;
+                    if (v > dMax) dMax = v;
+                }
+            }
+            if (dMin > dMax)
+            {
+                lo = hardMin;
+                hi = hardMin + Math.Max(1.0, minSpan);
+                return;
+            }
+
+            double spread = dMax - dMin;
+            double targetSpan = Math.Max(minSpan, spread * 1.38);
+            double mid = (dMin + dMax) * 0.5;
+            lo = mid - targetSpan * 0.5;
+            hi = mid + targetSpan * 0.5;
+            if (lo < hardMin)
+            {
+                lo = hardMin;
+                hi = Math.Max(dMax + targetSpan * 0.14, hardMin + targetSpan);
+            }
+            if (hi <= lo) hi = lo + 1.0;
+        }
+
         public static void DrawSparkline(Canvas canvas, double[] data, Color strokeColor, double minVal, double maxVal, bool autoScale, double fallbackWidth, double fallbackHeight, string refUnit = null, Brush refLabelBrush = null, double strokeThickness = 1.6, int headGlowTier = -1)
         {
             canvas.Children.Clear();
@@ -104,10 +148,8 @@ namespace HwCharge
             double hi = maxVal;
             if (autoScale)
             {
-                double peak = 0;
-                for (int i = 0; i < data.Length; i++)
-                    if (!double.IsNaN(data[i]) && data[i] > peak) peak = data[i];
-                hi = Math.Max(maxVal, peak * 1.18);
+                double minSpan = Math.Max(4.0, (maxVal - minVal) * 0.18);
+                ComputeDynamicBounds(data, null, minVal, minSpan, out lo, out hi);
             }
             if (hi <= lo) hi = lo + 1.0;
 
@@ -171,14 +213,8 @@ namespace HwCharge
             double hi = maxVal;
             if (autoScale)
             {
-                double peak = 0;
-                if (seriesA != null)
-                    for (int i = 0; i < seriesA.Length; i++)
-                        if (!double.IsNaN(seriesA[i]) && seriesA[i] > peak) peak = seriesA[i];
-                if (seriesB != null)
-                    for (int i = 0; i < seriesB.Length; i++)
-                        if (!double.IsNaN(seriesB[i]) && seriesB[i] > peak) peak = seriesB[i];
-                hi = Math.Max(maxVal, peak * 1.18);
+                double minSpan = Math.Max(6.0, (maxVal - minVal) * 0.18);
+                ComputeDynamicBounds(seriesA, seriesB, minVal, minSpan, out lo, out hi);
             }
             if (hi <= lo) hi = lo + 1.0;
 
