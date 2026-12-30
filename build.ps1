@@ -121,6 +121,13 @@ Write-Host "Building HwCharge.exe (MagicHub v2.2 WPF Fluent 2) ..." -ForegroundC
 if ($LASTEXITCODE -ne 0) { Write-Error "GUI build failed."; exit 1 }
 Write-Host ("  -> {0} ({1:N0} bytes)" -f $guiOut, (Get-Item $guiOut).Length) -ForegroundColor Green
 
+# WPF per-monitor DPI opt-in config (must sit next to HwCharge.exe as HwCharge.exe.config)
+$guiCfg = Join-Path $srcDir 'HwCharge.exe.config'
+if (Test-Path $guiCfg) {
+    Copy-Item $guiCfg (Join-Path $binDir 'HwCharge.exe.config') -Force
+    Write-Host "  -> HwCharge.exe.config" -ForegroundColor Green
+}
+
 # Copy optional native helper modules from native/ into bin/ if present
 $nativeDir = Join-Path $PSScriptRoot 'native'
 foreach ($nat in @('IntelMSR.bin', 'LpcIO.bin', 'SmbusI801.bin', 'WinRing0x64.dll', 'WinRing0x64.sys', 'libryzenadj.dll')) {
