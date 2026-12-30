@@ -400,8 +400,8 @@ namespace HwCharge
 
             Resources["AccentColor"]    = accent;
             Resources["AccentBrush"]    = new SolidColorBrush(accent);
-            Resources["AccentSoftBg"]   = new SolidColorBrush(Color.FromArgb(dark ? (byte)0x2E : (byte)0x26, ar, ag, ab));
-            Resources["AccentSoftRim"]  = new SolidColorBrush(Color.FromArgb(dark ? (byte)0x66 : (byte)0x5C, ar, ag, ab));
+            Resources["AccentSoftBg"]   = new SolidColorBrush(Color.FromArgb(dark ? (byte)0x22 : (byte)0x1E, ar, ag, ab));
+            Resources["AccentSoftRim"]  = new SolidColorBrush(Color.FromArgb(dark ? (byte)0x48 : (byte)0x40, ar, ag, ab));
             Resources["EcoColor"]       = greenCol;
             Resources["EcoBrush"]       = new SolidColorBrush(greenCol);
             Resources["TurboColor"]     = hotCol;

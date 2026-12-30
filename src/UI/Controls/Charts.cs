@@ -148,7 +148,10 @@ namespace HwCharge
             double hi = maxVal;
             if (autoScale)
             {
-                double minSpan = Math.Max(4.0, (maxVal - minVal) * 0.18);
+                double peak = 0;
+                for (int i = 0; i < data.Length; i++)
+                    if (!double.IsNaN(data[i]) && data[i] > peak) peak = data[i];
+                double minSpan = (peak > 0 && peak < 15.0) ? Math.Max(1.2, peak * 0.35) : Math.Max(4.0, (maxVal - minVal) * 0.14);
                 ComputeDynamicBounds(data, null, minVal, minSpan, out lo, out hi);
             }
             if (hi <= lo) hi = lo + 1.0;

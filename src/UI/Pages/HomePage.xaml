@@ -69,8 +69,8 @@
                        TextTrimming="CharacterEllipsis"/>
         </Grid>
 
-        <!-- 紧凑波形（28px 高，紧致动态量程，不挤占下方控件预算） -->
-        <Canvas x:Name="HeroSparkCanvas" Grid.Row="2" Height="28" ClipToBounds="True" Margin="0,2,0,2"/>
+        <!-- 紧凑波形（24px 高，紧致动态量程） -->
+        <Canvas x:Name="HeroSparkCanvas" Grid.Row="2" Height="24" ClipToBounds="True" Margin="0,0,0,2"/>
 
         <!-- 图例 + GPU 限速琥珀标签（未限速时折叠） -->
         <Grid x:Name="HeroLegendRow" Grid.Row="3" Margin="0,4,0,0" Visibility="Collapsed">
@@ -94,7 +94,7 @@
 
     <!-- 2. 核心读数列（3-4 列，点击直达监控对应 Tab） -->
     <Border Grid.Row="2" BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,1"
-            Margin="0,10,0,10" Padding="0,8">
+            Margin="0,8,0,8" Padding="0,5">
         <Grid x:Name="CoreReadsGrid" Margin="-4,0,-4,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
@@ -137,11 +137,10 @@
         </Grid>
     </Border>
 
-    <!-- 3. 设备控制行 + 快捷开关区（自带细滚动条兜底，防止无权限条或外接 DDC 出现时裁切底部档位） -->
-    <ScrollViewer Grid.Row="3" Style="{StaticResource SlimScrollViewer}" Padding="0">
-    <StackPanel VerticalAlignment="Top">
+    <!-- 3. 设备控制行 + 快捷开关区（无滚动条，严格对齐 20px 左右基准线） -->
+    <StackPanel Grid.Row="3" VerticalAlignment="Top">
         <!-- 3A. 机箱风扇行（≤3 项：右侧紧凑分段，B760M） -->
-        <Grid x:Name="RowChassisFan" Margin="0,0,0,10" Visibility="Collapsed">
+        <Grid x:Name="RowChassisFan" Margin="0,0,0,8" Visibility="Collapsed">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="168"/>
@@ -168,7 +167,7 @@
         </Grid>
 
         <!-- 3B. 显卡档案行（≥4 项：Fluent ComboBox，B760M） -->
-        <Grid x:Name="RowAbProfile" Margin="0,0,0,10" Visibility="Collapsed">
+        <Grid x:Name="RowAbProfile" Margin="0,0,0,8" Visibility="Collapsed">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="132"/>
@@ -178,7 +177,7 @@
         </Grid>
 
         <!-- 3C. 屏幕亮度滑块行（MagicBook 内屏 / M600 外接 DDC） -->
-        <Grid x:Name="RowBrightness" Margin="0,0,0,8" Visibility="Collapsed">
+        <Grid x:Name="RowBrightness" Margin="0,0,0,6" Visibility="Collapsed">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
@@ -194,7 +193,7 @@
         </Grid>
 
         <!-- 3D. 电池护电行（≥4 项：Fluent ComboBox，MagicBook） -->
-        <Grid x:Name="RowChargeMode" Margin="0,0,0,8" Visibility="Collapsed">
+        <Grid x:Name="RowChargeMode" Margin="0,0,0,6" Visibility="Collapsed">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="132"/>
@@ -204,7 +203,7 @@
         </Grid>
 
         <!-- 3E. Nahimic 音效行（≥4 项：Fluent ComboBox，MagicBook） -->
-        <Grid x:Name="RowAudioMode" Margin="0,0,0,8" Visibility="Collapsed">
+        <Grid x:Name="RowAudioMode" Margin="0,0,0,6" Visibility="Collapsed">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="132"/>
@@ -247,7 +246,7 @@
         </StackPanel>
 
         <!-- 3G. 快捷开关区（2-3 项并排磁贴；仅剩 1 项时退化为标准 Toggle 行） -->
-        <Grid x:Name="QuickTilesMulti" Margin="0,4,0,0" Visibility="Collapsed">
+        <Grid x:Name="QuickTilesMulti" Margin="0,2,0,0" Visibility="Collapsed">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="ColTileMic" Width="*"/>
                 <ColumnDefinition x:Name="ColTileGap1" Width="8"/>
@@ -288,7 +287,6 @@
         <CheckBox x:Name="ChkAwakeSolo" Style="{StaticResource FluentSwitch}" Content="保持亮屏"
                   Margin="0,2,0,0" Visibility="Collapsed"/>
     </StackPanel>
-    </ScrollViewer>
 
     <!-- 4. 底部性能档位（紧贴 Dock 上方） -->
     <Border x:Name="PerfTierBlock" Grid.Row="4" BorderBrush="{DynamicResource DividerBrush}"

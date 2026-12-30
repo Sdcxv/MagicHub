@@ -119,8 +119,8 @@
 
     <!-- 快捷开关磁贴（半透明底，激活态由代码切换 AccentSoftBg，绝不用琥珀色） -->
     <Style x:Key="QuickTileBtn" TargetType="Button">
-        <Setter Property="MinHeight" Value="48"/>
-        <Setter Property="Padding" Value="10,6"/>
+        <Setter Property="MinHeight" Value="44"/>
+        <Setter Property="Padding" Value="8,5"/>
         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="Background" Value="{DynamicResource CardBg}"/>
