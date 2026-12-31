@@ -255,10 +255,13 @@ namespace HwCharge
                         }
                         else
                         {
-                            nct.ReadFans();
+                            nct.ReadFans(true);
                             sb.Append(nct.ReadChipSummary());
                             if (nct.LastSysTempC > 0)
                                 sb.AppendLine(string.Format("SYSTIN (Board): {0} C", nct.LastSysTempC));
+                            if (nct.LastVcoreMv > 0 || nct.LastV33Mv > 0 || nct.LastV3sbMv > 0 || nct.LastVbatMv > 0 || nct.LastVttMv > 0)
+                                sb.AppendLine(string.Format("Board Voltages (NCT HWM): CPUVC {0} mV | +3.3V {1} mV | 3VSB {2} mV | VBAT {3} mV | VTT {4} mV | AVSB {5} mV",
+                                    nct.LastVcoreMv, nct.LastV33Mv, nct.LastV3sbMv, nct.LastVbatMv, nct.LastVttMv, nct.LastVasbMv));
                         }
                         int dimmMaxT;
                         string dimmDetail;

@@ -334,7 +334,7 @@ namespace HwCharge
                     if (ReadHwmReg(0x0483, out rawV)) { int mv = rawV * 16; if (mv >= 2500 && mv <= 4000) _lastV33Mv = mv; }   // 3VCC
                     if (ReadHwmReg(0x0487, out rawV)) { int mv = rawV * 16; if (mv >= 2500 && mv <= 4000) _lastV3sbMv = mv; }   // 3VSB
                     if (ReadHwmReg(0x0488, out rawV)) { int mv = rawV * 16; if (mv >= 2500 && mv <= 3500) _lastVbatMv = mv; }   // VBAT
-                    if (ReadHwmReg(0x0489, out rawV)) { int mv = rawV * 16; if (mv >= 300 && mv <= 1600) _lastVttMv = mv; }     // VTT
+                    if (ReadHwmReg(0x0489, out rawV)) { int mv = rawV * 8; if (mv >= 250 && mv <= 1000) _lastVttMv = mv; }      // VTT (HWiNFO 实测 0.496V: raw*8)
                     if (ReadHwmReg(0x0482, out rawV)) { int mv = rawV * 16; if (mv >= 2500 && mv <= 4000) _lastVasbMv = mv; }   // AVSB
                 }
                 return true;
