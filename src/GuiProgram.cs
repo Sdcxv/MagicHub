@@ -75,15 +75,22 @@ namespace HwCharge
                     return 0;
                 }
 
-                Application app = new Application();
-                app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-
-                // 纯轻量后台宿主：--tray 启动时不创建 WPF 窗口，0 帧闪窗、0 焦点抢占！
-                using (TrayHost host = new TrayHost(startHidden, showEvent, exitEvent))
+                try
                 {
-                    app.Run();
+                    Application app = new Application();
+                    app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+                    // 纯轻量后台宿主：--tray 启动时不创建 WPF 窗口，0 帧闪窗、0 焦点抢占！
+                    using (TrayHost host = new TrayHost(startHidden, showEvent, exitEvent))
+                    {
+                        app.Run();
+                    }
+                    return 0;
                 }
-                return 0;
+                finally
+                {
+                    try { mutex.ReleaseMutex(); } catch { }
+                }
             }
         }
 

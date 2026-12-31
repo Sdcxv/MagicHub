@@ -309,12 +309,14 @@ namespace HwCharge
                 if (raw < 0) raw = 0;
                 if (raw > 255) raw = 255;
 
+                bool prevManual = _weEnteredManual;
+                _weEnteredManual = true;
                 if (!EcWrite(_bus, 0x4A, 0x01))
                 {
+                    _weEnteredManual = prevManual;
                     _canControl = false;
                     return false;
                 }
-                _weEnteredManual = true;
                 if (!EcWrite(_bus, 0x4B, (byte)raw))
                 {
                     SafeWriteAuto(false);
@@ -450,12 +452,16 @@ namespace HwCharge
 
         private static bool WaitIbfClear(IRing0Bus bus)
         {
-            for (int i = 0; i < 2000; i++)
+            System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
+            int spins = 0;
+            while (sw.ElapsedMilliseconds < 180)
             {
                 byte status;
                 if (!bus.ReadIoPortByte(EcCmdPort, out status)) return false;
                 if ((status & 0x02) == 0) return true;
-                Thread.Sleep(1);
+                spins++;
+                if (spins < 32) Thread.SpinWait(200);
+                else Thread.Sleep(1);
             }
             return false;
         }

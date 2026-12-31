@@ -371,6 +371,7 @@ namespace HwCharge
 
         public static int GetEcTempC(byte sensorId)
         {
+            if (!HasHonorWmi) return -1;
             try
             {
                 byte[] r = WmiBatteryClient.InvokeRaw(0x02, 0x02, sensorId);
@@ -391,6 +392,7 @@ namespace HwCharge
 
         public static int GetFanRpm(byte fanIndex)
         {
+            if (!HasHonorWmi) return -1;
             try
             {
                 byte[] r = WmiBatteryClient.InvokeRaw(0x02, 0x08, fanIndex);
@@ -2100,7 +2102,8 @@ namespace HwCharge
             }
 
             t.CpuLoadPct = ReadCpuLoadFast();
-            ReadGpuMetricsFast(out t.GpuLoadPct, out t.GpuDedMemMb, out t.GpuSharedMemMb);
+            if (!SkipGpuPdh)
+                ReadGpuMetricsFast(out t.GpuLoadPct, out t.GpuDedMemMb, out t.GpuSharedMemMb);
 
             // 7. 磁盘实时读写 & C 盘空间 + 物理网络速率
             ReadDiskStats(ref t);
@@ -2108,6 +2111,9 @@ namespace HwCharge
 
             return t;
         }
+
+        public static volatile bool SkipGpuPdh;
+        public static volatile bool HasHonorWmi = true;
 
         private static bool _staticFetchedOnce;
 

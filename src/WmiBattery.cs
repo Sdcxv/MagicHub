@@ -85,13 +85,24 @@ namespace HwCharge
             return _sharedScope;
         }
 
+        private static readonly bool _isElevatedCached = ComputeIsElevated();
+
+        private static bool ComputeIsElevated()
+        {
+            try
+            {
+                using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
+                {
+                    WindowsPrincipal principal = new WindowsPrincipal(identity);
+                    return principal.IsInRole(WindowsBuiltInRole.Administrator);
+                }
+            }
+            catch { return false; }
+        }
+
         public static bool IsElevated()
         {
-            using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
-            {
-                WindowsPrincipal principal = new WindowsPrincipal(identity);
-                return principal.IsInRole(WindowsBuiltInRole.Administrator);
-            }
+            return _isElevatedCached;
         }
 
         public static BatteryPowerStatus GetBatteryPowerStatus()

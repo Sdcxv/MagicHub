@@ -84,12 +84,12 @@ namespace HwCharge
                 if (deltaRxBytes > 0 && deltaRxBytes < sanityCap)
                 {
                     GetOrCreateBucketLocked(nowLocal).NetRx += deltaRxBytes;
-                    _dirty = true;
+                    _dirty = true; _cachedSummary = null;
                 }
                 if (deltaTxBytes > 0 && deltaTxBytes < sanityCap)
                 {
                     GetOrCreateBucketLocked(nowLocal).NetTx += deltaTxBytes;
-                    _dirty = true;
+                    _dirty = true; _cachedSummary = null;
                 }
                 MaybeFlushLocked(nowLocal, nowUtc);
             }
@@ -106,12 +106,12 @@ namespace HwCharge
                 if (deltaReadBytes > 0 && deltaReadBytes < sanityCap)
                 {
                     GetOrCreateBucketLocked(nowLocal).DiskR += deltaReadBytes;
-                    _dirty = true;
+                    _dirty = true; _cachedSummary = null;
                 }
                 if (deltaWriteBytes > 0 && deltaWriteBytes < sanityCap)
                 {
                     GetOrCreateBucketLocked(nowLocal).DiskW += deltaWriteBytes;
-                    _dirty = true;
+                    _dirty = true; _cachedSummary = null;
                 }
                 MaybeFlushLocked(nowLocal, nowUtc);
             }
@@ -131,12 +131,12 @@ namespace HwCharge
                     if (dRx > 0 && dRx < sanityCap)
                     {
                         GetOrCreateBucketLocked(nowLocal).NetRx += dRx;
-                        _dirty = true;
+                        _dirty = true; _cachedSummary = null;
                     }
                     if (dTx > 0 && dTx < sanityCap)
                     {
                         GetOrCreateBucketLocked(nowLocal).NetTx += dTx;
-                        _dirty = true;
+                        _dirty = true; _cachedSummary = null;
                     }
                 }
                 _lastNetRx = totalRxBytes;
@@ -160,12 +160,12 @@ namespace HwCharge
                         if (dR > 0 && dR < sanityCap)
                         {
                             GetOrCreateBucketLocked(nowLocal).DiskR += dR;
-                            _dirty = true;
+                            _dirty = true; _cachedSummary = null;
                         }
                         if (dW > 0 && dW < sanityCap)
                         {
                             GetOrCreateBucketLocked(nowLocal).DiskW += dW;
-                            _dirty = true;
+                            _dirty = true; _cachedSummary = null;
                         }
                     }
                     _lastDiskR = totalReadBytes;
@@ -182,7 +182,7 @@ namespace HwCharge
                         DayBucket b = GetOrCreateBucketLocked(nowLocal);
                         b.DiskR += addR;
                         b.DiskW += addW;
-                        _dirty = true;
+                        _dirty = true; _cachedSummary = null;
                     }
                 }
                 MaybeFlushLocked(nowLocal, nowUtc);
@@ -199,16 +199,22 @@ namespace HwCharge
                 b.NetTx += Math.Max(0, netTx);
                 b.DiskR += Math.Max(0, diskR);
                 b.DiskW += Math.Max(0, diskW);
-                _dirty = true;
+                _dirty = true; _cachedSummary = null;
             }
         }
 
+        private UsageSummary _cachedSummary;
+        private DateTime _cachedSummaryDate = DateTime.MinValue;
+
         public UsageSummary GetSummary(DateTime nowLocal)
         {
-            UsageSummary sum = new UsageSummary();
             DateTime today = nowLocal.Date;
             lock (_lock)
             {
+                if (_cachedSummary != null && _cachedSummaryDate == today)
+                    return _cachedSummary;
+
+                UsageSummary sum = new UsageSummary();
                 for (int offset = 0; offset < MaxDays; offset++)
                 {
                     string key = today.AddDays(-offset).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
@@ -235,8 +241,10 @@ namespace HwCharge
                         sum.DiskW1d = b.DiskW;
                     }
                 }
+                _cachedSummary = sum;
+                _cachedSummaryDate = today;
+                return sum;
             }
-            return sum;
         }
 
         public void Flush()

@@ -731,6 +731,7 @@ namespace HwCharge
 
         public void ShowAtCursor()
         {
+            WindowStartupLocation = WindowStartupLocation.Manual;
             TaskbarAnchorHelper.POINT cur = TaskbarAnchorHelper.GetPhysicalCursorPos();
             MonitorAnchorInfo anchor = TaskbarAnchorHelper.GetAnchorForPoint(cur);
             double dpiScale = anchor.DpiScale;
@@ -742,7 +743,7 @@ namespace HwCharge
             TaskbarAnchorHelper.ComputeCursorMenuPhysicalPos(anchor, cur, estW, estH, dpiScale, out px, out py, out openFromBelow);
 
             IntPtr hwnd = new WindowInteropHelper(this).EnsureHandle();
-            SetWindowPos(hwnd, IntPtr.Zero, px, py, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            SetWindowPos(hwnd, IntPtr.Zero, px, py, estW, estH, SWP_NOZORDER | SWP_NOACTIVATE);
             Show();
             UpdateLayout();
 
@@ -751,7 +752,7 @@ namespace HwCharge
             int realH = (int)Math.Round((ActualHeight > 10 ? ActualHeight : _estimatedDipHeight) * winScale);
             TaskbarAnchorHelper.ComputeCursorMenuPhysicalPos(anchor, cur, realW, realH, winScale, out px, out py, out openFromBelow);
 
-            SetWindowPos(hwnd, IntPtr.Zero, px, py, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+            SetWindowPos(hwnd, IntPtr.Zero, px, py, realW, realH, SWP_NOZORDER);
             Activate();
 
             FluentAnim.SlideFadeIn(_panel, 0, openFromBelow ? 8 : -8, 160, PanelWindow.AnimationsAllowed);

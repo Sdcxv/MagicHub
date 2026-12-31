@@ -280,6 +280,8 @@ namespace HwCharge
                 Hw.FanService.ApplyPreset(CurrentFanPreset);
                 Hw.FanService.Enabled = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasFanControl) && !_fanAutoPaused;
             }
+            HardwareControls.SkipGpuPdh = EffectiveCapabilities.HasFlag(DeviceCapabilities.HasDiscreteGpu);
+            HardwareControls.HasHonorWmi = (Hw != null && Hw.Fingerprint != null && Hw.Fingerprint.HasHonorWmi);
 
             ProcessEfficiencyHelper.SetEcoMode(true);
 
@@ -290,8 +292,8 @@ namespace HwCharge
 
             _trayIconStyle = (TrayIconStyle)SettingsStore.GetTrayIconStyle();
 
-            // 仅在持续高负载且会话可见时启动的 2 秒柔和呼吸动画定时器（333ms × 6 相位，常态完全停止）
-            _trayAnimTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(333) };
+            // 仅在持续高负载且会话可见时启动的柔和呼吸动画定时器（500ms × 6 相位，常态完全停止）
+            _trayAnimTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
             _trayAnimTimer.Tick += delegate
             {
                 if (_disposed || _currentTrayPulse == TrayPulseKind.None || !IsUiSessionActive())
@@ -822,11 +824,19 @@ namespace HwCharge
 
                     int ramPct = HardwareControls.ReadRamLoadPctFast();
                     {
-                        // 2s 快采同步回填 SuperIO 主板温度与 SMBus 内存温度，避免只有慢采路径回填导致主板温度恒 0
+                        // 2s 快采无条件同步主板/内存温度最新读数，防止首次赋值后永久卡死并拉高 SystemMax 风扇温源
                         HardwareTelemetry snapRam = LastTelemetry;
                         if (ramPct >= 0) snapRam.RamLoadPct = ramPct;
-                        if (snapRam.BoardTempC <= 0 && _lastSysBoardTempC > 0) snapRam.BoardTempC = _lastSysBoardTempC;
-                        if (snapRam.MemTempC <= 0 && _lastDimmTempC > 0) snapRam.MemTempC = _lastDimmTempC;
+                        bool hasHonor = (Hw != null && Hw.Fingerprint != null && Hw.Fingerprint.HasHonorWmi);
+                        if (!hasHonor)
+                        {
+                            if (Hw != null && Hw.MorefineFan != null && Hw.MorefineFan.LastTemp2C > 0 && Hw.MorefineFan.LastTemp2C < 130)
+                                snapRam.BoardTempC = Hw.MorefineFan.LastTemp2C;
+                            else if (_lastSysBoardTempC > 0)
+                                snapRam.BoardTempC = _lastSysBoardTempC;
+                            if (_lastDimmTempC > 0)
+                                snapRam.MemTempC = _lastDimmTempC;
+                        }
                         LastTelemetry = snapRam;
                     }
 
@@ -1149,44 +1159,55 @@ namespace HwCharge
             });
         }
 
+        private int _fgTickBusy;
+
         public void RefreshTelemetryOnlyAsync()
         {
+            if (Interlocked.CompareExchange(ref _fgTickBusy, 1, 0) != 0) return;
             Task.Run(delegate
             {
-                DateTime now = DateTime.UtcNow;
-                lock (_sampleLock)
+                try
                 {
-                    if ((now - _lastSampleUtc).TotalMilliseconds < 800) return;
-                    _lastSampleUtc = now;
+                    DateTime now = DateTime.UtcNow;
+                    lock (_sampleLock)
+                    {
+                        if ((now - _lastSampleUtc).TotalMilliseconds < 800) return;
+                        _lastSampleUtc = now;
+                    }
+                    LastPower = WmiBatteryClient.GetBatteryPowerStatus();
+                    HardwareTelemetry tele = HardwareControls.ReadTelemetry(HasLimit ? LastLimit.Upper : 0, BiosTurboActive);
+                    double desktopCpuW = tele.CpuPackageWatts;
+                    int desktopCpuT = tele.CpuTempC;
+                    RefreshDesktopSensorsAndTickFans(ref desktopCpuW, ref desktopCpuT, now);
+                    if (tele.CpuPackageWatts <= 0.05 && desktopCpuW > 0.05) tele.CpuPackageWatts = desktopCpuW;
+                    if ((Hw != null && Hw.MorefineFan != null && desktopCpuT > 0) || (tele.CpuTempC <= 0 && desktopCpuT > 0))
+                        tele.CpuTempC = desktopCpuT;
+                    if (Hw != null && Hw.MorefineFan != null)
+                    {
+                        int m600T2 = Hw.MorefineFan.LastTemp2C;
+                        if (m600T2 > 0 && m600T2 < 130) tele.BoardTempC = m600T2;
+                    }
+                    if (tele.BoardTempC <= 0 && _lastSysBoardTempC > 0)
+                        tele.BoardTempC = _lastSysBoardTempC;
+                    if (tele.MemTempC <= 0 && _lastDimmTempC > 0)
+                        tele.MemTempC = _lastDimmTempC;
+                    LastTelemetry = tele;
+                    bool canRefreshLimits = SmuTuner.IsInitialized || (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits);
+                    if (canRefreshLimits && (now - _lastSmuRefreshUtc).TotalSeconds >= 4.0)
+                    {
+                        _lastSmuRefreshUtc = now;
+                        LastSmu = ReadHardwareLimitsSafe();
+                        ReassertSmuIfDrifted();
+                    }
+                    UpdateTelemetryAndRing(LastTelemetry, false);
+                    SampleUsageAndFocus(LastTelemetry.CpuLoadPct, LastTelemetry.CpuTempC, LastTelemetry.RamLoadPct, LastTelemetry.DiskReadMBs, LastTelemetry.DiskWriteMBs, now);
+                    NotifyUiUpdated();
                 }
-                LastPower = WmiBatteryClient.GetBatteryPowerStatus();
-                HardwareTelemetry tele = HardwareControls.ReadTelemetry(HasLimit ? LastLimit.Upper : 0, BiosTurboActive);
-                double desktopCpuW = tele.CpuPackageWatts;
-                int desktopCpuT = tele.CpuTempC;
-                RefreshDesktopSensorsAndTickFans(ref desktopCpuW, ref desktopCpuT, now);
-                if (tele.CpuPackageWatts <= 0.05 && desktopCpuW > 0.05) tele.CpuPackageWatts = desktopCpuW;
-                if ((Hw != null && Hw.MorefineFan != null && desktopCpuT > 0) || (tele.CpuTempC <= 0 && desktopCpuT > 0))
-                    tele.CpuTempC = desktopCpuT;
-                if (Hw != null && Hw.MorefineFan != null)
+                catch { }
+                finally
                 {
-                    int m600T2 = Hw.MorefineFan.LastTemp2C;
-                    if (m600T2 > 0 && m600T2 < 130) tele.BoardTempC = m600T2;
+                    Interlocked.Exchange(ref _fgTickBusy, 0);
                 }
-                if (tele.BoardTempC <= 0 && _lastSysBoardTempC > 0)
-                    tele.BoardTempC = _lastSysBoardTempC;
-                if (tele.MemTempC <= 0 && _lastDimmTempC > 0)
-                    tele.MemTempC = _lastDimmTempC;
-                LastTelemetry = tele;
-                bool canRefreshLimits = SmuTuner.IsInitialized || (Hw != null && Hw.PowerTuner != null && Hw.PowerTuner.SupportsHardwareLimits);
-                if (canRefreshLimits && (now - _lastSmuRefreshUtc).TotalSeconds >= 4.0)
-                {
-                    _lastSmuRefreshUtc = now;
-                    LastSmu = ReadHardwareLimitsSafe();
-                    ReassertSmuIfDrifted();
-                }
-                UpdateTelemetryAndRing(LastTelemetry, false);
-                SampleUsageAndFocus(LastTelemetry.CpuLoadPct, LastTelemetry.CpuTempC, LastTelemetry.RamLoadPct, LastTelemetry.DiskReadMBs, LastTelemetry.DiskWriteMBs, now);
-                NotifyUiUpdated();
             });
         }
 
@@ -1494,7 +1515,7 @@ namespace HwCharge
                                 ? (double)Hw.MorefineFan.LastTempC
                                 : (LastTelemetry.CpuTempC > 0 ? (double)LastTelemetry.CpuTempC : (double)_lastFastTempC);
                             double gpuT = (_lastPrimaryGpu != null && _lastPrimaryGpu.TempC > 0) ? (double)_lastPrimaryGpu.TempC : -1.0;
-                            Hw.FanService.Tick(cpuT, gpuT, 2.0);
+                            Hw.FanService.Tick(cpuT, gpuT, ComputeSystemMaxTempC(cpuT, gpuT), 2.0);
                         }
                     }
                 }
@@ -1565,10 +1586,10 @@ namespace HwCharge
         public double ComputeSystemMaxTempC(double cpuT, double gpuT)
         {
             double best = Math.Max(cpuT, gpuT);
-            if (_lastSysBoardTempC > best) best = _lastSysBoardTempC;
-            if (_lastDimmTempC > best) best = _lastDimmTempC;
-            if (LastTelemetry.BoardTempC > best) best = LastTelemetry.BoardTempC;
-            if (LastTelemetry.MemTempC > best) best = LastTelemetry.MemTempC;
+            double boardT = (_lastSysBoardTempC > 0) ? (double)_lastSysBoardTempC : (double)LastTelemetry.BoardTempC;
+            double memT = (_lastDimmTempC > 0) ? (double)_lastDimmTempC : (double)LastTelemetry.MemTempC;
+            if (boardT > best) best = boardT;
+            if (memT > best) best = memT;
             List<PhysicalDiskSmartSample> smarts = _lastSmarts;
             if (smarts != null)
             {
@@ -1626,24 +1647,41 @@ namespace HwCharge
                     int best = Math.Max(cpuT, gpuT);
                     if (s.Telemetry.BoardTempC > best) best = s.Telemetry.BoardTempC;
                     if (s.Telemetry.MemTempC > best) best = s.Telemetry.MemTempC;
+                    if (s.DiskSmarts != null)
+                    {
+                        for (int i = 0; i < s.DiskSmarts.Count; i++)
+                        {
+                            if (s.DiskSmarts[i] != null && s.DiskSmarts[i].TempC > best && s.DiskSmarts[i].TempC < 110)
+                                best = s.DiskSmarts[i].TempC;
+                        }
+                    }
                     return best;
                 default:
                     return cpuT;
             }
         }
 
+        private int _abApplySeq;
+
         public void ApplyAfterburnerProfileAsync(int slot)
         {
-            int tierIdx = (int)CurrentPerfTier;
-            bool bindable = tierIdx >= 0 && tierIdx <= 2;
+            ApplyAfterburnerProfileInternal(slot, null);
+        }
+
+        private void ApplyAfterburnerProfileInternal(int slot, int? bindTierOverride)
+        {
+            int seq = Interlocked.Increment(ref _abApplySeq);
+            int tierIdx = bindTierOverride.HasValue ? bindTierOverride.Value : (int)CurrentPerfTier;
+            bool bindable = tierIdx >= 0 && tierIdx <= 2 && (bindTierOverride.HasValue || CurrentTuningPreset != TuningPreset.Custom);
+            bool testMode = _testAbActiveOverride.HasValue;
             if (slot == 0)
             {
                 ActiveAfterburnerProfile = 0;
-                SettingsStore.SetActiveAfterburnerProfile(0);
+                if (!testMode) SettingsStore.SetActiveAfterburnerProfile(0);
                 // 显式选择「不切」= 解除当前性能档位与档案槽的绑定，避免下次切档/开机自动应用时被旧绑定静默改回档案 N
                 if (bindable)
                 {
-                    SettingsStore.SetAfterburnerProfileForTier(tierIdx, 0);
+                    if (!testMode) SettingsStore.SetAfterburnerProfileForTier(tierIdx, 0);
                     if (_testAbBindingsOverride != null && _testAbBindingsOverride.Length == 3) _testAbBindingsOverride[tierIdx] = 0;
                 }
                 if (_testAbActiveOverride.HasValue) _testAbActiveOverride = 0;
@@ -1655,10 +1693,10 @@ namespace HwCharge
             int? prevTest = _testAbActiveOverride;
             int prevBinding = bindable ? GetEffectiveAbBindings()[tierIdx] : 0;
             ActiveAfterburnerProfile = slot;
-            SettingsStore.SetActiveAfterburnerProfile(slot);
+            if (!testMode) SettingsStore.SetActiveAfterburnerProfile(slot);
             if (bindable)
             {
-                SettingsStore.SetAfterburnerProfileForTier(tierIdx, slot);
+                if (!testMode) SettingsStore.SetAfterburnerProfileForTier(tierIdx, slot);
                 if (_testAbBindingsOverride != null && _testAbBindingsOverride.Length == 3) _testAbBindingsOverride[tierIdx] = slot;
             }
             if (_testAbActiveOverride.HasValue) _testAbActiveOverride = slot;
@@ -1666,13 +1704,14 @@ namespace HwCharge
             Task.Run(delegate
             {
                 bool ok = (Hw != null && Hw.Afterburner != null) && Hw.Afterburner.SwitchProfile(slot);
+                if (Interlocked.CompareExchange(ref _abApplySeq, 0, 0) != seq) return;
                 if (!ok)
                 {
                     ActiveAfterburnerProfile = prev;
-                    SettingsStore.SetActiveAfterburnerProfile(prev);
+                    if (!testMode) SettingsStore.SetActiveAfterburnerProfile(prev);
                     if (bindable)
                     {
-                        SettingsStore.SetAfterburnerProfileForTier(tierIdx, prevBinding);
+                        if (!testMode) SettingsStore.SetAfterburnerProfileForTier(tierIdx, prevBinding);
                         if (_testAbBindingsOverride != null && _testAbBindingsOverride.Length == 3) _testAbBindingsOverride[tierIdx] = prevBinding;
                     }
                     if (prevTest.HasValue) _testAbActiveOverride = prevTest;
@@ -1687,12 +1726,12 @@ namespace HwCharge
         {
             if (tierIdx < 0 || tierIdx > 2) return;
             if (slot < 0 || slot > 5) slot = 0;
-            SettingsStore.SetAfterburnerProfileForTier(tierIdx, slot);
+            if (!_testAbActiveOverride.HasValue) SettingsStore.SetAfterburnerProfileForTier(tierIdx, slot);
             if (_testAbBindingsOverride != null && _testAbBindingsOverride.Length == 3)
                 _testAbBindingsOverride[tierIdx] = slot;
             if (applyNow && slot >= 1 && slot <= 5)
             {
-                ApplyAfterburnerProfileAsync(slot);
+                ApplyAfterburnerProfileInternal(slot, tierIdx);
                 return;
             }
             NotifyUiUpdated();
@@ -1770,10 +1809,12 @@ namespace HwCharge
 
             try
             {
+                bool panelVisible = (_flyout != null && _flyout.IsVisible);
+                if (Hw.NuvotonFans != null) Hw.NuvotonFans.ReadVoltagesEnabled = panelVisible;
                 if (Hw.FanController != null && Hw.FanController.CanRead)
                 {
                     List<FanChannelSample> fans = Hw.FanController.ReadFans();
-                    if (fans != null && _lastPrimaryGpu != null && _lastPrimaryGpu.FanRpm > 0)
+                    if (fans != null && _lastPrimaryGpu != null && _lastPrimaryGpu.FanRpm >= 0)
                     {
                         for (int i = 0; i < fans.Count; i++)
                         {
@@ -1788,10 +1829,11 @@ namespace HwCharge
             }
             catch { }
 
-            // PawnIO SmbusI801 内存温度（4 秒缓存，与 HWiNFO 共用 Global\Access_SMBUS.HTP.Method 锁）
+            // PawnIO SmbusI801 内存温度（仅面板可见或温源=整机最高时按 4 秒缓存读取，常驻后台零 SMBus 占用）
             try
             {
-                if (WinRing0Bus.Instance.HasSmbus && (_lastDimmTempUtc == DateTime.MinValue || (nowUtc - _lastDimmTempUtc).TotalSeconds >= 4.0))
+                bool needDimm = (_flyout != null && _flyout.IsVisible) || (CurrentFanTempSource == FanTempSourceMode.SystemMax);
+                if (needDimm && WinRing0Bus.Instance.HasSmbus && (_lastDimmTempUtc == DateTime.MinValue || (nowUtc - _lastDimmTempUtc).TotalSeconds >= 4.0))
                 {
                     _lastDimmTempUtc = nowUtc;
                     int dimmT;
@@ -2436,7 +2478,7 @@ namespace HwCharge
                 if (GetEffectiveAbAvailable() && abAct >= 1 && abAct <= 5) sb.AppendFormat(" | AB 档案 {0}", abAct);
                 sb.AppendLine();
             }
-            else if (hasBat)
+            else if (t.GpuLoadPct >= 0 || t.GpuDedMemMb > 0)
             {
                 sb.AppendFormat("核显: 图形 {0}% | 专用显存 {1} | 共享内存 {2}\r\n",
                     t.GpuLoadPct,
@@ -2493,11 +2535,24 @@ namespace HwCharge
             }
             else
             {
-                List<string> tz = new List<string>(4);
+                List<string> tz = new List<string>(5);
                 if (t.CpuTempC > 0) tz.Add("处理器 " + t.CpuTempC + " ℃");
                 if (t.SocTempC > 0) tz.Add("供电 " + t.SocTempC + " ℃");
                 if (t.BoardTempC > 0) tz.Add("主板 " + t.BoardTempC + " ℃");
+                if (!string.IsNullOrEmpty(_lastDimmTempDetail)) tz.Add("内存 " + _lastDimmTempDetail);
+                else if (t.MemTempC > 0) tz.Add("内存 " + t.MemTempC + " ℃");
                 if (tz.Count > 0) sb.AppendLine("温区: " + string.Join(" | ", tz.ToArray()));
+                if (Hw != null && Hw.NuvotonFans != null)
+                {
+                    List<string> vp = new List<string>(6);
+                    if (Hw.NuvotonFans.LastVcoreMv > 0) vp.Add(string.Format("核心 {0:F3} V", Hw.NuvotonFans.LastVcoreMv / 1000.0));
+                    if (Hw.NuvotonFans.LastV33Mv > 0)   vp.Add(string.Format("+3.3V {0:F3} V", Hw.NuvotonFans.LastV33Mv / 1000.0));
+                    if (Hw.NuvotonFans.LastV3sbMv > 0)  vp.Add(string.Format("待机 {0:F3} V", Hw.NuvotonFans.LastV3sbMv / 1000.0));
+                    if (Hw.NuvotonFans.LastVbatMv > 0)  vp.Add(string.Format("纽扣 {0:F3} V", Hw.NuvotonFans.LastVbatMv / 1000.0));
+                    if (Hw.NuvotonFans.LastVttMv > 0)   vp.Add(string.Format("VTT {0:F3} V", Hw.NuvotonFans.LastVttMv / 1000.0));
+                    if (Hw.NuvotonFans.LastVasbMv > 0)  vp.Add(string.Format("AUX {0:F3} V", Hw.NuvotonFans.LastVasbMv / 1000.0));
+                    if (vp.Count > 0) sb.AppendLine("主板电压: " + string.Join(" | ", vp.ToArray()));
+                }
             }
             if (_lastDrives != null && _lastDrives.Count > 0)
             {
@@ -2526,12 +2581,23 @@ namespace HwCharge
                 {
                     PhysicalDiskSmartSample sm = _lastSmarts[i];
                     if (sm == null || !sm.SmartValid) continue;
-                    sb.AppendFormat("SMART 盘 {0} ({1}): 健康 {2} | 温度 {3} | 累计读 {4} | 累计写 {5}\r\n",
+                    string rwPart;
+                    if (sm.WriteEstimatedFromTbw && sm.DataWrittenGb >= 0)
+                    {
+                        string tbw = sm.RatedTbwTb > 0 ? string.Format(" (标称 {0} TBW)", sm.RatedTbwTb) : "";
+                        rwPart = string.Format("估算写入 ≈ {0:F1} TB{1}", sm.DataWrittenGb / 1024.0, tbw);
+                    }
+                    else
+                    {
+                        string rTag = sm.DataFromHost ? "本次开机读" : "累计读";
+                        string wTag = sm.DataFromHost ? "本次开机写" : "累计写";
+                        rwPart = string.Format("{0} {1} | {2} {3}", rTag, DiskSmartProvider.FormatBytesAuto(sm.DataReadGb), wTag, DiskSmartProvider.FormatBytesAuto(sm.DataWrittenGb));
+                    }
+                    sb.AppendFormat("SMART 盘 {0} ({1}): 健康 {2} | 温度 {3} | {4}\r\n",
                         sm.DriveIndex, sm.Model,
                         sm.HealthPct >= 0 ? (sm.HealthPct + "%") : "--",
                         sm.TempC > 0 ? (sm.TempC + " ℃") : "--",
-                        DiskSmartProvider.FormatBytesAuto(sm.DataReadGb),
-                        DiskSmartProvider.FormatBytesAuto(sm.DataWrittenGb));
+                        rwPart);
                 }
             }
             sb.AppendFormat("网络: {0} {1} | 下行 {2:F0} KB/s | 上行 {3:F0} KB/s\r\n",
@@ -2752,16 +2818,21 @@ namespace HwCharge
             });
         }
 
+        private int _cachedIconPx = -1;
+
         private void OnDisplaySettingsChanged(object sender, EventArgs e)
         {
             _dispatcher.BeginInvoke((Action)delegate
             {
+                _cachedIconPx = -1;
                 TryExecutePendingDisplayAction();
                 _hotplugProbePending = true;
                 _displayDebounceTimer.Stop();
                 _displayDebounceTimer.Start();
                 _lastIconKey = "";
                 UpdateTrayVisuals(HasTrayError);
+                if (_flyout != null && _flyout.IsVisible)
+                    _flyout.RecalibrateWindowAfterDpiChange();
             });
         }
 
@@ -2782,6 +2853,7 @@ namespace HwCharge
             if (e.Category != UserPreferenceCategory.General) return;
             _dispatcher.BeginInvoke((Action)delegate
             {
+                SettingsStore.InvalidateThemeCache();
                 _lastIconKey = "";
                 UpdateTrayVisuals(HasTrayError);
                 if (_flyout != null) _flyout.ApplySystemTheme();
@@ -2899,6 +2971,16 @@ namespace HwCharge
                 HardwareTelemetry patched2 = LastTelemetry;
                 patched2.CpuTempC = desktopCpuT;
                 LastTelemetry = patched2;
+            }
+            {
+                HardwareTelemetry patched3 = LastTelemetry;
+                if (Hw != null && Hw.MorefineFan != null && Hw.MorefineFan.LastTemp2C > 0 && Hw.MorefineFan.LastTemp2C < 130)
+                    patched3.BoardTempC = Hw.MorefineFan.LastTemp2C;
+                else if (patched3.BoardTempC <= 0 && _lastSysBoardTempC > 0)
+                    patched3.BoardTempC = _lastSysBoardTempC;
+                if (patched3.MemTempC <= 0 && _lastDimmTempC > 0)
+                    patched3.MemTempC = _lastDimmTempC;
+                LastTelemetry = patched3;
             }
             UpdateTelemetryAndRing(LastTelemetry, false);
             SampleUsageAndFocus(LastTelemetry.CpuLoadPct, LastTelemetry.CpuTempC, LastTelemetry.RamLoadPct, LastTelemetry.DiskReadMBs, LastTelemetry.DiskWriteMBs, DateTime.UtcNow);
@@ -3029,7 +3111,8 @@ namespace HwCharge
         {
             if (_disposed) return;
             bool darkTb = SettingsStore.IsTaskbarDark();
-            int iconPx = TrayIconRenderer.GetTaskbarIconSize();
+            if (_cachedIconPx < 16) _cachedIconPx = TrayIconRenderer.GetTaskbarIconSize();
+            int iconPx = _cachedIconPx;
             double[] cpuHist = _ring.CopyCpuLoad();
             // 单一数据源：托盘数字与趋势图最右一柱严格取自 _ring 同一帧，彻底杜绝数字和柱状图刷新不同步
             int shownCpu = (cpuHist != null && cpuHist.Length > 0 && !double.IsNaN(cpuHist[cpuHist.Length - 1]))
@@ -3061,7 +3144,7 @@ namespace HwCharge
             if (key != _lastIconKey)
             {
                 _lastIconKey = key;
-                nextHIcon = TrayIconRenderer.CreateTrayHIcon(style, cpuHist, shownCpu, hasError, KeepAwakeOn, tier, pulse, phaseKey);
+                nextHIcon = TrayIconRenderer.CreateTrayHIcon(style, cpuHist, shownCpu, hasError, KeepAwakeOn, tier, pulse, phaseKey, darkTb, iconPx);
             }
 
             string modeName = (tier == PerfTier.QuietMeeting) ? "省电"
@@ -3172,7 +3255,7 @@ namespace HwCharge
                 System.Diagnostics.ProcessStartInfo psi = new System.Diagnostics.ProcessStartInfo
                 {
                     FileName = exe,
-                    Arguments = "--tray",
+                    Arguments = "--tray --wait-instance",
                     UseShellExecute = true,
                     Verb = "runas"
                 };

@@ -52,11 +52,21 @@ if (Get-ScheduledTask -TaskName 'HwChargeAdaptive' -ErrorAction SilentlyContinue
 
 Write-Host "`n=== [2/4] 部署 HwCharge.exe 与 HwChargeCli.exe 到 $InstallDir ===" -ForegroundColor Cyan
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-Copy-Item (Join-Path $SrcBin 'HwCharge.exe')    $InstallDir -Force
-Copy-Item (Join-Path $SrcBin 'HwChargeCli.exe') $InstallDir -Force
+function Copy-WithRetry([string]$src, [string]$dst) {
+    for ($r = 0; $r -lt 6; $r++) {
+        try { Copy-Item $src $dst -Force -ErrorAction Stop; return }
+        catch {
+            if ($r -eq 5) { throw }
+            Start-Sleep -Milliseconds 300
+        }
+    }
+}
+Copy-WithRetry (Join-Path $SrcBin 'HwCharge.exe')    (Join-Path $InstallDir 'HwCharge.exe')
+Copy-WithRetry (Join-Path $SrcBin 'HwChargeCli.exe') (Join-Path $InstallDir 'HwChargeCli.exe')
 $guiCfg = Join-Path $SrcBin 'HwCharge.exe.config'
-if (Test-Path $guiCfg) { Copy-Item $guiCfg $InstallDir -Force }
-foreach ($nat in @('libryzenadj.dll','WinRing0x64.dll','WinRing0x64.sys','IntelMSR.bin','LpcIO.bin','SmbusI801.bin')) {
+if (Test-Path $guiCfg) { Copy-WithRetry $guiCfg (Join-Path $InstallDir 'HwCharge.exe.config') }
+else { Write-Warning "未找到 bin\HwCharge.exe.config，Per-Monitor DPI 将回退默认行为" }
+foreach ($nat in @('libryzenadj.dll','inpoutx64.dll','WinRing0x64.dll','WinRing0x64.sys','IntelMSR.bin','LpcIO.bin','SmbusI801.bin')) {
     $p = Join-Path $SrcBin $nat
     $dst = Join-Path $InstallDir $nat
     if (-not (Test-Path $p)) { continue }
@@ -67,7 +77,7 @@ foreach ($nat in @('libryzenadj.dll','WinRing0x64.dll','WinRing0x64.sys','IntelM
         & sc.exe stop WinRing0_1_2_0 2>$null | Out-Null
         Start-Sleep -Milliseconds 300
     }
-    Copy-Item $p $dst -Force
+    Copy-WithRetry $p $dst
 }
 
 Write-Host "`n=== [3/4] 恢复正常系统低电量节能阈值 (20%)，避免与性能切换互掐闪烁 ===" -ForegroundColor Cyan
@@ -129,6 +139,6 @@ $taskXml | Set-Content -LiteralPath $xmlFile -Encoding Unicode
 schtasks.exe /Create /TN 'HwCharge' /XML $xmlFile /F | Out-Null
 Remove-Item -LiteralPath $xmlFile -Force -ErrorAction SilentlyContinue
 
-Start-Process -FilePath $ExePath
+Start-Process -FilePath $ExePath -ArgumentList '--tray --wait-instance'
 Write-Host "`n部署完成！右下角托盘图标已启动，且已加入免 UAC 开机自启。" -ForegroundColor Green
 if (-not $NoPause) { pause }

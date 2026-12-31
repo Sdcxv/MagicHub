@@ -238,7 +238,7 @@ namespace HwCharge
 
             _host.StateUpdated += OnHostStateUpdated;
 
-            _liveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _liveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
             _liveTimer.Tick += delegate { if (IsVisible) _host.RefreshTelemetryOnlyAsync(); };
 
             _noticeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
@@ -360,7 +360,7 @@ namespace HwCharge
             return IntPtr.Zero;
         }
 
-        private void RecalibrateWindowAfterDpiChange()
+        internal void RecalibrateWindowAfterDpiChange()
         {
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd == IntPtr.Zero) return;
@@ -407,6 +407,13 @@ namespace HwCharge
             RenderFromHostSnapshot();
         }
 
+        private static SolidColorBrush FreezeBrush(Color c)
+        {
+            SolidColorBrush b = new SolidColorBrush(c);
+            b.Freeze();
+            return b;
+        }
+
         public void ApplyThemeResources(bool dark)
         {
             _isDarkTheme = dark;
@@ -415,92 +422,92 @@ namespace HwCharge
             Color accent = Color.FromRgb(ar, ag, ab);
             bool lightAccent = (0.299 * ar + 0.587 * ag + 0.114 * ab) > 150.0;
 
-            // Quiet Fluent 严格 4 类语义色
+            // Quiet Fluent 严格 4 类语义色（全部 Freeze 走 WPF 轻量渲染路径）
             Color greenCol = dark ? Color.FromRgb(0x6C, 0xCB, 0x5F) : Color.FromRgb(0x10, 0x7C, 0x10);
             Color warnCol  = dark ? Color.FromRgb(0xFC, 0xBF, 0x49) : Color.FromRgb(0x9D, 0x5D, 0x00);
             Color hotCol   = dark ? Color.FromRgb(0xFF, 0x6F, 0x61) : Color.FromRgb(0xC4, 0x2B, 0x1C);
 
             Resources["AccentColor"]    = accent;
-            Resources["AccentBrush"]    = new SolidColorBrush(accent);
-            Resources["AccentSoftBg"]   = new SolidColorBrush(Color.FromArgb(dark ? (byte)0x22 : (byte)0x1E, ar, ag, ab));
-            Resources["AccentSoftRim"]  = new SolidColorBrush(Color.FromArgb(dark ? (byte)0x48 : (byte)0x40, ar, ag, ab));
+            Resources["AccentBrush"]    = FreezeBrush(accent);
+            Resources["AccentSoftBg"]   = FreezeBrush(Color.FromArgb(dark ? (byte)0x22 : (byte)0x1E, ar, ag, ab));
+            Resources["AccentSoftRim"]  = FreezeBrush(Color.FromArgb(dark ? (byte)0x48 : (byte)0x40, ar, ag, ab));
             Resources["EcoColor"]       = greenCol;
-            Resources["EcoBrush"]       = new SolidColorBrush(greenCol);
+            Resources["EcoBrush"]       = FreezeBrush(greenCol);
             Resources["TurboColor"]     = hotCol;
-            Resources["TurboBrush"]     = new SolidColorBrush(hotCol);
+            Resources["TurboBrush"]     = FreezeBrush(hotCol);
             Resources["ChargeColor"]    = greenCol;
-            Resources["ChargeBrush"]    = new SolidColorBrush(greenCol);
-            Resources["OkBrush"]        = new SolidColorBrush(greenCol);
+            Resources["ChargeBrush"]    = FreezeBrush(greenCol);
+            Resources["OkBrush"]        = FreezeBrush(greenCol);
             Resources["WarnColor"]      = warnCol;
-            Resources["WarnBrush"]      = new SolidColorBrush(warnCol);
-            Resources["WarnSoftBg"]     = new SolidColorBrush(Color.FromArgb(dark ? (byte)0x28 : (byte)0x20, warnCol.R, warnCol.G, warnCol.B));
+            Resources["WarnBrush"]      = FreezeBrush(warnCol);
+            Resources["WarnSoftBg"]     = FreezeBrush(Color.FromArgb(dark ? (byte)0x28 : (byte)0x20, warnCol.R, warnCol.G, warnCol.B));
             Resources["GpuColor"]       = greenCol;
-            Resources["GpuBrush"]       = new SolidColorBrush(greenCol);
+            Resources["GpuBrush"]       = FreezeBrush(greenCol);
             Resources["GpuTempColor"]   = warnCol;
-            Resources["GpuTempBrush"]   = new SolidColorBrush(warnCol);
+            Resources["GpuTempBrush"]   = FreezeBrush(warnCol);
             Resources["HotspotColor"]   = hotCol;
-            Resources["HotspotBrush"]   = new SolidColorBrush(hotCol);
-            Resources["PumpBarBrush"]   = new SolidColorBrush(greenCol);
-            Resources["DangerBrush"]    = new SolidColorBrush(hotCol);
-            Resources["DangerSoftBg"]   = new SolidColorBrush(Color.FromArgb(dark ? (byte)0x28 : (byte)0x20, hotCol.R, hotCol.G, hotCol.B));
-            Resources["TextOnAccent"]   = new SolidColorBrush(lightAccent ? Color.FromRgb(0x10, 0x13, 0x18) : Colors.White);
-            Resources["TextOnSemantic"] = new SolidColorBrush(Colors.White);
+            Resources["HotspotBrush"]   = FreezeBrush(hotCol);
+            Resources["PumpBarBrush"]   = FreezeBrush(greenCol);
+            Resources["DangerBrush"]    = FreezeBrush(hotCol);
+            Resources["DangerSoftBg"]   = FreezeBrush(Color.FromArgb(dark ? (byte)0x28 : (byte)0x20, hotCol.R, hotCol.G, hotCol.B));
+            Resources["TextOnAccent"]   = FreezeBrush(lightAccent ? Color.FromRgb(0x10, 0x13, 0x18) : Colors.White);
+            Resources["TextOnSemantic"] = FreezeBrush(Colors.White);
 
             if (dark)
             {
-                Resources["PanelBg"]       = new SolidColorBrush(Color.FromArgb(0xF5, 0x20, 0x23, 0x27));
-                Resources["DockBg"]        = new SolidColorBrush(Color.FromArgb(0xF5, 0x1B, 0x1E, 0x22));
-                Resources["PanelRim"]      = new SolidColorBrush(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
-                Resources["CardBg"]        = new SolidColorBrush(Color.FromArgb(0x0D, 0xFF, 0xFF, 0xFF));
-                Resources["CardHoverBg"]   = new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
-                Resources["CardRim"]       = new SolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
-                Resources["TrackBg"]       = new SolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
-                Resources["SegPillBg"]     = new SolidColorBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
+                Resources["PanelBg"]       = FreezeBrush(Color.FromArgb(0xF5, 0x20, 0x23, 0x27));
+                Resources["DockBg"]        = FreezeBrush(Color.FromArgb(0xF5, 0x1B, 0x1E, 0x22));
+                Resources["PanelRim"]      = FreezeBrush(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF));
+                Resources["CardBg"]        = FreezeBrush(Color.FromArgb(0x0D, 0xFF, 0xFF, 0xFF));
+                Resources["CardHoverBg"]   = FreezeBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
+                Resources["CardRim"]       = FreezeBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
+                Resources["TrackBg"]       = FreezeBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
+                Resources["SegPillBg"]     = FreezeBrush(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF));
                 Resources["SegPillRim"]    = Brushes.Transparent;
-                Resources["DividerBrush"]  = new SolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
-                Resources["HoverTint"]     = new SolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
-                Resources["HoverRim"]      = new SolidColorBrush(Color.FromArgb(0x2C, 0xFF, 0xFF, 0xFF));
-                Resources["PinActiveBg"]   = new SolidColorBrush(Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF));
-                Resources["TextPrimary"]   = new SolidColorBrush(Color.FromRgb(0xFF, 0xFF, 0xFF));
-                Resources["TextSecondary"] = new SolidColorBrush(Color.FromRgb(0xA9, 0xB0, 0xB8));
-                Resources["TextMuted"]     = new SolidColorBrush(Color.FromRgb(0x7A, 0x82, 0x8C));
-                Resources["CoolBarBrush"]  = new SolidColorBrush(Color.FromRgb(0x6B, 0x74, 0x82));
-                Resources["TileWarnBg"]    = new SolidColorBrush(Color.FromArgb(0x2E, ar, ag, ab));
-                Resources["SwitchOffBg"]   = new SolidColorBrush(Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
-                Resources["SwitchOffRim"]  = new SolidColorBrush(Color.FromArgb(0x3D, 0xFF, 0xFF, 0xFF));
-                Resources["ThumbOuterBg"]  = new SolidColorBrush(Color.FromRgb(0x2C, 0x30, 0x36));
-                Resources["ToastInfoBg"]   = new SolidColorBrush(Color.FromRgb(0x26, 0x2A, 0x30));
-                Resources["ToastInfoRim"]  = new SolidColorBrush(Color.FromRgb(0x3B, 0x41, 0x4C));
-                Resources["ToastErrBg"]    = new SolidColorBrush(Color.FromRgb(0x32, 0x1E, 0x20));
-                Resources["ToastErrRim"]   = new SolidColorBrush(Color.FromRgb(0x7A, 0x33, 0x38));
+                Resources["DividerBrush"]  = FreezeBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
+                Resources["HoverTint"]     = FreezeBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF));
+                Resources["HoverRim"]      = FreezeBrush(Color.FromArgb(0x2C, 0xFF, 0xFF, 0xFF));
+                Resources["PinActiveBg"]   = FreezeBrush(Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF));
+                Resources["TextPrimary"]   = FreezeBrush(Color.FromRgb(0xFF, 0xFF, 0xFF));
+                Resources["TextSecondary"] = FreezeBrush(Color.FromRgb(0xA9, 0xB0, 0xB8));
+                Resources["TextMuted"]     = FreezeBrush(Color.FromRgb(0x7A, 0x82, 0x8C));
+                Resources["CoolBarBrush"]  = FreezeBrush(Color.FromRgb(0x6B, 0x74, 0x82));
+                Resources["TileWarnBg"]    = FreezeBrush(Color.FromArgb(0x2E, ar, ag, ab));
+                Resources["SwitchOffBg"]   = FreezeBrush(Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF));
+                Resources["SwitchOffRim"]  = FreezeBrush(Color.FromArgb(0x3D, 0xFF, 0xFF, 0xFF));
+                Resources["ThumbOuterBg"]  = FreezeBrush(Color.FromRgb(0x2C, 0x30, 0x36));
+                Resources["ToastInfoBg"]   = FreezeBrush(Color.FromRgb(0x26, 0x2A, 0x30));
+                Resources["ToastInfoRim"]  = FreezeBrush(Color.FromRgb(0x3B, 0x41, 0x4C));
+                Resources["ToastErrBg"]    = FreezeBrush(Color.FromRgb(0x32, 0x1E, 0x20));
+                Resources["ToastErrRim"]   = FreezeBrush(Color.FromRgb(0x7A, 0x33, 0x38));
             }
             else
             {
-                Resources["PanelBg"]       = new SolidColorBrush(Color.FromArgb(0xF6, 0xF3, 0xF3, 0xF3));
-                Resources["DockBg"]        = new SolidColorBrush(Color.FromArgb(0xF6, 0xEC, 0xEE, 0xF0));
-                Resources["PanelRim"]      = new SolidColorBrush(Color.FromArgb(0x1A, 0x00, 0x00, 0x00));
-                Resources["CardBg"]        = new SolidColorBrush(Color.FromArgb(0xB8, 0xFF, 0xFF, 0xFF));
-                Resources["CardHoverBg"]   = new SolidColorBrush(Color.FromArgb(0x12, 0x00, 0x00, 0x00));
-                Resources["CardRim"]       = new SolidColorBrush(Color.FromArgb(0x1A, 0x00, 0x00, 0x00));
-                Resources["TrackBg"]       = new SolidColorBrush(Color.FromArgb(0x12, 0x00, 0x00, 0x00));
-                Resources["SegPillBg"]     = new SolidColorBrush(Colors.White);
-                Resources["SegPillRim"]    = new SolidColorBrush(Color.FromArgb(0x18, 0x00, 0x00, 0x00));
-                Resources["DividerBrush"]  = new SolidColorBrush(Color.FromArgb(0x1A, 0x00, 0x00, 0x00));
-                Resources["HoverTint"]     = new SolidColorBrush(Color.FromArgb(0x0E, 0x00, 0x00, 0x00));
-                Resources["HoverRim"]      = new SolidColorBrush(Color.FromArgb(0x28, 0x00, 0x00, 0x00));
-                Resources["PinActiveBg"]   = new SolidColorBrush(Color.FromArgb(0x14, 0x00, 0x00, 0x00));
-                Resources["TextPrimary"]   = new SolidColorBrush(Color.FromRgb(0x1B, 0x1B, 0x1B));
-                Resources["TextSecondary"] = new SolidColorBrush(Color.FromRgb(0x5B, 0x63, 0x6D));
-                Resources["TextMuted"]     = new SolidColorBrush(Color.FromRgb(0x7A, 0x82, 0x8C));
-                Resources["CoolBarBrush"]  = new SolidColorBrush(Color.FromRgb(0x94, 0xA0, 0xAE));
-                Resources["TileWarnBg"]    = new SolidColorBrush(Color.FromArgb(0x26, ar, ag, ab));
-                Resources["SwitchOffBg"]   = new SolidColorBrush(Color.FromArgb(0x14, 0x00, 0x00, 0x00));
-                Resources["SwitchOffRim"]  = new SolidColorBrush(Color.FromArgb(0x38, 0x00, 0x00, 0x00));
-                Resources["ThumbOuterBg"]  = new SolidColorBrush(Colors.White);
-                Resources["ToastInfoBg"]   = new SolidColorBrush(Colors.White);
-                Resources["ToastInfoRim"]  = new SolidColorBrush(Color.FromRgb(0xD2, 0xD6, 0xDC));
-                Resources["ToastErrBg"]    = new SolidColorBrush(Color.FromRgb(0xFE, 0xF2, 0xF2));
-                Resources["ToastErrRim"]   = new SolidColorBrush(Color.FromRgb(0xE8, 0xA0, 0xA8));
+                Resources["PanelBg"]       = FreezeBrush(Color.FromArgb(0xF6, 0xF3, 0xF3, 0xF3));
+                Resources["DockBg"]        = FreezeBrush(Color.FromArgb(0xF6, 0xEC, 0xEE, 0xF0));
+                Resources["PanelRim"]      = FreezeBrush(Color.FromArgb(0x1A, 0x00, 0x00, 0x00));
+                Resources["CardBg"]        = FreezeBrush(Color.FromArgb(0xB8, 0xFF, 0xFF, 0xFF));
+                Resources["CardHoverBg"]   = FreezeBrush(Color.FromArgb(0x12, 0x00, 0x00, 0x00));
+                Resources["CardRim"]       = FreezeBrush(Color.FromArgb(0x1A, 0x00, 0x00, 0x00));
+                Resources["TrackBg"]       = FreezeBrush(Color.FromArgb(0x12, 0x00, 0x00, 0x00));
+                Resources["SegPillBg"]     = FreezeBrush(Colors.White);
+                Resources["SegPillRim"]    = FreezeBrush(Color.FromArgb(0x18, 0x00, 0x00, 0x00));
+                Resources["DividerBrush"]  = FreezeBrush(Color.FromArgb(0x1A, 0x00, 0x00, 0x00));
+                Resources["HoverTint"]     = FreezeBrush(Color.FromArgb(0x0E, 0x00, 0x00, 0x00));
+                Resources["HoverRim"]      = FreezeBrush(Color.FromArgb(0x28, 0x00, 0x00, 0x00));
+                Resources["PinActiveBg"]   = FreezeBrush(Color.FromArgb(0x14, 0x00, 0x00, 0x00));
+                Resources["TextPrimary"]   = FreezeBrush(Color.FromRgb(0x1B, 0x1B, 0x1B));
+                Resources["TextSecondary"] = FreezeBrush(Color.FromRgb(0x5B, 0x63, 0x6D));
+                Resources["TextMuted"]     = FreezeBrush(Color.FromRgb(0x7A, 0x82, 0x8C));
+                Resources["CoolBarBrush"]  = FreezeBrush(Color.FromRgb(0x94, 0xA0, 0xAE));
+                Resources["TileWarnBg"]    = FreezeBrush(Color.FromArgb(0x26, ar, ag, ab));
+                Resources["SwitchOffBg"]   = FreezeBrush(Color.FromArgb(0x14, 0x00, 0x00, 0x00));
+                Resources["SwitchOffRim"]  = FreezeBrush(Color.FromArgb(0x38, 0x00, 0x00, 0x00));
+                Resources["ThumbOuterBg"]  = FreezeBrush(Colors.White);
+                Resources["ToastInfoBg"]   = FreezeBrush(Colors.White);
+                Resources["ToastInfoRim"]  = FreezeBrush(Color.FromRgb(0xD2, 0xD6, 0xDC));
+                Resources["ToastErrBg"]    = FreezeBrush(Color.FromRgb(0xFE, 0xF2, 0xF2));
+                Resources["ToastErrRim"]   = FreezeBrush(Color.FromRgb(0xE8, 0xA0, 0xA8));
             }
 
             if (_homePage != null) _homePage.RefreshThemeBrushes();
@@ -742,13 +749,19 @@ namespace HwCharge
             if (IsVisible) RenderFromHostSnapshot();
         }
 
+        private double _lastAppliedDeviceH = -1.0;
+
         /// <summary>同机型全页等高：B760M / MagicBook 520 dip，M600 480 dip；切页 Dock 位置零跳动。</summary>
         private void ApplyConstantDeviceHeight(HubState s)
         {
             bool isM600 = (s != null && !s.Capabilities.HasFlag(DeviceCapabilities.HasBattery) && !s.Capabilities.HasFlag(DeviceCapabilities.HasDiscreteGpu));
             double desiredH = isM600 ? 480.0 : 520.0;
 
+            if (Math.Abs(_lastAppliedDeviceH - desiredH) < 0.5 && Math.Abs(Height - desiredH) < 0.5)
+                return;
+
             _lastTargetHeight = desiredH;
+            _lastAppliedDeviceH = desiredH;
             IntPtr hwnd = new WindowInteropHelper(this).Handle;
             double targetH = desiredH;
             if (IsVisible && hwnd != IntPtr.Zero)

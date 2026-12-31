@@ -21,10 +21,24 @@ namespace HwCharge
     internal static class SettingsStore
     {
         private const string RegistryKeyPath = @"Software\HwCharge";
+        private static readonly object _cacheLock = new object();
+        private static readonly Dictionary<string, int> _intCache = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, string> _strCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private static bool? _taskbarDarkCache;
+
+        public static void InvalidateThemeCache()
+        {
+            lock (_cacheLock) { _taskbarDarkCache = null; }
+        }
 
         // Win11 原生任务栏 Flyout 跟随 SystemUsesLightTheme（非 AppsUseLightTheme）
         public static bool IsTaskbarDark()
         {
+            lock (_cacheLock)
+            {
+                if (_taskbarDarkCache.HasValue) return _taskbarDarkCache.Value;
+            }
+            bool res = true;
             try
             {
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
@@ -32,12 +46,13 @@ namespace HwCharge
                     if (key != null)
                     {
                         object val = key.GetValue("SystemUsesLightTheme");
-                        if (val is int) return (int)val == 0;
+                        if (val is int) res = (int)val == 0;
                     }
                 }
             }
             catch { }
-            return true;
+            lock (_cacheLock) { _taskbarDarkCache = res; }
+            return res;
         }
 
         /// <summary>
@@ -74,6 +89,13 @@ namespace HwCharge
 
         private static int ReadInt(string name, int defaultVal)
         {
+            lock (_cacheLock)
+            {
+                int cached;
+                if (_intCache.TryGetValue(name, out cached)) return cached;
+            }
+            int result = defaultVal;
+            bool found = false;
             try
             {
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RegistryKeyPath))
@@ -81,16 +103,27 @@ namespace HwCharge
                     if (key != null)
                     {
                         object val = key.GetValue(name);
-                        if (val is int) return (int)val;
+                        if (val is int) { result = (int)val; found = true; }
                     }
                 }
             }
             catch { }
-            return defaultVal;
+            if (found)
+            {
+                lock (_cacheLock) { _intCache[name] = result; }
+            }
+            return result;
         }
 
         private static string ReadString(string name, string defaultVal)
         {
+            lock (_cacheLock)
+            {
+                string cached;
+                if (_strCache.TryGetValue(name, out cached)) return cached;
+            }
+            string result = defaultVal;
+            bool found = false;
             try
             {
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RegistryKeyPath))
@@ -98,16 +131,21 @@ namespace HwCharge
                     if (key != null)
                     {
                         object val = key.GetValue(name);
-                        if (val is string) return (string)val;
+                        if (val is string) { result = (string)val; found = true; }
                     }
                 }
             }
             catch { }
-            return defaultVal;
+            if (found)
+            {
+                lock (_cacheLock) { _strCache[name] = result; }
+            }
+            return result;
         }
 
         private static void WriteInt(string name, int value)
         {
+            lock (_cacheLock) { _intCache[name] = value; }
             try
             {
                 using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RegistryKeyPath))
@@ -120,11 +158,13 @@ namespace HwCharge
 
         private static void WriteString(string name, string value)
         {
+            string v = value ?? "";
+            lock (_cacheLock) { _strCache[name] = v; }
             try
             {
                 using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RegistryKeyPath))
                 {
-                    if (key != null) key.SetValue(name, value ?? "", RegistryValueKind.String);
+                    if (key != null) key.SetValue(name, v, RegistryValueKind.String);
                 }
             }
             catch { }
@@ -306,17 +346,18 @@ namespace HwCharge
                 }
             }
             catch { return null; }
-            return pts.Count >= 2 ? pts : null;
+            return pts.Count >= 2 ? FanCurveEngine.SanitizeCurve(pts) : null;
         }
 
         public static void SaveCustomFanCurve(FanPreset preset, List<FanCurvePoint> pts)
         {
-            if (pts == null || pts.Count < 2) return;
+            List<FanCurvePoint> safe = FanCurveEngine.SanitizeCurve(pts);
+            if (safe == null || safe.Count < 2) return;
             System.Text.StringBuilder sb = new System.Text.StringBuilder();
-            for (int i = 0; i < pts.Count; i++)
+            for (int i = 0; i < safe.Count; i++)
             {
                 if (i > 0) sb.Append(',');
-                sb.Append(pts[i].TempC).Append(':').Append(pts[i].DutyPct);
+                sb.Append(safe[i].TempC).Append(':').Append(safe[i].DutyPct);
             }
             WriteString("FanCurve_" + ((int)preset).ToString(), sb.ToString());
         }

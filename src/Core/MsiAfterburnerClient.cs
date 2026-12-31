@@ -176,6 +176,10 @@ namespace HwCharge
             return h;
         }
 
+        private readonly object _mahmBufLock = new object();
+        private readonly byte[] _mahmHdr = new byte[32];
+        private byte[] _mahmBuf;
+
         public MsiAfterburnerTelemetry ReadTelemetry()
         {
             IntPtr hMap = OpenMahmMapping();
@@ -188,36 +192,42 @@ namespace HwCharge
                 pView = MapViewOfFile(hMap, FILE_MAP_READ, 0, 0, new UIntPtr(32));
                 if (pView == IntPtr.Zero) return new MsiAfterburnerTelemetry();
 
-                byte[] hdr = new byte[32];
-                Marshal.Copy(pView, hdr, 0, 32);
-                UnmapViewOfFile(pView);
-                pView = IntPtr.Zero;
-
-                uint sig = BitConverter.ToUInt32(hdr, 0);
-                if (sig != MAHM_SIGNATURE) return new MsiAfterburnerTelemetry();
-
-                uint headerSize = BitConverter.ToUInt32(hdr, 8);
-                uint numEntries = BitConverter.ToUInt32(hdr, 12);
-                uint entrySize = BitConverter.ToUInt32(hdr, 16);
-                if (headerSize < 24 || numEntries > 1024 || entrySize < 1316 || entrySize > 8192)
-                    return new MsiAfterburnerTelemetry();
-
-                ulong totalBytes = (ulong)headerSize + (ulong)numEntries * (ulong)entrySize;
-                if (headerSize >= 32)
+                uint sig, headerSize, numEntries, entrySize;
+                ulong totalBytes;
+                lock (_mahmBufLock)
                 {
-                    uint numGpuEntries = BitConverter.ToUInt32(hdr, 24);
-                    uint gpuEntrySize = BitConverter.ToUInt32(hdr, 28);
-                    if (numGpuEntries <= 16 && gpuEntrySize <= 8192)
-                        totalBytes += (ulong)numGpuEntries * (ulong)gpuEntrySize;
+                    Marshal.Copy(pView, _mahmHdr, 0, 32);
+                    UnmapViewOfFile(pView);
+                    pView = IntPtr.Zero;
+
+                    sig = BitConverter.ToUInt32(_mahmHdr, 0);
+                    if (sig != MAHM_SIGNATURE) return new MsiAfterburnerTelemetry();
+
+                    headerSize = BitConverter.ToUInt32(_mahmHdr, 8);
+                    numEntries = BitConverter.ToUInt32(_mahmHdr, 12);
+                    entrySize = BitConverter.ToUInt32(_mahmHdr, 16);
+                    if (headerSize < 24 || numEntries > 1024 || entrySize < 1316 || entrySize > 8192)
+                        return new MsiAfterburnerTelemetry();
+
+                    totalBytes = (ulong)headerSize + (ulong)numEntries * (ulong)entrySize;
+                    if (headerSize >= 32)
+                    {
+                        uint numGpuEntries = BitConverter.ToUInt32(_mahmHdr, 24);
+                        uint gpuEntrySize = BitConverter.ToUInt32(_mahmHdr, 28);
+                        if (numGpuEntries <= 16 && gpuEntrySize <= 8192)
+                            totalBytes += (ulong)numGpuEntries * (ulong)gpuEntrySize;
+                    }
+                    if (totalBytes > 4UL * 1024UL * 1024UL) return new MsiAfterburnerTelemetry();
+
+                    pView = MapViewOfFile(hMap, FILE_MAP_READ, 0, 0, new UIntPtr((uint)totalBytes));
+                    if (pView == IntPtr.Zero) return new MsiAfterburnerTelemetry();
+
+                    int need = (int)totalBytes;
+                    if (_mahmBuf == null || _mahmBuf.Length < need)
+                        _mahmBuf = new byte[need];
+                    Marshal.Copy(pView, _mahmBuf, 0, need);
+                    return ParseMahmBuffer(_mahmBuf, need);
                 }
-                if (totalBytes > 4UL * 1024UL * 1024UL) return new MsiAfterburnerTelemetry();
-
-                pView = MapViewOfFile(hMap, FILE_MAP_READ, 0, 0, new UIntPtr((uint)totalBytes));
-                if (pView == IntPtr.Zero) return new MsiAfterburnerTelemetry();
-
-                byte[] fullBuf = new byte[(int)totalBytes];
-                Marshal.Copy(pView, fullBuf, 0, fullBuf.Length);
-                return ParseMahmBuffer(fullBuf);
             }
             catch
             {
@@ -232,8 +242,13 @@ namespace HwCharge
 
         internal static MsiAfterburnerTelemetry ParseMahmBuffer(byte[] buf)
         {
+            return ParseMahmBuffer(buf, buf != null ? buf.Length : 0);
+        }
+
+        internal static MsiAfterburnerTelemetry ParseMahmBuffer(byte[] buf, int bufLen)
+        {
             MsiAfterburnerTelemetry res = new MsiAfterburnerTelemetry();
-            if (buf == null || buf.Length < 24) return res;
+            if (buf == null || bufLen < 24) return res;
 
             uint sig = BitConverter.ToUInt32(buf, 0);
             if (sig != MAHM_SIGNATURE) return res;
@@ -244,23 +259,49 @@ namespace HwCharge
             if (headerSize < 24 || numEntries > 1024 || entrySize < 1316 || entrySize > 8192) return res;
 
             long entriesEnd = (long)headerSize + (long)numEntries * (long)entrySize;
-            if (entriesEnd > buf.Length) return res;
+            if (entriesEnd > bufLen) return res;
 
             res.Available = true;
 
             for (uint i = 0; i < numEntries; i++)
             {
                 int off = (int)(headerSize + i * entrySize);
-                if (off + 1316 > buf.Length) break;
+                if (off + 1316 > bufLen) break;
 
                 float data = BitConverter.ToSingle(buf, off + 1300);
                 if (float.IsNaN(data) || float.IsInfinity(data) || Math.Abs(data) > 1e20f) continue;
 
-                uint dwGpu = (entrySize >= 1320 && off + 1320 <= buf.Length) ? BitConverter.ToUInt32(buf, off + 1316) : 0;
-                uint dwSrcId = (entrySize >= 1324 && off + 1324 <= buf.Length) ? BitConverter.ToUInt32(buf, off + 1320) : 0xFFFFFFFF;
+                uint dwGpu = (entrySize >= 1320 && off + 1320 <= bufLen) ? BitConverter.ToUInt32(buf, off + 1316) : 0;
+                uint dwSrcId = (entrySize >= 1324 && off + 1324 <= bufLen) ? BitConverter.ToUInt32(buf, off + 1320) : 0xFFFFFFFF;
 
                 // Only collect GPU 0 (or global entries marked 0xFFFFFFFF)
                 if (dwGpu != 0 && dwGpu != 0xFFFFFFFF) continue;
+
+                // 优先按 dwSrcId 整数分支零分配匹配；仅未知 ID (0xFFFFFFFF) 或需区分电压单位时才解码字符串
+                if (dwSrcId != 0xFFFFFFFF)
+                {
+                    switch (dwSrcId)
+                    {
+                        case 0x00: if (data > 0 && data < 150) res.TempC = (int)Math.Round(data); break;
+                        case 0x02: if (data > 0 && data < 150) res.HotspotTempC = (int)Math.Round(data); break;
+                        case 0x10: if (data >= 0 && data <= 100) res.FanDutyPct = (int)Math.Round(data); break;
+                        case 0x11: if (data >= 0 && data <= 15000) res.FanRpm = (int)Math.Round(data); break;
+                        case 0x20: if (data >= 0 && data <= 10000) res.CoreClockMHz = (int)Math.Round(data); break;
+                        case 0x30: if (data >= 0 && data <= 100) res.LoadPct = (int)Math.Round(data); break;
+                        case 0x31: if (data >= 0 && data <= 262144) res.VramUsedMb = (int)Math.Round(data); break;
+                        case 0x40:
+                            if (data > 0)
+                            {
+                                string u40 = ReadAnsiZ(buf, off + 260, MAX_PATH_ANSI).Trim().ToLowerInvariant();
+                                res.CoreVoltageMv = (u40 == "v" && data < 5.0f)
+                                    ? (int)Math.Round(data * 1000.0)
+                                    : (int)Math.Round(data);
+                            }
+                            break;
+                        case 0x61: if (data >= 0 && data <= 1500) res.PowerWatts = Math.Round(data, 1); break;
+                    }
+                    continue;
+                }
 
                 string name = ReadAnsiZ(buf, off, MAX_PATH_ANSI).Trim();
                 string units = ReadAnsiZ(buf, off + 260, MAX_PATH_ANSI).Trim();
@@ -272,42 +313,42 @@ namespace HwCharge
                 if (looksCpu) continue;
 
                 // GPU Hotspot temperature
-                if (dwSrcId == 0x02 || nameLower == "gpu temperature2" || nameLower.Contains("hotspot") || nameLower.Contains("热点"))
+                if (nameLower == "gpu temperature2" || nameLower.Contains("hotspot") || nameLower.Contains("热点"))
                 {
                     if (data > 0 && data < 150) res.HotspotTempC = (int)Math.Round(data);
                 }
                 // GPU Core temperature
-                else if (dwSrcId == 0x00 || nameLower == "gpu temperature" || nameLower == "gpu 温度" || nameLower == "显卡温度")
+                else if (nameLower == "gpu temperature" || nameLower == "gpu 温度" || nameLower == "显卡温度")
                 {
                     if (data > 0 && data < 150) res.TempC = (int)Math.Round(data);
                 }
                 // Fan speed %
-                else if (dwSrcId == 0x10 || nameLower == "fan speed" || nameLower == "gpu fan speed")
+                else if (nameLower == "fan speed" || nameLower == "gpu fan speed")
                 {
                     if (data >= 0 && data <= 100) res.FanDutyPct = (int)Math.Round(data);
                 }
                 // Fan RPM
-                else if (dwSrcId == 0x11 || nameLower == "fan tachometer" || nameLower == "gpu fan tachometer")
+                else if (nameLower == "fan tachometer" || nameLower == "gpu fan tachometer")
                 {
                     if (data >= 0 && data <= 15000) res.FanRpm = (int)Math.Round(data);
                 }
                 // Core clock MHz
-                else if (dwSrcId == 0x20 || nameLower == "core clock" || nameLower == "gpu clock")
+                else if (nameLower == "core clock" || nameLower == "gpu clock")
                 {
                     if (data >= 0 && data <= 10000) res.CoreClockMHz = (int)Math.Round(data);
                 }
                 // GPU Usage %
-                else if (dwSrcId == 0x30 || nameLower == "gpu usage")
+                else if (nameLower == "gpu usage")
                 {
                     if (data >= 0 && data <= 100) res.LoadPct = (int)Math.Round(data);
                 }
                 // Memory Usage MB
-                else if (dwSrcId == 0x31 || (nameLower == "memory usage" && unitsLower == "mb"))
+                else if (nameLower == "memory usage" && unitsLower == "mb")
                 {
                     if (data >= 0 && data <= 262144) res.VramUsedMb = (int)Math.Round(data);
                 }
                 // Core voltage mV / V
-                else if (dwSrcId == 0x40 || nameLower == "core voltage" || nameLower == "gpu voltage")
+                else if (nameLower == "core voltage" || nameLower == "gpu voltage")
                 {
                     if (data > 0)
                     {
@@ -318,21 +359,21 @@ namespace HwCharge
                     }
                 }
                 // Power W (ignore percentage power)
-                else if (dwSrcId == 0x61 || ((nameLower == "power" || nameLower == "gpu power") && unitsLower == "w"))
+                else if ((nameLower == "power" || nameLower == "gpu power") && unitsLower == "w")
                 {
                     if (data >= 0 && data <= 1500) res.PowerWatts = Math.Round(data, 1);
                 }
             }
 
             // Read GPU name from GPU entry block if present
-            if (headerSize >= 32 && buf.Length >= 32)
+            if (headerSize >= 32 && bufLen >= 32)
             {
                 uint numGpuEntries = BitConverter.ToUInt32(buf, 24);
                 uint gpuEntrySize = BitConverter.ToUInt32(buf, 28);
                 if (numGpuEntries > 0 && gpuEntrySize >= 780)
                 {
                     int gpuOff = (int)entriesEnd;
-                    if (gpuOff + 780 <= buf.Length)
+                    if (gpuOff + 780 <= bufLen)
                     {
                         string devName = ReadAnsiZ(buf, gpuOff + 520, MAX_PATH_ANSI).Trim();
                         if (!string.IsNullOrEmpty(devName)) res.GpuName = devName;

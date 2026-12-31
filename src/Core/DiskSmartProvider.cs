@@ -176,7 +176,7 @@ namespace HwCharge
             {
                 DateTime now = DateTime.UtcNow;
                 if (!forceRefresh && _cachedDrives.Count > 0 && (now - _lastDrivesUtc).TotalSeconds < 30.0)
-                    return new List<LogicalDriveSample>(_cachedDrives);
+                    return _cachedDrives;
 
                 _lastDrivesUtc = now;
                 List<LogicalDriveSample> list = new List<LogicalDriveSample>();
@@ -213,42 +213,62 @@ namespace HwCharge
                 catch { }
 
                 if (list.Count > 0) _cachedDrives = list;
-                return new List<LogicalDriveSample>(_cachedDrives);
+                return _cachedDrives;
             }
         }
+
+        private static readonly object _diskPerfLock = new object();
+        private static int[] _activeDriveIndices;
+        private static DateTime _lastDriveScanUtc = DateTime.MinValue;
+        private static readonly byte[] _diskPerfBuf = new byte[128];
 
         /// <summary>
         /// 按物理盘编号分别读取内核 64 位单调累计读写字节（IOCTL_DISK_PERFORMANCE），
         /// 供 Per-Disk 差值记账与实时吞吐同源使用，避免热插拔引起总和回绕误记。
+        /// 缓存有效物理盘索引（30 秒重扫）以消除每 2 秒 28 次无效 CreateFileW。
         /// </summary>
         public static Dictionary<int, DiskByteTotals> ReadPhysicalDiskPerDriveBytes()
         {
             Dictionary<int, DiskByteTotals> result = new Dictionary<int, DiskByteTotals>();
-            byte[] outBuf = new byte[128];
-
-            for (int idx = 0; idx < MaxPhysicalDrives; idx++)
+            lock (_diskPerfLock)
             {
-                IntPtr h = OpenPhysicalDrive(idx, 0);
-                if (!IsValidHandle(h)) h = OpenPhysicalDrive(idx, GENERIC_READ);
-                if (!IsValidHandle(h)) continue;
-                try
+                DateTime now = DateTime.UtcNow;
+                bool fullScan = (_activeDriveIndices == null || (now - _lastDriveScanUtc).TotalSeconds >= 30.0);
+                List<int> found = fullScan ? new List<int>(4) : null;
+                int count = fullScan ? MaxPhysicalDrives : _activeDriveIndices.Length;
+
+                for (int i = 0; i < count; i++)
                 {
-                    uint ret;
-                    if (DeviceIoControl(h, IOCTL_DISK_PERFORMANCE, null, 0, outBuf, outBuf.Length, out ret, IntPtr.Zero) && ret >= 16)
+                    int idx = fullScan ? i : _activeDriveIndices[i];
+                    IntPtr h = OpenPhysicalDrive(idx, 0);
+                    if (!IsValidHandle(h)) h = OpenPhysicalDrive(idx, GENERIC_READ);
+                    if (!IsValidHandle(h)) continue;
+                    if (fullScan) found.Add(idx);
+                    try
                     {
-                        long rb = BitConverter.ToInt64(outBuf, 0);
-                        long wb = BitConverter.ToInt64(outBuf, 8);
-                        if (rb >= 0 && wb >= 0)
+                        uint ret;
+                        if (DeviceIoControl(h, IOCTL_DISK_PERFORMANCE, null, 0, _diskPerfBuf, _diskPerfBuf.Length, out ret, IntPtr.Zero) && ret >= 16)
                         {
-                            DiskByteTotals dt;
-                            dt.ReadBytes = rb;
-                            dt.WriteBytes = wb;
-                            result[idx] = dt;
+                            long rb = BitConverter.ToInt64(_diskPerfBuf, 0);
+                            long wb = BitConverter.ToInt64(_diskPerfBuf, 8);
+                            if (rb >= 0 && wb >= 0)
+                            {
+                                DiskByteTotals dt;
+                                dt.ReadBytes = rb;
+                                dt.WriteBytes = wb;
+                                result[idx] = dt;
+                            }
                         }
                     }
+                    catch { }
+                    finally { CloseHandle(h); }
                 }
-                catch { }
-                finally { CloseHandle(h); }
+
+                if (fullScan)
+                {
+                    _activeDriveIndices = found.ToArray();
+                    _lastDriveScanUtc = now;
+                }
             }
             return result;
         }
@@ -277,7 +297,7 @@ namespace HwCharge
             {
                 DateTime now = DateTime.UtcNow;
                 if (!forceRefresh && _cachedSmarts.Count > 0 && (now - _lastSmartUtc).TotalSeconds < 300.0)
-                    return CloneSmarts(_cachedSmarts);
+                    return _cachedSmarts;
 
                 _lastSmartUtc = now;
                 List<PhysicalDiskSmartSample> list = new List<PhysicalDiskSmartSample>();

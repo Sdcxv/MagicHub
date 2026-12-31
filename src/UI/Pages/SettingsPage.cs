@@ -355,14 +355,16 @@ namespace HwCharge
             _chkAutoStart.Checked += delegate
             {
                 if (_suppress) return;
+                _cachedAutoStart = true;
                 try { TaskSchedulerHelper.SetAutoStart(true, System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName); }
-                catch { _host.ShowNotice("设置开机自启动失败", true); }
+                catch { _cachedAutoStart = false; _host.ShowNotice("设置开机自启动失败", true); }
             };
             _chkAutoStart.Unchecked += delegate
             {
                 if (_suppress) return;
+                _cachedAutoStart = false;
                 try { TaskSchedulerHelper.SetAutoStart(false, System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName); }
-                catch { _host.ShowNotice("取消开机自启动失败", true); }
+                catch { _cachedAutoStart = true; _host.ShowNotice("取消开机自启动失败", true); }
             };
             _chkMeetingAuto.Checked   += delegate { if (!_suppress) { _blockMeetBright.Visibility = Visibility.Visible; _host.SetMeetingAutoEnabledAsync(true); } };
             _chkMeetingAuto.Unchecked += delegate { if (!_suppress) { _blockMeetBright.Visibility = Visibility.Collapsed; _host.SetMeetingAutoEnabledAsync(false); } };
@@ -558,10 +560,32 @@ namespace HwCharge
             AddSimpleKv2(_chgStatusHost, rows, pri, sub, div);
         }
 
+        private bool? _cachedAutoStart;
+        private bool _autoStartQuerying;
+
+        private void QueryAutoStartAsyncIfNeeded()
+        {
+            if (_cachedAutoStart.HasValue || _autoStartQuerying) return;
+            _autoStartQuerying = true;
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                bool val = false;
+                try { val = TaskSchedulerHelper.IsAutoStartEnabled(); } catch { }
+                _cachedAutoStart = val;
+                _autoStartQuerying = false;
+                _win.Dispatcher.BeginInvoke((Action)delegate
+                {
+                    if (_win.IsVisible && _lastState != null) RenderSystemTab(_lastState);
+                });
+            });
+        }
+
         private void RenderPowerTab(HubState s)
         {
             bool hasDgpu = s.Capabilities.HasFlag(DeviceCapabilities.HasDiscreteGpu);
-            bool isIntel = hasDgpu || (s.ProfileId != null && s.ProfileId.IndexOf("b760m", StringComparison.OrdinalIgnoreCase) >= 0);
+            bool isIntel = (_host.Hw != null && _host.Hw.Profile != null)
+                ? (_host.Hw.Profile.PowerBackend == PowerBackendKind.IntelRapl)
+                : (s.ProfileId != null && (s.ProfileId.IndexOf("b760m", StringComparison.OrdinalIgnoreCase) >= 0 || s.ProfileId.IndexOf("intel", StringComparison.OrdinalIgnoreCase) >= 0));
 
             bool smuOk = (s.Smu != null && s.Smu.Ok);
             bool raplLocked = smuOk && !string.IsNullOrEmpty(s.Smu.Error) && s.Smu.Error.IndexOf("锁定", StringComparison.Ordinal) >= 0;
@@ -768,9 +792,12 @@ namespace HwCharge
                 if (f.Rpm <= 0 && f.DutyPct < 0) continue;
                 if (hasDgpu && f.Rpm == 0 && !f.IsPump && !f.IsGpu) continue;
                 bool isRo = f.IsPump || f.IsGpu || !f.CanControl;
-                double ratio = (f.DutyPct >= 0) ? Math.Max(0.05, Math.Min(1.0, f.DutyPct / 100.0)) : 0.05;
+                double ratio = (f.DutyPct > 0 || f.Rpm <= 0)
+                    ? Math.Max(0.05, Math.Min(1.0, f.DutyPct / 100.0))
+                    : Math.Max(0.05, Math.Min(1.0, f.Rpm / 3000.0));
                 string vTxt = hasDgpu
-                    ? ((f.Rpm > 0 && f.DutyPct >= 0) ? string.Format("{0} RPM · {1}%", f.Rpm, f.DutyPct) : (f.DutyPct + "%"))
+                    ? ((f.Rpm > 0 && f.DutyPct > 0) ? string.Format("{0} RPM · {1}%", f.Rpm, f.DutyPct)
+                      : (f.Rpm > 0) ? (f.Rpm + " RPM") : (f.DutyPct >= 0 ? (f.DutyPct + "%") : "—"))
                     : ((f.DutyPct >= 0) ? (f.DutyPct + "%") : "—");
 
                 Grid row = new Grid { Height = 20, Margin = new Thickness(0, shown == 0 ? 0 : 2, 0, 0) };
@@ -784,7 +811,7 @@ namespace HwCharge
                 Grid fg = new Grid();
                 fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ratio, GridUnitType.Star) });
                 fg.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.001, 1.0 - ratio), GridUnitType.Star) });
-                fg.Children.Add(new Border { CornerRadius = new CornerRadius(2), Background = isRo ? okBr : accBr });
+                fg.Children.Add(new Border { CornerRadius = new CornerRadius(2), Background = isRo ? sub : accBr });
                 barHost.Children.Add(fg);
 
                 TextBlock v = new TextBlock { Text = vTxt, FontSize = 11, Foreground = sub, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
@@ -849,7 +876,8 @@ namespace HwCharge
             double plotW = Math.Max(40.0, w - padL - padR);
             double plotH = Math.Max(30.0, h - padT - padB);
             Brush panelBg = (Brush)_win.Resources["PanelBg"];
-            Brush accBr = new SolidColorBrush(curveCol);
+            SolidColorBrush accBr = new SolidColorBrush(curveCol);
+            accBr.Freeze();
 
             for (int i = 0; i < _editCurve.Count; i++)
             {
@@ -981,8 +1009,9 @@ namespace HwCharge
             bool meetOn = SettingsStore.GetMeetingAutoEnabled();
             _blockMeetBright.Visibility = (hasBat && meetOn) ? Visibility.Visible : Visibility.Collapsed;
 
+            QueryAutoStartAsyncIfNeeded();
             _suppress = true;
-            _chkAutoStart.IsChecked   = TaskSchedulerHelper.IsAutoStartEnabled();
+            if (_cachedAutoStart.HasValue) _chkAutoStart.IsChecked = _cachedAutoStart.Value;
             _chkMeetingAuto.IsChecked = meetOn;
             int mb = SettingsStore.GetMeetingBrightness();
             _sldMeetBright.Value = mb;

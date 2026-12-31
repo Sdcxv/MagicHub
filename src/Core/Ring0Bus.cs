@@ -12,6 +12,7 @@ namespace HwCharge
         string BackendName { get; }
         bool ReadIoPortByte(ushort port, out byte value);
         bool WriteIoPortByte(ushort port, byte value);
+        bool ExecuteIsaTransaction(Func<bool> action, int timeoutMs);
         bool Rdmsr(uint index, out uint eax, out uint edx);
         bool Wrmsr(uint index, uint eax, uint edx);
         object SyncRoot { get; }
@@ -52,6 +53,8 @@ namespace HwCharge
         private string _initError = "";
         private string _detail = "";
         private bool _processExitHooked;
+        [ThreadStatic]
+        private static int _isaTxDepth;
 
         private IntPtr _inpoutHandle = new IntPtr(-1);
         private IntPtr _pawnLib = IntPtr.Zero;
@@ -512,7 +515,14 @@ namespace HwCharge
             IntPtr h;
             if (!LoadPawnModule(baseDir, PawnLpcModuleName, out h, out error)) return false;
 
-            bool gotLock = AcquireMutex(_isaMutex, 150);
+            bool needLock = (_isaMutex != null);
+            bool gotLock = needLock && AcquireMutex(_isaMutex, 150);
+            if (needLock && !gotLock)
+            {
+                try { _pawnClose(h); } catch { }
+                error = "ISA mutex timeout";
+                return false;
+            }
             try
             {
                 bool found = TryBootstrapLpcSlot(h, 0, 0x2E) || TryBootstrapLpcSlot(h, 1, 0x4E);
@@ -633,7 +643,9 @@ namespace HwCharge
 
             lock (_smbusLock)
             {
-                bool gotLock = AcquireMutex(_smbusMutex, 120);
+                bool needLock = (_smbusMutex != null);
+                bool gotLock = needLock && AcquireMutex(_smbusMutex, 120);
+                if (needLock && !gotLock) return false;
                 try
                 {
                     if (!_dimmScanned)
@@ -768,10 +780,14 @@ namespace HwCharge
                             try { if (_pawnClose != null) _pawnClose(_pawnLpcHandle); } catch { }
                             _pawnLpcHandle = IntPtr.Zero;
                         }
-                        if (_pawnSmbusHandle != IntPtr.Zero)
+                        lock (_smbusLock)
                         {
-                            try { if (_pawnClose != null) _pawnClose(_pawnSmbusHandle); } catch { }
-                            _pawnSmbusHandle = IntPtr.Zero;
+                            if (_pawnSmbusHandle != IntPtr.Zero)
+                            {
+                                try { if (_pawnClose != null) _pawnClose(_pawnSmbusHandle); } catch { }
+                                _pawnSmbusHandle = IntPtr.Zero;
+                            }
+                            _smbusOk = false;
                         }
                         if (_inpoutHandle != new IntPtr(-1) && _inpoutHandle != IntPtr.Zero)
                         {
@@ -781,8 +797,31 @@ namespace HwCharge
                         _ioOk = false;
                         _lpcPawnOk = false;
                         _msrOk = false;
-                        _smbusOk = false;
                     }
+                }
+            }
+        }
+
+        public bool ExecuteIsaTransaction(Func<bool> action, int timeoutMs)
+        {
+            if (action == null || !IsAvailable) return false;
+            lock (_syncRoot)
+            {
+                bool acquired = false;
+                if (_isaTxDepth == 0 && _isaMutex != null)
+                {
+                    acquired = AcquireMutex(_isaMutex, timeoutMs > 0 ? timeoutMs : 150);
+                    if (!acquired) return false;
+                }
+                _isaTxDepth++;
+                try
+                {
+                    return action();
+                }
+                finally
+                {
+                    _isaTxDepth--;
+                    if (acquired) ReleaseMutexSafe(_isaMutex);
                 }
             }
         }
@@ -791,6 +830,12 @@ namespace HwCharge
         {
             value = 0;
             if (!IsAvailable) return false;
+            bool acquired = false;
+            if (_isaTxDepth == 0 && _isaMutex != null)
+            {
+                acquired = AcquireMutex(_isaMutex, 100);
+                if (!acquired) return false;
+            }
             try
             {
                 if (_winringOk)
@@ -800,21 +845,13 @@ namespace HwCharge
                 }
                 if (_lpcPawnOk && _pawnLpcHandle != IntPtr.Zero && _pawnExec != null)
                 {
-                    bool gotLock = AcquireMutex(_isaMutex, 100);
-                    try
-                    {
-                        ulong[] inBuf = new ulong[] { (ulong)port };
-                        ulong[] outBuf = new ulong[1];
-                        UIntPtr ret;
-                        int hr = _pawnExec(_pawnLpcHandle, "ioctl_pio_inb", inBuf, new UIntPtr(1), outBuf, new UIntPtr(1), out ret);
-                        if (hr != 0) return false;
-                        value = (byte)(outBuf[0] & 0xFFUL);
-                        return true;
-                    }
-                    finally
-                    {
-                        if (gotLock) ReleaseMutexSafe(_isaMutex);
-                    }
+                    ulong[] inBuf = new ulong[] { (ulong)port };
+                    ulong[] outBuf = new ulong[1];
+                    UIntPtr ret;
+                    int hr = _pawnExec(_pawnLpcHandle, "ioctl_pio_inb", inBuf, new UIntPtr(1), outBuf, new UIntPtr(1), out ret);
+                    if (hr != 0) return false;
+                    value = (byte)(outBuf[0] & 0xFFUL);
+                    return true;
                 }
                 if (!_ioOk || _inpoutHandle == new IntPtr(-1)) return false;
                 byte[] inpIn = new byte[] { (byte)(port & 0xFF), (byte)(port >> 8) };
@@ -829,11 +866,21 @@ namespace HwCharge
             {
                 return false;
             }
+            finally
+            {
+                if (acquired) ReleaseMutexSafe(_isaMutex);
+            }
         }
 
         public bool WriteIoPortByte(ushort port, byte value)
         {
             if (!IsAvailable) return false;
+            bool acquired = false;
+            if (_isaTxDepth == 0 && _isaMutex != null)
+            {
+                acquired = AcquireMutex(_isaMutex, 100);
+                if (!acquired) return false;
+            }
             try
             {
                 if (_winringOk)
@@ -843,19 +890,11 @@ namespace HwCharge
                 }
                 if (_lpcPawnOk && _pawnLpcHandle != IntPtr.Zero && _pawnExec != null)
                 {
-                    bool gotLock = AcquireMutex(_isaMutex, 100);
-                    try
-                    {
-                        ulong[] inBuf = new ulong[] { (ulong)port, (ulong)value };
-                        ulong[] outBuf = new ulong[0];
-                        UIntPtr ret;
-                        int hr = _pawnExec(_pawnLpcHandle, "ioctl_pio_outb", inBuf, new UIntPtr(2), outBuf, new UIntPtr(0), out ret);
-                        return hr == 0;
-                    }
-                    finally
-                    {
-                        if (gotLock) ReleaseMutexSafe(_isaMutex);
-                    }
+                    ulong[] inBuf = new ulong[] { (ulong)port, (ulong)value };
+                    ulong[] outBuf = new ulong[0];
+                    UIntPtr ret;
+                    int hr = _pawnExec(_pawnLpcHandle, "ioctl_pio_outb", inBuf, new UIntPtr(2), outBuf, new UIntPtr(0), out ret);
+                    return hr == 0;
                 }
                 if (!_ioOk || _inpoutHandle == new IntPtr(-1)) return false;
                 byte[] inpIn = new byte[] { (byte)(port & 0xFF), (byte)(port >> 8), value };
@@ -865,6 +904,10 @@ namespace HwCharge
             catch
             {
                 return false;
+            }
+            finally
+            {
+                if (acquired) ReleaseMutexSafe(_isaMutex);
             }
         }
 

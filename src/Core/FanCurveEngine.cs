@@ -259,6 +259,37 @@ namespace HwCharge
             }
         }
 
+        /// <summary>
+        /// 统一安全校验：温度单调递增、占空比单调不降、且确保 90°C 处占空比 >= 70%（防止拖到 89°C 绕过或脏注册表绕过）。
+        /// </summary>
+        public static List<FanCurvePoint> SanitizeCurve(List<FanCurvePoint> src)
+        {
+            if (src == null || src.Count < 2) return null;
+            List<FanCurvePoint> pts = new List<FanCurvePoint>(src.Count + 1);
+            for (int i = 0; i < src.Count; i++)
+            {
+                int t = Math.Max(30, Math.Min(100, src[i].TempC));
+                int d = Math.Max(15, Math.Min(100, src[i].DutyPct));
+                pts.Add(new FanCurvePoint(t, d));
+            }
+            pts.Sort(delegate(FanCurvePoint a, FanCurvePoint b) { return a.TempC.CompareTo(b.TempC); });
+            for (int i = 0; i < pts.Count; i++)
+            {
+                if (i > 0)
+                {
+                    if (pts[i].TempC <= pts[i - 1].TempC) pts[i].TempC = Math.Min(100, pts[i - 1].TempC + 1);
+                    if (pts[i].DutyPct < pts[i - 1].DutyPct) pts[i].DutyPct = pts[i - 1].DutyPct;
+                }
+                if (pts[i].TempC >= 90 && pts[i].DutyPct < 70)
+                    pts[i].DutyPct = 70;
+            }
+            // 若最高温节点 < 90°C 且占空比 < 70%，追加 (90°C, 70%) 保护节点防止高温低转
+            FanCurvePoint last = pts[pts.Count - 1];
+            if (last.TempC < 90 && last.DutyPct < 70)
+                pts.Add(new FanCurvePoint(90, 70));
+            return pts;
+        }
+
         public static string FormatFanPresetName(FanPreset p)
         {
             switch (p)

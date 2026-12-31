@@ -71,6 +71,7 @@ namespace HwCharge
         public int LastV3sbMv { get { return _lastV3sbMv; } }
         public int LastVbatMv { get { return _lastVbatMv; } }
         public int LastVttMv { get { return _lastVttMv; } }
+        public volatile bool ReadVoltagesEnabled = true;
 
         private NuvotonFanController(
             IRing0Bus bus,
@@ -293,10 +294,15 @@ namespace HwCharge
 
         public List<FanChannelSample> ReadFans()
         {
+            return ReadFans(ReadVoltagesEnabled);
+        }
+
+        public List<FanChannelSample> ReadFans(bool readBoardVoltages)
+        {
             List<FanChannelSample> list = new List<FanChannelSample>(CHANNEL_COUNT);
             if (_bus == null || !_bus.IsAvailable) return list;
 
-            lock (_bus.SyncRoot)
+            _bus.ExecuteIsaTransaction(delegate
             {
                 for (int i = 0; i < CHANNEL_COUNT; i++)
                 {
@@ -320,15 +326,19 @@ namespace HwCharge
                     int tc = (sbyte)rawSysT;
                     if (tc >= 10 && tc <= 105) _lastSysTempC = tc;
                 }
-                // 白名单只读主板电压（bank 0x04，mV = raw * scale / 100；忽略悬空 VIN0..10）
-                byte rawV;
-                if (ReadHwmReg(0x0480, out rawV)) { int mv = rawV * 8; if (mv >= 300 && mv <= 2000) _lastVcoreMv = mv; }   // CPUVC 1.216 V
-                if (ReadHwmReg(0x0483, out rawV)) { int mv = rawV * 16; if (mv >= 2500 && mv <= 4000) _lastV33Mv = mv; }   // 3VCC
-                if (ReadHwmReg(0x0487, out rawV)) { int mv = rawV * 16; if (mv >= 2500 && mv <= 4000) _lastV3sbMv = mv; }   // 3VSB
-                if (ReadHwmReg(0x0488, out rawV)) { int mv = rawV * 16; if (mv >= 2500 && mv <= 3500) _lastVbatMv = mv; }   // VBAT
-                if (ReadHwmReg(0x0489, out rawV)) { int mv = rawV * 16; if (mv >= 300 && mv <= 1600) _lastVttMv = mv; }     // VTT
-                if (ReadHwmReg(0x0482, out rawV)) { int mv = rawV * 16; if (mv >= 2500 && mv <= 4000) _lastVasbMv = mv; }   // AVSB
-            }
+                if (readBoardVoltages)
+                {
+                    // 白名单只读主板电压（bank 0x04，mV = raw * scale / 100；忽略悬空 VIN0..10）
+                    byte rawV;
+                    if (ReadHwmReg(0x0480, out rawV)) { int mv = rawV * 8; if (mv >= 300 && mv <= 2000) _lastVcoreMv = mv; }   // CPUVC 1.216 V
+                    if (ReadHwmReg(0x0483, out rawV)) { int mv = rawV * 16; if (mv >= 2500 && mv <= 4000) _lastV33Mv = mv; }   // 3VCC
+                    if (ReadHwmReg(0x0487, out rawV)) { int mv = rawV * 16; if (mv >= 2500 && mv <= 4000) _lastV3sbMv = mv; }   // 3VSB
+                    if (ReadHwmReg(0x0488, out rawV)) { int mv = rawV * 16; if (mv >= 2500 && mv <= 3500) _lastVbatMv = mv; }   // VBAT
+                    if (ReadHwmReg(0x0489, out rawV)) { int mv = rawV * 16; if (mv >= 300 && mv <= 1600) _lastVttMv = mv; }     // VTT
+                    if (ReadHwmReg(0x0482, out rawV)) { int mv = rawV * 16; if (mv >= 2500 && mv <= 4000) _lastVasbMv = mv; }   // AVSB
+                }
+                return true;
+            }, 150);
             return list;
         }
 
@@ -342,7 +352,7 @@ namespace HwCharge
             else if (pct > 100) pct = 100;
             byte pwm = (byte)Math.Round(pct * 255.0 / 100.0);
 
-            lock (_bus.SyncRoot)
+            return _bus.ExecuteIsaTransaction(delegate
             {
                 if (!_modeSaved[idx])
                 {
@@ -359,7 +369,7 @@ namespace HwCharge
                 if (!WriteHwmReg(ModeRegs[idx], manualMode)) return false;
                 if (!WriteHwmReg(PwmCmdRegs[idx], pwm)) return false;
                 return true;
-            }
+            }, 200);
         }
 
         public bool RestoreAllAuto()
@@ -367,7 +377,7 @@ namespace HwCharge
             if (_bus == null || !_bus.IsAvailable) return false;
 
             bool allOk = true;
-            lock (_bus.SyncRoot)
+            bool txOk = _bus.ExecuteIsaTransaction(delegate
             {
                 for (int i = 0; i < CHANNEL_COUNT; i++)
                 {
@@ -381,8 +391,9 @@ namespace HwCharge
                         allOk = false;
                     }
                 }
-            }
-            return allOk;
+                return true;
+            }, 250);
+            return txOk && allOk;
         }
 
         public string ReadChipSummary()
@@ -396,7 +407,7 @@ namespace HwCharge
                 return sb.ToString();
             }
 
-            lock (_bus.SyncRoot)
+            _bus.ExecuteIsaTransaction(delegate
             {
                 for (int i = 0; i < CHANNEL_COUNT; i++)
                 {
@@ -410,7 +421,8 @@ namespace HwCharge
                     sb.AppendLine(string.Format("  [{0}] {1,-10} RPM={2,4}  Duty={3,3}%  Mode={4}",
                         i, _labels[i], rpm, duty, modeText));
                 }
-            }
+                return true;
+            }, 200);
             return sb.ToString();
         }
     }

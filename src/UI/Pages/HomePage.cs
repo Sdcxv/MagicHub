@@ -347,12 +347,15 @@ namespace HwCharge
         }
 
         public void RefreshThemeBrushes() { }
-        public void StopAnimations() { }
+        public void StopAnimations()
+        {
+            if (_brightDebounce != null) _brightDebounce.Stop();
+        }
 
         private Brush TempBrush(int tempC)
         {
             if (tempC >= 85) return (Brush)_win.Resources["DangerBrush"];
-            if (tempC >= 60) return (Brush)_win.Resources["WarnBrush"];
+            if (tempC >= 75) return (Brush)_win.Resources["WarnBrush"];
             return (Brush)_win.Resources["TextPrimary"];
         }
 

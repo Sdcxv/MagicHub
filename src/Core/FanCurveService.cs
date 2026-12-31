@@ -337,6 +337,7 @@ namespace HwCharge
 
         private void ApplyCurveInternal(FanPreset preset, List<FanCurvePoint> customPoints)
         {
+            List<FanCurvePoint> safeCustom = FanCurveEngine.SanitizeCurve(customPoints);
             lock (_lock)
             {
                 CurrentPreset = preset;
@@ -344,8 +345,8 @@ namespace HwCharge
                 {
                     string group = "Cpu";
                     _groups.TryGetValue(kv.Key, out group);
-                    if (customPoints != null && customPoints.Count >= 2)
-                        kv.Value.Points = ClonePoints(customPoints);
+                    if (safeCustom != null && safeCustom.Count >= 2)
+                        kv.Value.Points = ClonePoints(safeCustom);
                     else
                         kv.Value.Points = FanCurveEngine.GetDefaultCurve(preset, group);
                 }

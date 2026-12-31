@@ -126,20 +126,19 @@ $guiCfg = Join-Path $srcDir 'HwCharge.exe.config'
 if (Test-Path $guiCfg) {
     Copy-Item $guiCfg (Join-Path $binDir 'HwCharge.exe.config') -Force
     Write-Host "  -> HwCharge.exe.config" -ForegroundColor Green
+} else {
+    Write-Warning "Missing src/HwCharge.exe.config (WPF Per-Monitor DPI support will be disabled)."
 }
 
 # Copy optional native helper modules from native/ into bin/ if present
 $nativeDir = Join-Path $PSScriptRoot 'native'
-foreach ($nat in @('IntelMSR.bin', 'LpcIO.bin', 'SmbusI801.bin', 'WinRing0x64.dll', 'WinRing0x64.sys', 'libryzenadj.dll')) {
-    $srcNat = Join-Path $nativeDir $nat
-    if (Test-Path $srcNat) {
-        Copy-Item $srcNat (Join-Path $binDir $nat) -Force
-    }
+if (Test-Path $nativeDir) {
+    Copy-Item (Join-Path $nativeDir '*') $binDir -Force
 }
 if (-not (Test-Path (Join-Path $binDir 'WinRing0x64.dll')) -and -not (Test-Path (Join-Path $binDir 'IntelMSR.bin'))) {
-    Write-Host "  [Note] Neither WinRing0x64 nor native/IntelMSR.bin found. Intel RAPL MSR requires PawnIO + IntelMSR.bin in native/." -ForegroundColor Yellow
+    Write-Host "  [Note] Neither WinRing0x64 nor native/IntelMSR.bin found. Intel desktop RAPL requires PawnIO + IntelMSR.bin in native/." -ForegroundColor Yellow
 }
-
-$nativeDir = Join-Path $PSScriptRoot 'native'
-if (Test-Path $nativeDir) { Copy-Item (Join-Path $nativeDir '*') $binDir -Force }
+if (-not (Test-Path (Join-Path $binDir 'WinRing0x64.dll')) -and -not (Test-Path (Join-Path $binDir 'LpcIO.bin'))) {
+    Write-Host "  [Note] native/LpcIO.bin not found (optional for B760M pure-PawnIO SuperIO fans)." -ForegroundColor Yellow
+}
 Write-Host "`nBuild complete. Run bin\HwCharge.exe as Administrator." -ForegroundColor Yellow

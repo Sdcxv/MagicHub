@@ -229,9 +229,12 @@ namespace HwCharge
 
                     if (info.AutoHide)
                     {
-                        int barSize = (info.Edge == TaskbarEdge.Left || info.Edge == TaskbarEdge.Right)
-                            ? Math.Abs(pos.rc.Right - pos.rc.Left)
-                            : Math.Abs(pos.rc.Bottom - pos.rc.Top);
+                        bool isPrimary = (info.MonLeft == 0 && info.MonTop == 0);
+                        int barSize = isPrimary
+                            ? ((info.Edge == TaskbarEdge.Left || info.Edge == TaskbarEdge.Right)
+                                ? Math.Abs(pos.rc.Right - pos.rc.Left)
+                                : Math.Abs(pos.rc.Bottom - pos.rc.Top))
+                            : (int)Math.Round(48.0 * info.DpiScale);
                         if (barSize < 24 || barSize > 160)
                             barSize = (int)Math.Round(48.0 * info.DpiScale);
                         info.AutoHideReservePx = barSize;

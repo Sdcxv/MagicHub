@@ -86,8 +86,12 @@ namespace HwCharge
 
         public static IntPtr CreateTrayHIcon(TrayIconStyle style, double[] recentCpu, int cpuPercent, bool hasError, bool keepAwake, PerfTier perfTier, TrayPulseKind pulseKind, int animPhase)
         {
-            int renderPx = GetTaskbarIconSize();
-            bool darkTaskbar = SettingsStore.IsTaskbarDark();
+            return CreateTrayHIcon(style, recentCpu, cpuPercent, hasError, keepAwake, perfTier, pulseKind, animPhase, SettingsStore.IsTaskbarDark(), GetTaskbarIconSize());
+        }
+
+        public static IntPtr CreateTrayHIcon(TrayIconStyle style, double[] recentCpu, int cpuPercent, bool hasError, bool keepAwake, PerfTier perfTier, TrayPulseKind pulseKind, int animPhase, bool darkTaskbar, int renderPx)
+        {
+            if (renderPx < 16 || renderPx > 64) renderPx = GetTaskbarIconSize();
             using (Bitmap bmp = (style == TrayIconStyle.Ring && renderPx >= 32)
                 ? RenderRingTrendBitmap(recentCpu, cpuPercent, darkTaskbar, hasError, keepAwake, renderPx, pulseKind, animPhase)
                 : RenderCpuSparklineBitmap(recentCpu, cpuPercent, darkTaskbar, hasError, keepAwake, renderPx, perfTier, pulseKind, animPhase))
@@ -137,7 +141,8 @@ namespace HwCharge
             }
             else
             {
-                x0 = 1; cols = Math.Max(14, Math.Min(30, size - 2));
+                cols = Math.Max(14, Math.Min(30, size - 2));
+                x0 = Math.Max(1, (size - cols) / 2);
                 sy = (int)Math.Round(size * 0.625);
                 sh = Math.Max(8, size - sy - 2);
             }
