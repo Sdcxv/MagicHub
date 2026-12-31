@@ -1140,6 +1140,8 @@ namespace HwCharge
                             string wTag = sm.DataFromHost ? "本次开机写" : "累计写入";
                             if (sm.DataReadGb > 0) p.Add(rTag + " " + DiskSmartProvider.FormatBytesAuto(sm.DataReadGb));
                             if (sm.DataWrittenGb > 0) p.Add(wTag + " " + DiskSmartProvider.FormatBytesAuto(sm.DataWrittenGb));
+                            if (sm.TbwEstimatedGb > 0) p.Add(string.Format("估算写入 ≈ {0:F1} TB", sm.TbwEstimatedGb / 1024.0));
+                            if (sm.RatedTbwTb > 0) p.Add("标称寿命 " + sm.RatedTbwTb + " TBW");
                         }
                         sb.AppendFormat("{0} [{1} {2}]: {3}\r\n",
                             sm.Model, sm.IsNvme ? "NVMe" : "SATA", FormatDiskCapacity(sm.CapacityGb),

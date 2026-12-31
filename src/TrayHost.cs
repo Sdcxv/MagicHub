@@ -2592,6 +2592,8 @@ namespace HwCharge
                         string rTag = sm.DataFromHost ? "本次开机读" : "累计读";
                         string wTag = sm.DataFromHost ? "本次开机写" : "累计写";
                         rwPart = string.Format("{0} {1} | {2} {3}", rTag, DiskSmartProvider.FormatBytesAuto(sm.DataReadGb), wTag, DiskSmartProvider.FormatBytesAuto(sm.DataWrittenGb));
+                        if (sm.TbwEstimatedGb > 0) rwPart += string.Format(" | 估算写入 ≈ {0:F1} TB", sm.TbwEstimatedGb / 1024.0);
+                        if (sm.RatedTbwTb > 0) rwPart += " | 标称寿命 " + sm.RatedTbwTb + " TBW";
                     }
                     sb.AppendFormat("SMART 盘 {0} ({1}): 健康 {2} | 温度 {3} | {4}\r\n",
                         sm.DriveIndex, sm.Model,
